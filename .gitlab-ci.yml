@@ -5,6 +5,9 @@
 
 image: debian:trixie-slim
 
+default:
+  tags: [default, docker]   # Docker runners only (jobs need root for apt)
+
 variables:
   DEBIAN_FRONTEND: noninteractive
   PD: /usr/bin/pd
