@@ -1,8 +1,8 @@
-#N canvas 50 50 500 200 12;
-#X text 20 10 wfs.dread~ <source> -- read the source delay line (ms in \, signal out);
-#X text 20 30 Pd: 4-point cubic \, hvcc: linear interpolation;
-#X obj 20 60 inlet~;
-#X obj 20 90 delread4~ wfs-\$1-d;
-#X obj 20 120 outlet~;
+#N canvas 50 50 517 200 12;
+#X text 10 10 wfs.dread~ <source> -- read the source delay line (ms in \, signal out), f 69;
+#X text 10 37 Pd: 4-point cubic \, hvcc: linear interpolation;
+#X obj 10 64 inlet~;
+#X obj 10 109 delread4~ wfs-\$1-d;
+#X obj 10 154 outlet~;
 #X connect 2 0 3 0;
 #X connect 3 0 4 0;

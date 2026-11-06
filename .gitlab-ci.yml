@@ -1,5 +1,5 @@
 # GitLab CI for the Pd WFS system
-#   check: generated files (lib/, scalable/, example configs) are up to date
+#   check: generated files (lib/, scalable/, examples) are up to date, no overlapping boxes
 #   test:  Pd batch tests (vanilla Pd from Debian), hvcc compile + native run
 #   report (manual): native Pd vs hvcc comparison
 
@@ -36,8 +36,9 @@ generated-files:
     - python3 tools/build_lib.py
     - for s in examples/setups/*.json; do python3 tools/wfsgen.py config "$s" -o examples/setups; done
     - rm -f examples/setups/*.conf.pd
-    - git status --porcelain -- lib scalable examples/setups
-    - git diff --exit-code -- lib scalable examples/setups
+    - python3 tests/layouttest.py
+    - git status --porcelain -- lib scalable examples
+    - git diff --exit-code -- lib scalable examples
 
 pd-tests:
   stage: test

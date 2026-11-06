@@ -625,6 +625,7 @@ def build_dread():
 def main():
     os.makedirs(LIB, exist_ok=True)
     build_scalable()
+    build_examples()
     build_config()
     build_prefilter()
     build_src()
@@ -875,6 +876,80 @@ def build_scalable():
     scf = p.obj(260, 700, "s wfs-cfg")
     p.connect(rnsp, 1, scf, 0)
     p.save(os.path.join(SCALABLE, "wfs.system~.pd"))
+
+
+
+# ==========================================================================
+# examples
+# ==========================================================================
+
+def build_examples():
+    ex = os.path.join(os.path.dirname(LIB), "examples")
+    p = Patch(820, 560)
+    p.comment(0, 0, "WFS demo (scalable variant): 4 sources, setup loaded at run time")
+    p.obj(0, 0, "declare -path ../lib -path ../scalable")
+    sysm = p.obj(0, 0, "wfs.system~ 4 16 400")
+    lb = p.obj(0, 0, "loadbang")
+    ld = p.msg(0, 0, "load setups/ring16.wfs.txt")
+    p.comment(0, 0, "<- also try rect64 / modules8 / irregular / stacked / dome3d")
+    p.connect(lb, 0, ld, 0)
+    p.connect(ld, 0, sysm, 0)
+    p.msg(0, 0, "; pd dsp 1")
+    p.msg(0, 0, "; pd dsp 0")
+    # source 0: noise pulses, positioned with two sliders
+    nz = p.obj(0, 0, "noise~")
+    p.comment(0, 0, "source 0: noise pulses")
+    ph = p.obj(0, 0, "phasor~ 3")
+    cl = p.obj(0, 0, "expr~ $v1 < 0.15")
+    mul = p.obj(0, 0, "*~")
+    p.connect(nz, 0, mul, 0)
+    p.connect(ph, 0, cl, 0)
+    p.connect(cl, 0, mul, 1)
+    g = p.obj(0, 0, "*~ 0.2")
+    p.connect(mul, 0, g, 0)
+    w0 = p.obj(0, 0, "wfs.in~ 0")
+    p.connect(g, 0, w0, 0)
+    hx = p.obj(0, 0, "hsl 160 15 -4 4 0 0 empty empty x -12 8 0 10 #fcfcfc #000000 #000000 0 1")
+    hy = p.obj(0, 0, "hsl 160 15 -4 4 0 0 empty empty y -12 8 0 10 #fcfcfc #000000 #000000 12000 1")
+    ty = p.obj(0, 0, "t b f")
+    pk = p.obj(0, 0, "pack f f")
+    p.connect(hx, 0, pk, 0)
+    p.connect(hy, 0, ty, 0)
+    p.connect(ty, 1, pk, 1)
+    p.connect(ty, 0, pk, 0)
+    m = p.msg(0, 0, "src 0 xy $1 $2")
+    p.comment(0, 0, "<- position of source 0")
+    p.connect(pk, 0, m, 0)
+    p.connect(m, 0, sysm, 0)
+    for t, label in [("src 0 type 0", "auto (normal/focused)"), ("src 0 type 3", "plane wave"),
+                     ("src 0 damp 1", "air damping on"), ("src 0 doppler 0", "no Doppler (dip + jump)")]:
+        mm = p.msg(0, 0, t)
+        p.comment(0, 0, label)
+        p.connect(mm, 0, sysm, 0)
+    # source 1: sine circling at 2.5 m
+    o = p.obj(0, 0, "osc~ 330")
+    p.comment(0, 0, "source 1: 330 Hz sine")
+    g1 = p.obj(0, 0, "*~ 0.1")
+    w1 = p.obj(0, 0, "wfs.in~ 1")
+    p.connect(o, 0, g1, 0)
+    p.connect(g1, 0, w1, 0)
+    tg = p.obj(0, 0, "tgl 15 0 empty empty circle 17 7 0 10 #fcfcfc #000000 #000000 0 1")
+    met = p.obj(0, 0, "metro 20")
+    p.connect(tg, 0, met, 0)
+    f = p.obj(0, 0, "f")
+    inc = p.obj(0, 0, "+ 1")
+    p.connect(met, 0, f, 0)
+    p.connect(f, 0, inc, 0)
+    p.connect(inc, 0, f, 1)
+    az = p.msg(0, 0, "src 1 aed $1 0 2.5")
+    p.comment(0, 0, "<- source 1 circles at 2.5 m")
+    p.connect(f, 0, az, 0)
+    p.connect(az, 0, sysm, 0)
+    off = p.msg(0, 0, "src 2 on 0, src 3 on 0")
+    p.comment(0, 0, "unused sources off (no CPU)")
+    p.connect(lb, 0, off, 0)
+    p.connect(off, 0, sysm, 0)
+    p.save(os.path.join(ex, "demo_scalable.pd"))
 
 
 if __name__ == "__main__":
