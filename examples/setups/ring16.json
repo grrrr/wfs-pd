@@ -1,0 +1,6 @@
+{
+  "name": "ring16",
+  "c": 343,
+  "dim": "2.5D",
+  "arrays": [ { "type": "circle", "n": 16, "radius": 1.5 } ]
+}

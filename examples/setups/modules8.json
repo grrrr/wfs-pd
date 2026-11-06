@@ -1,0 +1,18 @@
+{
+  "name": "modules8",
+  "comment": "8 modules of 8 drivers at 11 cm (0.77 m bars) on an octagon with 1.2 m apothem; the ~0.22 m corner gaps are bridged so joints get larger weights instead of tapers",
+  "c": 343,
+  "dim": "2.5D",
+  "arrays": [
+    {
+      "type": "module_ring",
+      "count": 8,
+      "radius": 1.2,
+      "n": 8,
+      "spacing": 0.11,
+      "start_az": 0
+    }
+  ],
+  "join_tolerance": 3,
+  "gap": 3
+}

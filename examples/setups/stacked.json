@@ -1,0 +1,13 @@
+{
+  "name": "stacked",
+  "comment": "front wall of 4 modules (8 drivers, 11 cm), two rows stacked 10 cm apart and shifted by half a spacing -> 5.5 cm effective spacing in 2.5D",
+  "c": 343,
+  "dim": "2.5D",
+  "taper": 0.4,
+  "arrays": [
+    { "type": "modules", "n": 8, "spacing": 0.11,
+      "rows": [ { "z": 0.0, "shift": 0.0 }, { "z": 0.1, "shift": 0.055 } ],
+      "placements": [ { "center": [-1.32, 2.5, 0], "facing": 180 }, { "center": [-0.44, 2.5, 0], "facing": 180 },
+                      { "center": [ 0.44, 2.5, 0], "facing": 180 }, { "center": [ 1.32, 2.5, 0], "facing": 180 } ] }
+  ]
+}

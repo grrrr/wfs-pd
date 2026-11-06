@@ -1,0 +1,12 @@
+{
+  "name": "rect64",
+  "comment": "5 x 5 m room, 16 speakers per wall, walls joined at the corners (no taper there)",
+  "c": 343,
+  "dim": "2.5D",
+  "arrays": [
+    { "type": "line", "n": 16, "start": [-2.344,  2.5, 0], "end": [ 2.344,  2.5, 0] },
+    { "type": "line", "n": 16, "start": [ 2.5,  2.344, 0], "end": [ 2.5, -2.344, 0] },
+    { "type": "line", "n": 16, "start": [ 2.344, -2.5, 0], "end": [-2.344, -2.5, 0] },
+    { "type": "line", "n": 16, "start": [-2.5, -2.344, 0], "end": [-2.5,  2.344, 0] }
+  ]
+}

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Run the complete test suite (Pd >= 0.55, numpy, hvcc + c++ for the hvcc part).
+# Environment: PY (python with numpy), PD (pd binary), HVCC (hvcc executable).
+set -e
+cd "$(dirname "$0")/.."
+PY=${PY:-venv/bin/python}
+$PY tools/build_lib.py >/dev/null
+$PY tests/pdtest.py
+for s in irregular modules8; do $PY tests/scalabletest.py $s; done
+for s in ring16 irregular modules8 dome3d; do $PY tests/dyntest.py $s; done
+for s in ring16 irregular dome3d; do $PY tests/hvtest.py $s 2>&1 | grep -E "PASS|FAIL|rror"; done

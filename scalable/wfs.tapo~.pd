@@ -1,0 +1,5 @@
+#N canvas 50 50 400 150 12;
+#X text 10 10 wfs.tapo~ <speaker> <source> -- tap into speaker bus wfs-out-<speaker>;
+#X obj 10 40 wfs.tap~ \$1 \$2;
+#X obj 10 70 throw~ wfs-out-\$1;
+#X connect 1 0 2 0;

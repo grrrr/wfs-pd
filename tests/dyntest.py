@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Dynamic behaviour: a sine source moves through the array (normal -> focused
+-> normal), updated every 10 ms.  Checks that the output stays finite, that the
+normal/focused switches are dips (no hard discontinuities) and reports the
+largest sample-to-sample step relative to the sine's own maximum step.
+
+    venv/bin/python tests/dyntest.py [setup]   (default: ring16)
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import subprocess
+import sys
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wfsgen  # noqa: E402
+from pdpatch import Patch  # noqa: E402
+from pdtest import PD, SR, read_wav_float, recorder  # noqa: E402
+
+F = 200.0  # Hz
+DUR = 3.0  # s of movement
+
+
+def main():
+    setup = sys.argv[1] if len(sys.argv) > 1 else "ring16"
+    with open(os.path.join(ROOT, "examples", "setups", f"{setup}.json")) as f:
+        S = wfsgen.build_setup(json.load(f))
+    out = os.path.join(ROOT, "build", "test", f"dyn-{setup}")
+    os.makedirs(out, exist_ok=True)
+    wfsgen.write_conf_pd(S, os.path.join(out, f"{S['name']}.conf.pd"))
+    nspk = min(len(S["spk"]), 32)
+    # trajectory: from 2 m outside the array through the centre to 2 m outside the other side
+    rmax = max(math.hypot(sp.pos[0], sp.pos[1]) for sp in S["spk"])
+    steps = int(DUR * 100)
+    lines = [f"{10 * k} wfs-0-ctl pos {0.13:.3f} {(rmax + 2) * (1 - 2 * k / (steps - 1)):.4f} 0"
+             for k in range(steps)]
+    with open(os.path.join(out, "traj.txt"), "w") as f:
+        f.write("".join(ln + ";\n" for ln in lines))
+    p = Patch()
+    p.obj(10, 10, f"wfs.config {len(S['spk'])} {max(len(S['planes']), 1)}")
+    p.obj(200, 10, f"{S['name']}.conf")
+    lb = p.obj(10, 40, "loadbang")
+    st = p.msg(10, 70, "; pd dsp 1; rec-start bang; wfs-0-ctl ramp 10")
+    p.connect(lb, 0, st, 0)
+    osc = p.obj(300, 40, f"osc~ {F:g}")
+    src = p.obj(300, 70, f"wfs.src~ 0 {S['maxdelay']}")
+    p.connect(osc, 0, src, 0)
+    # qlist plays the trajectory (lines: <delta-ms> <receiver> <message>)
+    ql = p.obj(500, 100, "qlist")
+    dl = p.obj(500, 40, "del 200")
+    p.connect(lb, 0, dl, 0)
+    m = p.msg(500, 70, f"read {out}/traj.txt, tempo 1, bang")
+    p.connect(dl, 0, m, 0)
+    p.connect(m, 0, ql, 0)
+    tws = recorder(p, nspk, f"{out}/dyn.wav", (DUR + 0.45) * SR, "rec")
+    for j in range(nspk):
+        t = p.obj(10 + 75 * (j % 14), 200 + 40 * (j // 14), f"wfs.tap~ {j} 0")
+        p.connect(t, 0, tws[j], 0)
+    dq = p.obj(700, 40, f"del {200 + DUR * 1000 + 300:g}")
+    p.connect(lb, 0, dq, 0)
+    q = p.msg(700, 70, "; rec-write bang; pd quit")
+    p.connect(dq, 0, q, 0)
+    patch = os.path.join(out, "dyn.pd")
+    p.save(patch)
+    subprocess.run([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-stderr", "-path",
+                    os.path.join(ROOT, "lib"), "-path", out, patch], capture_output=True, text=True, timeout=300)
+    x = read_wav_float(os.path.join(out, "dyn.wav")).astype(float)[int(0.15 * SR):]  # skip osc~ onset
+    finite = bool(np.all(np.isfinite(x)))
+    amp = np.abs(x).max(axis=0)
+    # a sine of amplitude a has max |step| = a * 2 pi F / SR; delays ramp at most ~maxdoppler
+    dx = np.abs(np.diff(x, axis=0))
+    rel = (dx / (np.maximum(amp, 1e-9) * 2 * math.pi * F / SR)).max(axis=0)
+    worst = float(rel[amp > 1e-3 * amp.max()].max())
+    ok = finite and worst < 3.0
+    print(f"{'PASS' if ok else 'FAIL'} dynamic {setup}: finite={finite}, peak gain {amp.max():.2f}, "
+          f"max step / sine step = {worst:.2f} (< 3 = no clicks beyond Doppler/fades)")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

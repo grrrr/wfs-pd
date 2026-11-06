@@ -1,0 +1,7 @@
+{
+  "name": "dome3d",
+  "comment": "full 3D WFS on a hemisphere (plus one row below the horizon)",
+  "c": 343,
+  "dim": "3D",
+  "arrays": [ { "type": "sphere", "n": 48, "radius": 2.0, "min_el": -20 } ]
+}

@@ -1,0 +1,65 @@
+# Setup description (JSON) for `tools/wfsgen.py`
+
+```json
+{
+  "name": "modules8",
+  "c": 343,
+  "ref": [0, 0, 0],
+  "dim": "2.5D",
+  "taper": 0.4,
+  "arrays": [ { "type": "module_ring", "count": 8, "radius": 1.2, "n": 8, "spacing": 0.11 } ]
+}
+```
+
+## Global keys
+
+| key | default | meaning |
+| --- | --- | --- |
+| `name` | `wfs` | base name of the generated files |
+| `c` | 343 | speed of sound [m/s] |
+| `ref` | [0,0,0] | reference/listening point (2.5D amplitude reference, auto normals, focus direction) |
+| `dim` | `2.5D` | `2.5D` (horizontal arrays, geometry projected to the xy plane) or `3D` (area weights, 3D normals) |
+| `taper` | 0 | taper length [m] at *open* contour ends (half Hann); closed contours and joined corners aren't tapered |
+| `gap` | 2.5 | a neighbour distance > gap × median spacing splits a contour (e.g. a door); the pieces are tapered |
+| `join_tolerance` | 1.6 | contours whose end points are closer than this × spacing are joined (walls, modules) |
+| `cell_height` | spacing | 3D only: height used to turn the spacing of a contour into an area weight |
+| `latency` | `auto` | global pre-delay [ms]; auto = max(speaker distance, 2 × radius) / c + 1 ms |
+| `rmin` | `auto` | near-field clamp [m]; auto = min(2 × spacing, 0.3 × median speaker distance to ref) |
+| `prefilter` | `{"type": "auto", "flo": 100, "fhi": "auto"}` | `type`: `auto`, `off`, `2.5D`, `3D`; fhi auto = c / (2 × median spacing) |
+| `hysteresis` | 0.2 | normal/focused switching hysteresis [m] |
+| `focus_softness` | 0.1 | focus window softness |
+| `max_hull` | 64 | cap on the number of hull planes (subsampled beyond) |
+| `max_source_distance` | 100 | sizes the delay lines: maxdelay = latency + distance / c |
+
+## Array types
+
+Each array can also take `gain` (dB trim), `channels` (first channel, or a list), `taper` (overrides the global
+value) and `join` (false: never join it to other contours).
+
+| type | keys | notes |
+| --- | --- | --- |
+| `line` | `n`, `start`, `end` | equidistant, end points included |
+| `polygon` / `polyline` | `corners`, `spacing`, `closed`, `inset` | speakers centred on the edges, half a step from the corners |
+| `circle` | `n`, `radius`, `center`, `start_az`, `span` | closed if span = 360 |
+| `module` | `n`, `spacing`, `center`, `facing`, `rows` | one bar; `facing` = azimuth the drivers radiate to |
+| `modules` | `n`, `spacing`, `placements: [{center, facing}]`, `rows` | several bars; adjacent bars are joined into one contour |
+| `module_ring` | `count`, `radius`, `n`, `spacing`, `center`, `start_az`, `rows` | bars on a regular polygon (radius = apothem), facing the centre |
+| `points` | `positions`, `normals`, `weights`, `contour`, `closed` | arbitrary layout; `contour: true` = ordered along a line (weights from neighbour distances), otherwise a point cloud |
+| `sphere` | `n`, `radius`, `center`, `min_el` | quasi-uniform (Fibonacci) sphere or dome, point cloud |
+
+`rows` stacks shifted copies of a bar, e.g. `[{"z": 0, "shift": 0}, {"z": 0.1, "shift": 0.055}]` for two rows
+of 11 cm modules shifted by half a spacing. The drivers of all rows are interleaved along the bar. In 2.5D,
+distances are measured in the horizontal projection, so the stack acts as one array with half the spacing:
+half the weight per driver and twice the aliasing frequency.
+
+## Weights, normals, hull
+
+* **Contours** (ordered speakers): weight = mean distance to the two neighbours; an open end gets the
+  distance to its single neighbour. Normal = perpendicular to the local tangent, oriented towards `ref`.
+* **Point clouds**: normal = towards `ref`; weight = d² (3D) or d (2.5D), with d = mean distance to the 4
+  nearest neighbours. Explicit `normals`/`weights` override.
+* **Hull**: one plane per distinct speaker plane (n·x ≥ n·x0). The listening area is the region in front of
+  every speaker; for non-convex layouts this is their convex intersection.
+
+The generator also writes `<name>.svg`, a top view showing circle size = weight, fill = taper, red = normal,
+grey lines = hull.
