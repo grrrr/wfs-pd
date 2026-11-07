@@ -22,10 +22,35 @@
 * **Core**: `wfsgen.py core` writes an explicit N × M patch with `adc~` inputs, `dac~` outputs at the
   configured channels, and `@hv_param` receivers `src<i>_x|y|z|gain|type`. It is tested in Pd and
   compiled with hvcc (C++ build run natively against the reference model).
-* **Scalable**: `wfs.system~` builds `[clone]`s by dynamic patching and rebuilds when a loaded setup
+* **Scalable, multichannel** (`wfs.mcsystem~`, target Pd ≥ 0.56): one `[clone]` of `wfs.mcvoice~` per
+  source. A voice carries all of its taps in multichannel signals, with a fixed number of objects
+  independent of the speaker count (see below). Speaker outputs go to one multichannel bus.
+* **Scalable, classic** (`wfs.system~`, Pd ≥ 0.51): one tap abstraction per source and speaker; for older
+  Pd versions. Both engines build their `[clone]`s by dynamic patching and rebuild when a loaded setup
   has a different speaker count. A voice switched off with `on 0` stops its DSP (`[switch~]`).
   Loadbang doesn't reach dynamically created clones, so the engine broadcasts `wfs-built` after every
   build: voices switch on, outputs set their `dac~` channel, and `wfs.in~`/`wfs.mon~` re-bind.
+
+### Multichannel voice (`wfs.mcvoice~`)
+
+All taps of a source are updated together, so they share **one ramp** r(t) (0 → 1 over `ramp` ms):
+delay = A + D·r, gain = (G_A + G_D·r)·fade, with A = the current value and D = target − A per tap. On
+every source update, a loop over the speakers evaluates the same exprs as `wfs.tap~`. It stores the
+targets in arrays, A and D are recomputed (using the current r, read synchronously via `snapshot~`),
+and the arrays go as lists into multichannel `sig~`s. Large jumps or a normal↔focused switch fade out
+the **whole source** (`xfade`), jump, and fade in (WFSCollider crossfades whole panners too).
+
+The DSP chain (4 × `sig~` with M channels, 2 × `line~`, mc arithmetic, `delread4~` with an M-channel
+delay, `throw~`) is created at run time in the voice's subpatch `[pd $0-dsp]`. The creation arguments
+depend on M, and direct connections avoid extra copies. Abstractions created by dynamic patching get
+no `loadbang`, so the engine broadcasts `wfs-built` after each build.
+
+Pd 0.55 lacks multichannel `sig~` arguments and multichannel `delread4~` (also `tabread~`).
+`wfs.mcsig~` and `wfs.mcdelread4~` hide this. In `scalable/` they are the native Pd 0.56 versions;
+`tools/build_lib.py --compat055 DIR` writes a copy of `scalable/` with fallbacks built from mono objects.
+That copy is only meant for functional checks in CI (Debian trixie ships 0.55). It is not timing-exact:
+the fallbacks route through `throw~`/`catch~`, so values can arrive one block late, which gives clicks
+when a moving source switches.
 
 ### Per source (`wfs.src~`)
 
@@ -97,6 +122,47 @@ white noise; Pd 0.56 float32 vs. the hvcc 0.15 build with `-O3`; Apple Silicon):
 * CPU: hvcc is only about 1.25–1.5× faster than Pd. Per-tap cost is similar; the gain from hvcc is the
   targets it reaches, not speed. For the Pi, the scalable variant with switched-off voices matters more.
 * Pd32 is the target (as is hvcc's float32); Pd64 gives no relevant benefit here.
+
+## Pd DSP performance: SIMD, multichannel signals
+
+Measured with `tests/bench_objects.py` (Pd 0.56 on Apple Silicon, 1024 instances or channels, block 64) and
+`tests/bench/delread_bench.c`. Disassembly was checked for the shipped macOS binary and for Debian
+trixie's arm64 build.
+
+| | ns / channel / sample |
+| --- | --- |
+| `[*~ 0.5]` | 0.08 |
+| `[line~]` (ramping) | 0.65 |
+| `[delread4~]` | 2.40 |
+| one `[delread4~]` with 1024 channels | 2.71 |
+| **tap as built today** (2 × `line~`, `delread4~`, `*~`, `throw~`) | **5.00** |
+| **multichannel tap, shared ramp** (delays/gains = A + (B−A)·r, one `line~` per source) | **3.57** |
+
+* **Per-object overhead is negligible** in Pd. 1024 separate `*~` cost 0.08 ns per sample, so
+  multichannel signals don't speed things up by themselves. They help where they replace per-tap
+  objects that do real work, here the two `line~` per tap: all taps of a source are updated together, so
+  one ramp r(t) can be shared, with start values A and deltas B−A from `sig~` lists.
+* **SIMD:** the arithmetic perform routines (`times_perf8`, `plus_perf8`, …; used for block sizes that are
+  multiples of 8) are NEON-vectorised both in the macOS and in Debian's build. `throw~`/`catch~` too.
+  **`delread4~` (`sigvd_perform`) is scalar**: its reads depend on the delay signal per sample (clang:
+  "cannot identify array bounds"), and NEON has no gather. `line~` is scalar as well.
+* **Pd bug:** in `d_delay.c` the term `(1.-frac)` is a double literal and promotes part of the 4-point
+  interpolation to double (5 conversions per sample). With `1.f` the loop is **22 % faster**
+  (2.36 → 1.83 ns). Worth an upstream fix.
+* **Headroom:** with a delay that is constant within the block (fixed interpolation coefficients,
+  consecutive reads), the same interpolation vectorises: **0.25 ns** (≈ 9×). WFS delays change slowly
+  (linear ramps; integer index jumps at most a few times per block), so a dedicated multichannel reader
+  can work on runs of consecutive reads, with SIMD-computed coefficients per sample. A realistic estimate
+  is 4–6× faster than `delread4~`; that would be a small external or engine.
+* **Engines** (`tests/bench_engines.py`, Pd 0.56 in Docker on Apple Silicon, modules8 = 64 speakers, static
+  sources): 4 sources: classic 5.4, multichannel 4.7 ns per tap and sample; 8 sources: 6.2 vs 4.9.
+  With moving sources the classic `line~` ramp all the time, and the advantage grows towards the 1.5×
+  of the object benchmark.
+* For 32 sources × 256 speakers (8192 taps, 393 M tap-samples/s): today ≈ 2.0 cores, multichannel with
+  shared ramps ≈ 1.4, with the `1.f` fix ≈ 1.2, with a SIMD reader object ≈ 0.65 (the other multichannel
+  objects still cost ≈ 1.2 ns per tap). A fused native engine (read, gain and sum in one loop) would get to
+  an estimated 0.2–0.3. Pd's DSP is single-threaded, so beyond one core only a split over processes or
+  machines helps.
 
 ## WFSCollider feature map
 

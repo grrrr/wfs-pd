@@ -4,8 +4,9 @@ A Wave Field Synthesis renderer for Pd with two variants:
 
 * **Core**: fixed source and speaker counts, vanilla objects only, compiles with **hvcc** (embedded,
   plugins, web). Generated as an explicit N × M patch.
-* **Scalable**: vanilla Pd ≥ 0.51 for desktops and Raspberry Pi. Built with `[clone]` and dynamic
-  patching; setups are loaded at run time and the engine rebuilds itself.
+* **Scalable**: for desktops and Raspberry Pi; setups are loaded at run time and the engine rebuilds
+  itself. `wfs.mcsystem~` (multichannel signals, Pd ≥ 0.56, the default) or `wfs.system~` (classic,
+  Pd ≥ 0.51).
 
 Both share the abstractions in `lib/`. The feature set covers point, focused and plane-wave sources, and
 the target is WFSCollider parity (see [doc/architecture.md](doc/architecture.md)). The driving functions
@@ -22,10 +23,10 @@ Then open `examples/demo_scalable.pd` (it loads `setups/ring16.wfs.txt`; change 
 switch setups).
 
 ```
-[wfs.system~ 4 16 400]        <- nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
+[wfs.mcsystem~ 4 16 400]      <- nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
 [load setups/x.wfs.txt(       <- relative to your patch
 [src 0 pos 1 3 0(  [src 0 type 3(  [src 1 on 0(   ...  see doc/protocol.md
-[wfs.in~ 0]  audio into source 0         [wfs.mon~ 5]  signal of speaker 5
+[wfs.in~ 0]  audio into source 0         [wfs.mcmon~]  all speaker signals (multichannel)
 ```
 
 ## Quick start (core / hvcc)
@@ -46,7 +47,7 @@ configured channels, and exposes `src<i>_x|y|z|gain|type` as hvcc parameters.
 | path | content |
 | --- | --- |
 | `lib/` | shared hvcc-safe abstractions: `wfs.config`, `wfs.src~`, `wfs.tap~`, `wfs.prefilter~`, `wfs.dread~` |
-| `scalable/` | `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.in~`, `wfs.mon~` |
+| `scalable/` | multichannel: `wfs.mcsystem~`, `wfs.mcvoice~`, `wfs.mcmon~`, `wfs.mcsig~`, `wfs.mcdelread4~`; classic: `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.mon~`; both: `wfs.in~` |
 | `tools/wfsgen.py` | setup generator (JSON → config, SVG; `core` → N × M patches); stdlib only |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only) |
 | `tools/build_lib.py` | generates `lib/` and `scalable/` (keeps the long exprs consistent with the model) |
@@ -66,6 +67,19 @@ part of the repository.
 ```bash
 tests/run_all.sh
 ```
+
+To keep everything inside the project folder, the tests can run in Docker; only the project folder is
+mounted:
+
+```bash
+tests/docker/run.sh python3 tests/pdtest.py
+```
+
+```bash
+PDVER=056 tests/docker/run.sh python3 tests/scalabletest.py modules8 mc
+```
+
+The first command uses Pd 0.55 from Debian; `PDVER=056` builds Pd 0.56-2 from source once.
 
 This needs Pd ≥ 0.55 and numpy; the hvcc part also needs hvcc and a C++ compiler. The environment
 variables `PY`, `PD` and `HVCC` override the defaults. For every source type and setup, each tap's delay

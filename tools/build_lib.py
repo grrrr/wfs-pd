@@ -456,19 +456,35 @@ TAP_IN = ["sig", "X", "Y", "Z", "G", "FX", "FY", "FZ", "FC", "FS", "K", "D0", "d
           "x0", "y0", "z0", "nx", "ny", "nz", "w", "r2", "r", "pr", "wf"]
 
 
+def tap_exprs() -> dict:
+    """The driving-function exprs of one tap (single source for wfs.tap~ and wfs.mcvoice~)."""
+    T = TAP_IN
+    rc = "max({r}, {rmin})"
+    return {
+        "R": E("sqrt(({x0}-{X})*({x0}-{X})+({y0}-{Y})*({y0}-{Y})+({z0}-{Z})*({z0}-{Z}))", T),
+        "P": E("({x0}-{X})*{nx}+({y0}-{Y})*{ny}+({z0}-{Z})*{nz}", T),
+        "W": E("if({sig}<0, min(max(((({X}-{x0})*{FX}+({Y}-{y0})*{FY}+({Z}-{z0})*{FZ})/max({r}, 1e-06)-{FC})/{FS}, 0), 1), 1)", T),
+        "D": E("max(if({sig}==0, {D0}+{K}*({X}*{x0}+{Y}*{y0}+{Z}*{z0}), "
+               "if({sig}*{pr}>=0, {D0}+{K}*{sig}*{r}, {D0}+{K}*{sig}*(2*sqrt(max({r}*{r}-{pr}*{pr}, 0))-{r}))), 0)", T),
+        "G": E("{G}*{w}*if({sig}==0, max({X}*{nx}+{Y}*{ny}+{Z}*{nz}, 0)*if({dim}, 1, sqrt({r2})), "
+               f"max({{sig}}*{{pr}}, {{rmin}}*max(1-{{r}}/(3*{{rmin}}), 0))/{rc}"
+               f"*if({{dim}}, 1/{rc}, sqrt({{r2}}/({rc}*max(abs({{r2}}+{{sig}}*{rc}), {{rmin}}))))*{{wf}})", T),
+    }
+
+
+# which speaker table feeds which tap variable
+SPK_TARGETS = {"sx": ["x0"], "sy": ["y0"], "sz": ["z0"], "snx": ["nx"], "sny": ["ny"], "snz": ["nz"],
+               "sw": ["w"], "sr": ["r2"]}
+EXPR_USES = {"R": ["x0", "y0", "z0"], "P": ["x0", "y0", "z0", "nx", "ny", "nz"], "W": ["x0", "y0", "z0"],
+             "D": ["x0", "y0", "z0"], "G": ["nx", "ny", "nz", "w", "r2"]}
+
+
 def build_tap():
     p = Patch(1300, 900)
     p.comment(20, 10, "wfs.tap~ <speaker> <source> -- delay + gain of one source on one speaker (hvcc-safe)")
     T = TAP_IN
-    exR = E("sqrt(({x0}-{X})*({x0}-{X})+({y0}-{Y})*({y0}-{Y})+({z0}-{Z})*({z0}-{Z}))", T)
-    exP = E("({x0}-{X})*{nx}+({y0}-{Y})*{ny}+({z0}-{Z})*{nz}", T)
-    exW = E("if({sig}<0, min(max(((({X}-{x0})*{FX}+({Y}-{y0})*{FY}+({Z}-{z0})*{FZ})/max({r}, 1e-06)-{FC})/{FS}, 0), 1), 1)", T)
-    exD = E("max(if({sig}==0, {D0}+{K}*({X}*{x0}+{Y}*{y0}+{Z}*{z0}), "
-            "if({sig}*{pr}>=0, {D0}+{K}*{sig}*{r}, {D0}+{K}*{sig}*(2*sqrt(max({r}*{r}-{pr}*{pr}, 0))-{r}))), 0)", T)
-    rc = "max({r}, {rmin})"
-    exG = E("{G}*{w}*if({sig}==0, max({X}*{nx}+{Y}*{ny}+{Z}*{nz}, 0)*if({dim}, 1, sqrt({r2})), "
-            f"max({{sig}}*{{pr}}, {{rmin}}*max(1-{{r}}/(3*{{rmin}}), 0))/{rc}"
-            f"*if({{dim}}, 1/{rc}, sqrt({{r2}}/({rc}*max(abs({{r2}}+{{sig}}*{rc}), {{rmin}}))))*{{wf}})", T)
+    X = tap_exprs()
+    exR, exP, exW, exD, exG = X["R"], X["P"], X["W"], X["D"], X["G"]
     exS = "expr $f1"
 
     r = p.obj(20, 40, "r wfs-$2-tap")
@@ -625,6 +641,9 @@ def build_dread():
 def main():
     os.makedirs(LIB, exist_ok=True)
     build_scalable()
+    build_mc_shims()
+    build_mc()
+    _build_system(mc=True)
     build_examples()
     build_config()
     build_prefilter()
@@ -746,138 +765,642 @@ def build_scalable():
     p.connect(st, 0, r, 0)
     p.save(os.path.join(SCALABLE, "wfs.mon~.pd"))
 
-    # wfs.system~ <nsrc> <nspk> <maxdelay-ms> [maxhull]
+    _build_system(mc=False)
+
+
+
+# ==========================================================================
+# multichannel scalable layer (vanilla Pd >= 0.54; NOT hvcc)
+#   one voice = fixed number of objects, all taps in multichannel signals;
+#   delays/gains of all taps share one ramp:  v = A + D * r(t),  D = target - A
+# ==========================================================================
+
+def _voice_onoff(p, src):
+    """inlet / [r wfs-<i>-ctl] -> src; "on 0" fades out, then switches the voice's DSP off."""
+    inl = p.obj(0, 0, "inlet")
+    rc = p.obj(0, 0, "r wfs-$1-ctl")
+    ro = p.obj(0, 0, "route on")
+    p.connect(inl, 0, ro, 0)
+    p.connect(ro, 1, src, 1)
+    rr = p.obj(0, 0, "route on")
+    p.connect(rc, 0, rr, 0)
+    to = p.obj(0, 0, "t f f")
+    p.connect(ro, 0, to, 0)
+    p.connect(rr, 0, to, 0)
+    sel = p.obj(0, 0, "sel 0")
+    p.connect(to, 0, sel, 0)
+    m1 = p.msg(0, 0, "1")
+    p.connect(sel, 1, m1, 0)
+    ms = p.obj(0, 0, "list prepend on")
+    p.connect(to, 1, ms, 0)
+    lt = p.obj(0, 0, "list trim")
+    p.connect(ms, 0, lt, 0)
+    p.connect(lt, 0, src, 1)
+    dl = p.obj(0, 0, "del 100")
+    p.connect(sel, 0, dl, 0)
+    m0 = p.msg(0, 0, "0")
+    p.connect(dl, 0, m0, 0)
+    sw = p.obj(0, 0, "switch~")
+    p.connect(m0, 0, sw, 0)
+    p.connect(m1, 0, sw, 0)
+    stop = p.msg(0, 0, "stop")
+    p.connect(m1, 0, stop, 0)
+    p.connect(stop, 0, dl, 0)
+    lb = p.obj(0, 0, "loadbang")
+    p.connect(lb, 0, m1, 0)
+    rb = p.obj(0, 0, "r wfs-built")
+    p.connect(rb, 0, m1, 0)
+    return rb
+
+
+def _loop(p, count: str = "$2"):
+    """Returns (entry, counter): a bang on entry resets the counter, then outputs 0..count-1."""
+    entry = p.obj(0, 0, "t b b")
+    z = p.msg(0, 0, "0")
+    n = p.obj(0, 0, f"f {count}")
+    p.connect(entry, 1, z, 0)
+    p.connect(entry, 0, n, 0)
+    un = p.obj(0, 0, "until")
+    p.connect(n, 0, un, 0)
+    cnt = p.obj(0, 0, "f")
+    inc = p.obj(0, 0, "+ 1")
+    p.connect(un, 0, cnt, 0)
+    p.connect(cnt, 0, inc, 0)
+    p.connect(inc, 0, cnt, 1)
+    p.connect(z, 0, cnt, 1)
+    return entry, cnt
+
+
+def build_mc(compat: bool = False, outdir: str = SCALABLE):
+    os.makedirs(outdir, exist_ok=True)
+    X = tap_exprs()
+    ix = {n: i for i, n in enumerate(TAP_IN)}
+
+    # ---------------------------------------------------------- wfs.mcvoice~
+    p = Patch(1200, 900)
+    p.comment(0, 0, "wfs.mcvoice~ <source> <nspk> <maxdelay-ms> -- source with all taps as multichannel signals "
+                    "(Pd >= 0.54). taps share one ramp: v = A + D * r. audio from [throw~ wfs-in-<source>]")
+    for a in ("dA", "dD", "gA", "gD", "dT", "gT", "zero"):
+        p.obj(0, 0, f"array define $0-{a} $2")
+    # DSP: built at run time in [pd $0-dsp] (direct connections, no extra copies):
+    #   delay = dA + dD * r,  gain = (gA + gD * r) * fade,  out = delread4~(delay) * gain -> throw~ wfs-mcout
+    c = p.obj(0, 0, "catch~ wfs-in-$1")
+    src = p.obj(0, 0, "wfs.src~ $1 $3")
+    p.connect(c, 0, src, 0)
+    tr = {a: p.obj(0, 0, f"s $0-{a}l") for a in ("dA", "dD", "gA", "gD")}
+    push = p.obj(0, 0, "t b b b b")  # array contents -> signals
+    for k, a in enumerate(("dA", "dD", "gA", "gD")):
+        ga = p.obj(0, 0, f"array get $0-{a}")
+        p.connect(push, k, ga, 0)
+        p.connect(ga, 0, tr[a], 0)
+    ramp = p.obj(0, 0, "s $0-ramp")
+    fade = p.obj(0, 0, "s $0-fade")
+    blb = p.obj(0, 0, "loadbang")
+    brb = p.obj(0, 0, "r wfs-built")  # (dynamically created clones get no loadbang)
+    bt = p.obj(0, 0, "t b b b b b b b b b b")  # right to left
+    p.connect(blb, 0, bt, 0)
+    p.connect(brb, 0, bt, 0)
+    dsnd = p.obj(0, 0, "s pd-$0-dsp")
+    p.obj(0, 0, "pd $0-dsp")
+    clr = p.msg(0, 0, "clear")
+    p.connect(bt, 9, clr, 0)
+    p.connect(clr, 0, dsnd, 0)
+    NAMES = "list append $0-dAl $0-dDl $0-gAl $0-gDl $0-ramp $0-fade $0-snap $0-rnow wfs-$1-d $2 $0"
+
+    def nmsg(outlet, text):  # names -> message ($1..$10) -> [pd $0-dsp]
+        n_ = p.obj(0, 0, NAMES)
+        m_ = p.msg(0, 0, text)
+        p.connect(bt, outlet, n_, 0)
+        p.connect(n_, 0, m_, 0)
+        p.connect(m_, 0, dsnd, 0)
+    # objects 0..7: [r name] -> [sig~ with M channels], for dA, dD, gA, gD
+    for k in range(4):
+        nmsg(8 - 2 * k, f"obj 10 {10 + 60 * k} r ${k + 1}")
+        if compat:
+            nmsg(7 - 2 * k, f"obj 10 {40 + 60 * k} wfs.mcsig~ $10 $11")
+        else:
+            gz = p.obj(0, 0, "array get $0-zero")  # M zeros as creation arguments
+            p.connect(bt, 7 - 2 * k, gz, 0)
+            lp = p.obj(0, 0, f"list prepend obj 10 {40 + 60 * k} sig~")
+            p.connect(gz, 0, lp, 0)
+            lt = p.obj(0, 0, "list trim")
+            p.connect(lp, 0, lt, 0)
+            p.connect(lt, 0, dsnd, 0)
+    # objects 8..22 and the connections
+    rest = p.msg(0, 0,
+        "obj 200 10 r $5, obj 200 40 line~, obj 300 10 r $6, obj 300 40 line~, "            # 8 9 10 11
+        "obj 10 260 *~, obj 10 290 +~, "                                                      # 12 13
+        + ("obj 10 320 wfs.mcdelread4~ $9 $10 $11, " if compat else "obj 10 320 delread4~ $9, ")  # 14
+        + "obj 150 260 *~, obj 150 290 +~, obj 150 320 *~, obj 10 350 *~, "                   # 15 16 17 18
+        "obj 10 380 throw~ wfs-mcout, obj 400 10 r $7, obj 400 40 snapshot~, obj 400 70 s $8, "  # 19 20 21 22
+        "connect 0 0 1 0, connect 2 0 3 0, connect 4 0 5 0, connect 6 0 7 0, connect 8 0 9 0, connect 10 0 11 0, "
+        "connect 3 0 12 0, connect 9 0 12 1, connect 1 0 13 0, connect 12 0 13 1, connect 13 0 14 0, "
+        "connect 7 0 15 0, connect 9 0 15 1, connect 5 0 16 0, connect 15 0 16 1, connect 16 0 17 0, "
+        "connect 11 0 17 1, connect 14 0 18 0, connect 17 0 18 1, connect 18 0 19 0, "
+        "connect 20 0 21 0, connect 9 0 21 0, connect 21 0 22 0"
+        + ("; $11-init bang" if compat else ""))  # (compat helpers get no loadbang: init them)
+    nr = p.obj(0, 0, NAMES)
+    p.connect(bt, 0, nr, 0)
+    p.connect(nr, 0, rest, 0)
+    p.connect(rest, 0, dsnd, 0)
+    rb = _voice_onoff(p, src)
+
+    # ---- control: per source update, loop over all speakers
+    snap = p.obj(0, 0, "r $0-rnow")  # current ramp position r (snapshot~ in [pd $0-dsp])
+    ssnap = p.obj(0, 0, "s $0-snap")
+    rtc = p.obj(0, 0, "r wfs-$1-tc")
+    utc = p.obj(0, 0, "unpack f f f")  # ramp, jump threshold, xfade
+    p.connect(rtc, 0, utc, 0)
+    rtap = p.obj(0, 0, "r wfs-$1-tap")
+    tmain = p.obj(0, 0, "t b b b a b")  # right to left: pre, params, open, loop, decide
+    p.connect(rtap, 0, tmain, 0)
+    e = {k: p.obj(0, 0, X[k]) for k in ("R", "P", "W", "D", "G")}
+    for k in e:  # parameter list -> $f1..$f14 of all exprs
+        p.connect(tmain, 3, e[k], 0)
+    for dst in ("W", "D", "G"):
+        p.connect(e["R"], 0, e[dst], ix["r"])
+    for dst in ("D", "G"):
+        p.connect(e["P"], 0, e[dst], ix["pr"])
+    p.connect(e["W"], 0, e["G"], ix["wf"])
+    gate = p.obj(0, 0, "spigot")
+    p.connect(e["G"], 0, gate, 0)
+    sig = p.obj(0, 0, "expr $f1")
+    p.connect(tmain, 3, sig, 0)
+    # pre: snapshot r, clear jump flag, close gate
+    zero_f = p.msg(0, 0, "0")
+    p.connect(tmain, 4, ssnap, 0)
+    p.connect(tmain, 4, zero_f, 0)
+    flag = p.obj(0, 0, "f")
+    p.connect(zero_f, 0, flag, 1)
+    p.connect(zero_f, 0, gate, 1)
+    one_g = p.msg(0, 0, "1")
+    p.connect(tmain, 2, one_g, 0)
+    p.connect(one_g, 0, gate, 1)
+    # pass 1: targets of all taps, jump detection
+    l1, j1 = _loop(p)
+    p.connect(tmain, 1, l1, 0)
+    tj = p.obj(0, 0, "t b b b b b f f f f f f f f f")
+    p.connect(j1, 0, tj, 0)
+    for k, tb in enumerate(SPK_TABLES):
+        rdt = p.obj(0, 0, f"tabread wfs-{tb}")
+        p.connect(tj, 13 - k, rdt, 0)
+        for var in SPK_TARGETS[tb]:
+            for ek, uses in EXPR_USES.items():
+                if var in uses:
+                    p.connect(rdt, 0, e[ek], ix[var])
+    jcur = p.obj(0, 0, "f")
+    p.connect(tj, 5, jcur, 1)
+    for k, ek in enumerate(("R", "P", "W", "D", "G")):
+        p.connect(tj, 4 - k, e[ek], 0)
+    dnew = p.obj(0, 0, "f")
+    p.connect(e["D"], 0, dnew, 1)
+    # jump test: |dnew - (dA + dD r)| > jt
+    ej = p.obj(0, 0, "expr abs($f3-($f1+$f2*$f4)) > $f5")
+    p.connect(e["D"], 0, ej, 2)
+    p.connect(snap, 0, ej, 3)
+    p.connect(utc, 1, ej, 4)
+    tg = p.obj(0, 0, "t b b b f")
+    p.connect(gate, 0, tg, 0)
+    gst = p.obj(0, 0, "f")
+    p.connect(tg, 3, gst, 1)
+    p.connect(tg, 2, jcur, 0)
+    tji = p.obj(0, 0, "t f f f f")
+    p.connect(jcur, 0, tji, 0)
+    wdT = p.obj(0, 0, "tabwrite $0-dT")
+    wgT = p.obj(0, 0, "tabwrite $0-gT")
+    p.connect(tji, 3, wgT, 1)
+    p.connect(tji, 2, wdT, 1)
+    rdD = p.obj(0, 0, "tabread $0-dD")
+    rdA = p.obj(0, 0, "tabread $0-dA")
+    p.connect(tji, 1, rdD, 0)
+    p.connect(tji, 0, rdA, 0)
+    p.connect(rdD, 0, ej, 1)
+    p.connect(rdA, 0, ej, 0)
+    s1 = p.obj(0, 0, "sel 1")
+    p.connect(ej, 0, s1, 0)
+    m1f = p.msg(0, 0, "1")
+    p.connect(s1, 0, m1f, 0)
+    p.connect(m1f, 0, flag, 1)
+    p.connect(tg, 1, dnew, 0)
+    p.connect(dnew, 0, wdT, 0)
+    p.connect(tg, 0, gst, 0)
+    p.connect(gst, 0, wgT, 0)
+    # decide: 0 = dipping (targets updated), 1 = start dip, 2 = ramp
+    # $f1 trigger, $f2 flag, $f3 sigma, $f4 sigprev, $f5 dipping
+    dec = p.obj(0, 0, "expr if($f5, 0, if($f2, 1, if(abs($f3-$f4)>0.5, 1, 2)))")
+    tdec = p.obj(0, 0, "t b b b")
+    p.connect(tmain, 0, tdec, 0)
+    p.connect(tdec, 2, flag, 0)
+    p.connect(flag, 0, dec, 1)
+    p.connect(sig, 0, dec, 2)
+    p.connect(tdec, 1, dec, 0)
+    sigprev = p.obj(0, 0, "f")
+    p.connect(sig, 0, sigprev, 1)
+    p.connect(tdec, 0, sigprev, 0)
+    p.connect(sigprev, 0, dec, 3)
+    lb99 = p.obj(0, 0, "loadbang")
+    m99 = p.msg(0, 0, "99")
+    p.connect(lb99, 0, m99, 0)
+    p.connect(rb, 0, m99, 0)
+    p.connect(m99, 0, dec, 3)
+    sel = p.obj(0, 0, "sel 1 2")
+    p.connect(dec, 0, sel, 0)
+    # 2: ramp -- pass 2: A <- A + D r, D <- target - A; then restart the shared ramp
+    tr2 = p.obj(0, 0, "t b b b")  # right to left: update arrays, push to signals, restart ramp
+    p.connect(sel, 1, tr2, 0)
+    l2, j2 = _loop(p)
+    p.connect(tr2, 2, l2, 0)
+    p.connect(tr2, 1, push, 0)
+    t2 = p.obj(0, 0, "t f f f f f f f f f f")
+    p.connect(j2, 0, t2, 0)
+    for base, (A, D, T) in enumerate((("dA", "dD", "dT"), ("gA", "gD", "gT"))):
+        o = 5 * (1 - base)  # outlets 5..9 for delays, 0..4 for gains
+        wA = p.obj(0, 0, f"tabwrite $0-{A}")
+        wD = p.obj(0, 0, f"tabwrite $0-{D}")
+        p.connect(t2, o + 4, wA, 1)
+        p.connect(t2, o + 3, wD, 1)
+        e2 = p.obj(0, 0, "expr $f2-$f1")  # target - current
+        rT = p.obj(0, 0, f"tabread $0-{T}")
+        p.connect(t2, o + 2, rT, 0)
+        p.connect(rT, 0, e2, 1)
+        e1 = p.obj(0, 0, "expr $f1+$f2*$f3")  # current = A + D r
+        p.connect(snap, 0, e1, 2)
+        rD = p.obj(0, 0, f"tabread $0-{D}")
+        rA = p.obj(0, 0, f"tabread $0-{A}")
+        p.connect(t2, o + 1, rD, 0)
+        p.connect(rD, 0, e1, 1)
+        p.connect(t2, o + 0, rA, 0)
+        p.connect(rA, 0, e1, 0)
+        te = p.obj(0, 0, "t f f")
+        p.connect(e1, 0, te, 0)
+        p.connect(te, 1, wA, 0)
+        p.connect(te, 0, e2, 0)
+        p.connect(e2, 0, wD, 0)
+    framp = p.obj(0, 0, "f 20")
+    p.connect(utc, 0, framp, 1)
+    p.connect(tr2, 0, framp, 0)
+    mr = p.msg(0, 0, "0, 1 $1")
+    p.connect(framp, 0, mr, 0)
+    p.connect(mr, 0, ramp, 0)
+    # 1: dip -- fade out, then jump to the targets and fade in
+    tr1 = p.obj(0, 0, "t b b")
+    p.connect(sel, 0, tr1, 0)
+    m1d = p.msg(0, 0, "1")
+    p.connect(tr1, 1, m1d, 0)
+    p.connect(m1d, 0, dec, 4)
+    fx = p.obj(0, 0, "f 10")
+    p.connect(utc, 2, fx, 1)
+    p.connect(tr1, 0, fx, 0)
+    tfx = p.obj(0, 0, "t f f")
+    p.connect(fx, 0, tfx, 0)
+    mf0 = p.msg(0, 0, "0 $1")
+    p.connect(tfx, 1, mf0, 0)
+    p.connect(mf0, 0, fade, 0)
+    dl = p.obj(0, 0, "del")
+    p.connect(tfx, 0, dl, 0)
+    te = p.obj(0, 0, "t b b b b")
+    p.connect(dl, 0, te, 0)
+    for k, (srcarr, dst) in enumerate((("dT", "dA"), ("zero", "dD"), ("gT", "gA"), ("zero", "gD"))):
+        ga = p.obj(0, 0, f"array get $0-{srcarr}")
+        sa = p.obj(0, 0, f"array set $0-{dst}")
+        p.connect(te, 3, ga, 0)
+        p.connect(ga, 0, sa, 0)
+    p.connect(te, 2, push, 0)
+    fx2 = p.obj(0, 0, "f 10")
+    p.connect(utc, 2, fx2, 1)
+    p.connect(te, 1, fx2, 0)
+    mf1 = p.msg(0, 0, "1 $1")
+    p.connect(fx2, 0, mf1, 0)
+    p.connect(mf1, 0, fade, 0)
+    m0d = p.msg(0, 0, "0")
+    p.connect(te, 0, m0d, 0)
+    p.connect(m0d, 0, dec, 4)
+    p.save(os.path.join(outdir, "wfs.mcvoice~.pd"))
+    if compat:
+        return
+
+    # ---------------------------------------------------------- wfs.mcmon~
+    p = Patch(400, 150)
+    p.comment(0, 0, "wfs.mcmon~ -- all speaker signals of wfs.mcsystem~ as one multichannel signal")
+    rb = p.obj(0, 0, "r wfs-built")  # re-bind after every rebuild (receive~ 'set' only works with DSP off)
+    sy = p.obj(0, 0, "symbol wfs-spk")
+    st = p.msg(0, 0, "set $1")
+    p.connect(rb, 0, sy, 0)
+    p.connect(sy, 0, st, 0)
+    r = p.obj(0, 0, "receive~ wfs-spk")
+    p.connect(st, 0, r, 0)
+    o = p.obj(0, 0, "outlet~")
+    p.connect(r, 0, o, 0)
+    p.save(os.path.join(SCALABLE, "wfs.mcmon~.pd"))
+
+
+def _build_system(mc: bool):
+    """wfs.system~ (classic, Pd >= 0.51) / wfs.mcsystem~ (multichannel, Pd >= 0.54).
+
+    Args: <nsrc> <nspk> <maxdelay-ms>.  The engine subpatch [pd $0-engine] is rebuilt by
+    dynamic patching on 'build' and when a loaded setup has a different speaker count.
+    """
+    name = "wfs.mcsystem~" if mc else "wfs.system~"
     p = Patch(1100, 700)
-    p.comment(10, 10, "wfs.system~ <nsrc> <nspk> <maxdelay-ms> [max-hull-planes] -- scalable WFS engine (vanilla Pd)")
-    p.comment(10, 30, "messages: load <file.wfs.txt> \\, reload \\, build <nsrc> <nspk> <maxdelay> \\, src <i> <message...>")
-    p.obj(10, 60, "wfs.config 1 64")
-    inl = p.obj(10, 100, "inlet")
-    rt = p.obj(10, 130, "route src build load reload")
+    p.comment(0, 0, f"{name} <nsrc> <nspk> <maxdelay-ms> -- scalable WFS engine "
+                    + ("(multichannel signals, Pd >= 0.54)" if mc else "(vanilla Pd >= 0.51)"))
+    p.comment(0, 0, "messages: load <file.wfs.txt>, reload, build <nsrc> <nspk> <maxdelay>, src <i> <message...>")
+    p.obj(0, 0, "wfs.config 1 64")
+    inl = p.obj(0, 0, "inlet")
+    rt = p.obj(0, 0, "route src build load reload")
     p.connect(inl, 0, rt, 0)
-    sc = p.obj(10, 160, "s $0-ctl")
+    sc = p.obj(0, 0, "s $0-ctl")
     p.connect(rt, 0, sc, 0)
     # current size (nsrc nspk maxdel)
-    cur = p.obj(300, 220, "pack f f f")
-    lb = p.obj(300, 100, "loadbang")
-    args = p.obj(300, 130, "list $1 $2 $3")
+    cur = p.obj(0, 0, "pack f f f")
+    lb = p.obj(0, 0, "loadbang")
+    args = p.obj(0, 0, "list $1 $2 $3")
     p.connect(lb, 0, args, 0)
-    tb = p.obj(300, 190, "t a a")
+    tb = p.obj(0, 0, "t a a")
     p.connect(args, 0, tb, 0)
     p.connect(rt, 1, tb, 0)
-    up = p.obj(380, 220, "unpack f f f")
+    up = p.obj(0, 0, "unpack f f f")
     p.connect(tb, 1, up, 0)
     p.connect(up, 1, cur, 1)
     p.connect(up, 2, cur, 2)
     p.connect(up, 0, cur, 0)
-    # build: clear, receiver, voices, outputs, resize tables, re-send config
-    tbd = p.obj(300, 260, "t b b a a a b")
+    # build: right to left: engine, resize tables, wfs-built, send config
+    tbd = p.obj(0, 0, "t b b a a")
     p.connect(cur, 0, tbd, 0)
-    eng = p.obj(10, 650, "s pd-$0-engine")
-    clr = p.msg(700, 300, "clear")
-    p.connect(tbd, 5, clr, 0)
-    p.connect(clr, 0, eng, 0)
-    sy = p.obj(700, 330, "symbol $0-ctl")
-    p.connect(tbd, 5, sy, 0)
-    lp = p.obj(700, 360, "list prepend obj 10 10 r")
-    p.connect(sy, 0, lp, 0)
-    ltr = p.obj(700, 390, "list trim")
-    p.connect(lp, 0, ltr, 0)
-    p.connect(ltr, 0, eng, 0)
-    lv = p.obj(500, 300, "list prepend obj 10 50 clone wfs.voice~")
-    p.connect(tbd, 4, lv, 0)
-    lvt = p.obj(500, 330, "list trim")
-    p.connect(lv, 0, lvt, 0)
-    p.connect(lvt, 0, eng, 0)
-    cn = p.msg(500, 360, "connect 0 0 1 0")
-    p.connect(tbd, 4, cn, 0)
-    p.connect(cn, 0, eng, 0)
-    ns = p.obj(300, 300, "unpack f f f")
-    p.connect(tbd, 3, ns, 0)
-    lo = p.obj(300, 330, "list prepend obj 10 90 clone wfs.out~")
-    p.connect(ns, 1, lo, 0)
-    lot = p.obj(300, 360, "list trim")
-    p.connect(lo, 0, lot, 0)
-    p.connect(lot, 0, eng, 0)
-    rs = p.obj(300, 400, "unpack f f f")
+    eng = p.obj(0, 0, "s pd-$0-engine")
+    p.obj(0, 0, "pd $0-engine")
+
+    def emsg(src, text, outlet=0):
+        m = p.msg(0, 0, text)
+        p.connect(src, outlet, m, 0)
+        p.connect(m, 0, eng, 0)
+        return m
+
+    tdo = p.obj(0, 0, "t a a a a a a a" if mc else "t a a a a")
+    p.connect(tbd, 3, tdo, 0)
+    k = len(p.items[tdo]["text"].split()) - 2  # rightmost outlet fires first
+    emsg(tdo, "clear", k)
+    tby = p.obj(0, 0, "t b")
+    p.connect(tdo, k - 1, tby, 0)
+    sy = p.obj(0, 0, "symbol $0-ctl")
+    p.connect(tby, 0, sy, 0)
+    emsg(sy, "obj 10 10 r $1")                                    # object 0
+    if not mc:
+        emsg(tdo, "obj 10 50 clone wfs.voice~ $1 $2 $3, connect 0 0 1 0", k - 2)   # 1
+        un = p.obj(0, 0, "unpack f f f")
+        p.connect(tdo, k - 3, un, 0)
+        emsg(un, "obj 10 90 clone wfs.out~ $1", 1)                 # 2
+    else:
+        # 1: voices
+        emsg(tdo, "obj 10 40 clone wfs.mcvoice~ $1 $2 $3, connect 0 0 1 0", k - 2)
+        # 2, 3, 4: speaker bus, monitor, split
+        un2 = p.obj(0, 0, "unpack f f f")
+        p.connect(tdo, k - 3, un2, 0)
+        emsg(un2, "obj 10 70 catch~ wfs-mcout $1, obj 10 100 send~ wfs-spk $1, connect 2 0 3 0, "
+                  "obj 10 130 snake~ out $1, connect 2 0 4 0", 1)
+        # 5: dac~ with the default channels 1..M (config 'out' sets them later), 6: its receiver
+        un3 = p.obj(0, 0, "unpack f f f")
+        p.connect(tdo, k - 4, un3, 0)
+        tO = p.obj(0, 0, "t f f f")
+        p.connect(un3, 1, tO, 0)
+        so = p.obj(0, 0, "array size $0-out")
+        p.obj(0, 0, "array define $0-out")
+        p.connect(tO, 2, so, 0)
+        lO, jO = _loop(p, "")
+        p.items[lO + 2]["text"] = "f"
+        p.connect(tO, 1, lO + 2, 1)
+        p.connect(tO, 0, lO, 0)
+        tOj = p.obj(0, 0, "t f f")
+        p.connect(jO, 0, tOj, 0)
+        a1 = p.obj(0, 0, "+ 1")
+        p.connect(tOj, 0, a1, 0)
+        wO = p.obj(0, 0, "tabwrite $0-out")
+        p.connect(tOj, 1, wO, 1)
+        p.connect(a1, 0, wO, 0)
+        gO = p.obj(0, 0, "array get $0-out")
+        tbO = p.obj(0, 0, "t b")
+        p.connect(tdo, k - 5, tbO, 0)
+        p.connect(tbO, 0, gO, 0)
+        lpO = p.obj(0, 0, "list prepend obj 10 160 dac~")
+        p.connect(gO, 0, lpO, 0)
+        ltO = p.obj(0, 0, "list trim")
+        p.connect(lpO, 0, ltO, 0)
+        p.connect(ltO, 0, eng, 0)
+        un4 = p.obj(0, 0, "unpack f f f")
+        p.connect(tdo, k - 6, un4, 0)
+        lC, jC = _loop(p, "")
+        p.items[lC + 2]["text"] = "f"
+        tC = p.obj(0, 0, "t b f")
+        p.connect(un4, 1, tC, 0)
+        p.connect(tC, 1, lC + 2, 1)
+        p.connect(tC, 0, lC, 0)
+        emsg(jC, "connect 4 $1 5 $1")
+        sd = p.obj(0, 0, "symbol $0-dac")
+        p.connect(tC, 0, sd, 0)
+        emsg(sd, "obj 10 190 r $1, connect 6 0 5 0")
+        # config 'out <spk> <channel>' -> channel list -> dac~ (after 'done')
+        rgo = p.obj(0, 0, "r wfs-g-out")
+        tgo = p.obj(0, 0, "t a a")  # index first, then the value
+        p.connect(rgo, 0, tgo, 0)
+        ugi = p.obj(0, 0, "unpack f f")
+        p.connect(tgo, 1, ugi, 0)
+        p.connect(ugi, 0, wO, 1)
+        ugv = p.obj(0, 0, "unpack f f")
+        p.connect(tgo, 0, ugv, 0)
+        p.connect(ugv, 1, wO, 0)
+        rdn = p.obj(0, 0, "r wfs-spk-load")
+        gO2 = p.obj(0, 0, "array get $0-out")
+        p.connect(rdn, 0, gO2, 0)
+        lps = p.obj(0, 0, "list prepend set")
+        p.connect(gO2, 0, lps, 0)
+        lts = p.obj(0, 0, "list trim")
+        p.connect(lps, 0, lts, 0)
+        sdac = p.obj(0, 0, "s $0-dac")
+        p.connect(lts, 0, sdac, 0)
+    # resize the speaker tables
+    rs = p.obj(0, 0, "unpack f f f")
     p.connect(tbd, 2, rs, 0)
-    built = p.obj(400, 460, "s wfs-built")
-    p.connect(tbd, 1, built, 0)
-    rsm = p.msg(300, 430, "; " + "; ".join(f"wfs-{t} resize $1" for t in SPK_TABLES))
+    rsm = p.msg(0, 0, "; " + "; ".join(f"wfs-{t} resize $1" for t in SPK_TABLES))
     p.connect(rs, 1, rsm, 0)
-    p.obj(10, 600, "pd $0-engine")
+    built = p.obj(0, 0, "s wfs-built")
+    p.connect(tbd, 1, built, 0)
     # config text
-    txt = p.obj(600, 450, "text define $0-cfg")
-    ld = p.obj(10, 200, "t b b a")
+    txt = p.obj(0, 0, "text define $0-cfg")
+    ld = p.obj(0, 0, "t b b a")
     p.connect(rt, 2, ld, 0)
-    # file names relative to the patch containing wfs.system~
-    pdc = p.obj(150, 200, "pdcontrol")
-    dm = p.obj(150, 170, "list prepend dir 1")
+    dm = p.obj(0, 0, "list prepend dir 1")  # file names relative to the patch containing the system
     p.connect(ld, 2, dm, 0)
-    dmt = p.obj(150, 185, "list trim")
+    dmt = p.obj(0, 0, "list trim")
     p.connect(dm, 0, dmt, 0)
+    pdc = p.obj(0, 0, "pdcontrol")
     p.connect(dmt, 0, pdc, 0)
-    rd = p.obj(10, 230, "list prepend read")
+    rd = p.obj(0, 0, "list prepend read")
     p.connect(pdc, 0, rd, 0)
-    rdt = p.obj(10, 260, "list trim")
+    rdt = p.obj(0, 0, "list trim")
     p.connect(rd, 0, rdt, 0)
     p.connect(rdt, 0, txt, 0)
     # scan for nspk, rebuild if it differs
-    sz = p.obj(10, 300, "text size $0-cfg")
-    p.connect(ld, 1, sz, 0)
-    un = p.obj(10, 330, "until")
-    p.connect(sz, 0, un, 0)
-    cnt = p.obj(10, 360, "f")
-    inc = p.obj(50, 360, "+ 1")
-    p.connect(un, 0, cnt, 0)
-    p.connect(cnt, 0, inc, 0)
-    p.connect(inc, 0, cnt, 1)
-    z0 = p.msg(80, 330, "0")
-    p.connect(ld, 1, z0, 0)
-    p.connect(z0, 0, cnt, 1)
-    tg = p.obj(10, 390, "text get $0-cfg")
-    p.connect(cnt, 0, tg, 0)
-    tgt = p.obj(10, 405, "list trim")
+    lS, jS = _loop(p, "")
+    p.items[lS + 2]["text"] = "text size $0-cfg"
+    p.connect(ld, 1, lS, 0)
+    tg = p.obj(0, 0, "text get $0-cfg")
+    p.connect(jS, 0, tg, 0)
+    tgt = p.obj(0, 0, "list trim")
     p.connect(tg, 0, tgt, 0)
-    rn = p.obj(10, 420, "route nspk")
+    rn = p.obj(0, 0, "route nspk")
     p.connect(tgt, 0, rn, 0)
-    chg = p.obj(10, 450, "expr if($f1!=$f2, $f1, -1)")
+    chg = p.obj(0, 0, "expr if($f1!=$f2, $f1, -1)")
     p.connect(rn, 0, chg, 0)
     p.connect(up, 1, chg, 1)
-    mo = p.obj(10, 480, "moses 0")
+    mo = p.obj(0, 0, "moses 0")
     p.connect(chg, 0, mo, 0)
     p.connect(mo, 1, cur, 1)
-    bcur = p.obj(80, 510, "t b")
-    p.connect(mo, 1, bcur, 0)
-    p.connect(bcur, 0, cur, 0)  # rebuild with new nspk (pack left inlet: bang re-sends)
     p.connect(mo, 1, chg, 1)
-    # send the configuration: (re)load and after every build
-    send = p.obj(150, 520, "t b b")
-    p.connect(ld, 0, send, 0)
-    p.connect(rt, 3, send, 0)
-    p.connect(tbd, 0, send, 0)
-    sz2 = p.obj(150, 550, "text size $0-cfg")
-    p.connect(send, 0, sz2, 0)
-    un2 = p.obj(150, 580, "until")
-    p.connect(sz2, 0, un2, 0)
-    c2 = p.obj(150, 610, "f")
-    i2 = p.obj(190, 610, "+ 1")
-    p.connect(un2, 0, c2, 0)
-    p.connect(c2, 0, i2, 0)
-    p.connect(i2, 0, c2, 1)
-    z2 = p.msg(220, 580, "0")
-    p.connect(send, 1, z2, 0)
-    p.connect(z2, 0, c2, 1)
-    tg2 = p.obj(150, 640, "text get $0-cfg")
-    p.connect(c2, 0, tg2, 0)
-    lt2 = p.obj(150, 670, "list trim")
+    bcur = p.obj(0, 0, "t b")
+    p.connect(mo, 1, bcur, 0)
+    p.connect(bcur, 0, cur, 0)  # rebuild with the new nspk
+    # send the configuration: on (re)load and after every build
+    lQ, jQ = _loop(p, "")
+    p.items[lQ + 2]["text"] = "text size $0-cfg"
+    p.connect(ld, 0, lQ, 0)
+    p.connect(rt, 3, lQ, 0)
+    p.connect(tbd, 0, lQ, 0)
+    tg2 = p.obj(0, 0, "text get $0-cfg")
+    p.connect(jQ, 0, tg2, 0)
+    lt2 = p.obj(0, 0, "list trim")
     p.connect(tg2, 0, lt2, 0)
-    rnsp = p.obj(260, 670, "route nspk")  # nspk itself is not forwarded during a send
+    rnsp = p.obj(0, 0, "route nspk")  # nspk itself is not forwarded during a send
     p.connect(lt2, 0, rnsp, 0)
-    scf = p.obj(260, 700, "s wfs-cfg")
+    scf = p.obj(0, 0, "s wfs-cfg")
     p.connect(rnsp, 1, scf, 0)
-    p.save(os.path.join(SCALABLE, "wfs.system~.pd"))
+    p.save(os.path.join(SCALABLE, f"{name}.pd"))
 
 
+def _mcsig(compat: bool) -> Patch:
+    p = Patch(600, 300)
+    p.comment(0, 0, "wfs.mcsig~ <n> [init] -- list of n numbers -> n-channel signal ([sig~] with n channels, "
+                    + ("Pd 0.55 fallback: unpack + n x sig~ + snake~ in)" if compat else "Pd >= 0.56)"))
+    i = p.obj(0, 0, "inlet")
+    s_in = p.obj(0, 0, "s $0-in")
+    p.connect(i, 0, s_in, 0)
+    p.obj(0, 0, "array define $0-z $1")
+    c = p.obj(0, 0, "catch~ $0-o $1")
+    o = p.obj(0, 0, "outlet~")
+    p.connect(c, 0, o, 0)
+    lb = p.obj(0, 0, "loadbang")
+    rb = p.obj(0, 0, "r wfs-built")  # (dynamically created abstractions get no loadbang)
+    ri = p.obj(0, 0, "r $2-init")    # explicit init from the creator (see wfs.mcvoice~)
+    t = p.obj(0, 0, "t b b b b b")   # right to left: clear, r, sig~/unpack, rest, channels
+    p.connect(lb, 0, t, 0)
+    p.connect(rb, 0, t, 0)
+    p.connect(ri, 0, t, 0)
+    snd = p.obj(0, 0, "s pd-$0-sub")
+    p.obj(0, 0, "pd $0-sub")
+    clr = p.msg(0, 0, "clear")
+    p.connect(t, 4, clr, 0)
+    p.connect(clr, 0, snd, 0)
+    sy = p.obj(0, 0, "symbol $0-in")
+    p.connect(t, 3, sy, 0)
+    m0 = p.msg(0, 0, "obj 10 10 r $1")                       # object 0
+    p.connect(sy, 0, m0, 0)
+    p.connect(m0, 0, snd, 0)
+    gz = p.obj(0, 0, "array get $0-z")                       # n zeros as creation arguments
+    p.connect(t, 2, gz, 0)
+    lp = p.obj(0, 0, "list prepend obj 10 40 " + ("unpack" if compat else "sig~"))  # object 1
+    p.connect(gz, 0, lp, 0)
+    lt = p.obj(0, 0, "list trim")
+    p.connect(lp, 0, lt, 0)
+    p.connect(lt, 0, snd, 0)
+    so = p.obj(0, 0, "list append $0-o $1")
+    p.connect(t, 1, so, 0)
+    if compat:  # 2 snake~ in, 3 throw~; per channel 4+k sig~
+        m2 = p.msg(0, 0, "obj 10 70 snake~ in $2, obj 10 100 throw~ $1, connect 0 0 1 0, connect 2 0 3 0")
+        p.connect(so, 0, m2, 0)
+        p.connect(m2, 0, snd, 0)
+        lpk, j = _loop(p, "$1")
+        p.connect(t, 0, lpk, 0)
+        tk = p.obj(0, 0, "t f f")
+        p.connect(j, 0, tk, 0)
+        a4 = p.obj(0, 0, "+ 4")
+        p.connect(tk, 1, a4, 0)
+        pk = p.obj(0, 0, "pack f f")
+        p.connect(a4, 0, pk, 1)
+        p.connect(tk, 0, pk, 0)
+        mk = p.msg(0, 0, "obj 10 130 sig~, connect 1 $1 $2 0, connect $2 0 2 $1")
+        p.connect(pk, 0, mk, 0)
+        p.connect(mk, 0, snd, 0)
+    else:  # 2 throw~
+        m2 = p.msg(0, 0, "obj 10 70 throw~ $1, connect 0 0 1 0, connect 1 0 2 0")
+        p.connect(so, 0, m2, 0)
+        p.connect(m2, 0, snd, 0)
+    return p
+
+
+def _mcdelread4(compat: bool) -> Patch:
+    p = Patch(600, 300)
+    p.comment(0, 0, "wfs.mcdelread4~ <delay-name> <n> [init] -- [delread4~] with an n-channel delay signal "
+                    + ("(Pd 0.55 fallback: n x delread4~ in a subpatch)" if compat else "(Pd >= 0.56: native)"))
+    i = p.obj(0, 0, "inlet~")
+    o = p.obj(0, 0, "outlet~")
+    if not compat:
+        d = p.obj(0, 0, "delread4~ $1")
+        p.chain(i, d, o)
+        return p
+    si = p.obj(0, 0, "send~ $0-i $2")
+    p.connect(i, 0, si, 0)
+    c = p.obj(0, 0, "catch~ $0-o $2")
+    p.connect(c, 0, o, 0)
+    lb = p.obj(0, 0, "loadbang")
+    rb = p.obj(0, 0, "r wfs-built")
+    ri = p.obj(0, 0, "r $3-init")  # explicit init from the creator (see wfs.mcvoice~)
+    t = p.obj(0, 0, "t b b b b")
+    p.connect(lb, 0, t, 0)
+    p.connect(rb, 0, t, 0)
+    p.connect(ri, 0, t, 0)
+    snd = p.obj(0, 0, "s pd-$0-sub")
+    p.obj(0, 0, "pd $0-sub")
+    clr = p.msg(0, 0, "clear")
+    p.connect(t, 3, clr, 0)
+    p.connect(clr, 0, snd, 0)
+    fx = p.obj(0, 0, "list append $0-i $2 $0-o")
+    p.connect(t, 2, fx, 0)
+    mf = p.msg(0, 0, "obj 10 10 receive~ $1, obj 10 40 snake~ out $2, obj 10 70 snake~ in $2, "
+                     "obj 10 100 throw~ $3, connect 0 0 1 0, connect 2 0 3 0")
+    p.connect(fx, 0, mf, 0)
+    p.connect(mf, 0, snd, 0)
+    pk = p.obj(0, 0, "pack f f s")
+    sa = p.obj(0, 0, "symbol $1")
+    p.connect(t, 1, sa, 0)
+    p.connect(sa, 0, pk, 2)
+    lpk, j = _loop(p, "$2")
+    p.connect(t, 0, lpk, 0)
+    tk = p.obj(0, 0, "t f f")
+    p.connect(j, 0, tk, 0)
+    a4 = p.obj(0, 0, "+ 4")
+    p.connect(tk, 1, a4, 0)
+    p.connect(a4, 0, pk, 1)
+    p.connect(tk, 0, pk, 0)
+    mk = p.msg(0, 0, "obj 10 130 delread4~ $3, connect 1 $1 $2 0, connect $2 0 2 $1")
+    p.connect(pk, 0, mk, 0)
+    p.connect(mk, 0, snd, 0)
+    return p
+
+
+def build_mc_shims():
+    """Multichannel helpers in scalable/ (target: Pd >= 0.56)."""
+    _mcsig(False).save(os.path.join(SCALABLE, "wfs.mcsig~.pd"))
+    _mcdelread4(False).save(os.path.join(SCALABLE, "wfs.mcdelread4~.pd"))
+
+
+def build_compat055(outdir: str):
+    """Copy of scalable/ for Pd 0.55 (CI functionality checks only): fallback multichannel helpers."""
+    import shutil
+    if os.path.isdir(outdir):
+        shutil.rmtree(outdir)
+    shutil.copytree(SCALABLE, outdir)
+    _mcsig(True).save(os.path.join(outdir, "wfs.mcsig~.pd"))
+    _mcdelread4(True).save(os.path.join(outdir, "wfs.mcdelread4~.pd"))
+    build_mc(compat=True, outdir=outdir)
 
 # ==========================================================================
 # examples
@@ -886,9 +1409,9 @@ def build_scalable():
 def build_examples():
     ex = os.path.join(os.path.dirname(LIB), "examples")
     p = Patch(820, 560)
-    p.comment(0, 0, "WFS demo (scalable variant): 4 sources, setup loaded at run time")
+    p.comment(0, 0, "WFS demo (scalable multichannel engine, Pd >= 0.56): 4 sources, setup loaded at run time")
     p.obj(0, 0, "declare -path ../lib -path ../scalable")
-    sysm = p.obj(0, 0, "wfs.system~ 4 16 400")
+    sysm = p.obj(0, 0, "wfs.mcsystem~ 4 16 400")
     lb = p.obj(0, 0, "loadbang")
     ld = p.msg(0, 0, "load setups/ring16.wfs.txt")
     p.comment(0, 0, "<- also try rect64 / modules8 / irregular / stacked / dome3d")
@@ -953,4 +1476,7 @@ def build_examples():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 2 and sys.argv[1] == "--compat055":
+        build_compat055(sys.argv[2])
+    else:
+        main()

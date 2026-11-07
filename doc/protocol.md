@@ -64,4 +64,5 @@ These are written by `tools/wfsgen.py`, either into a `.wfs.txt` file (loaded at
 | `wfs-<i>-d` | delay line of source i |
 | `wfs-spk-load`, `wfs-update` | broadcasts after a configuration |
 | `wfs-built` | scalable variant: sent after every (re)build of the engine |
-| `wfs-in-<i>`, `wfs-out-<j>`, `wfs-spk-<j>` | scalable buses: source input (throw~/catch~), speaker sum, monitor (s~) |
+| `wfs-in-<i>`, `wfs-out-<j>`, `wfs-spk-<j>` | classic scalable buses: source input (throw~/catch~), speaker sum, monitor (s~) |
+| `wfs-mcout`, `wfs-spk` | multichannel engine: speaker sum (throw~/catch~ with M channels), monitor (send~ with M channels) |
