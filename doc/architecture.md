@@ -213,3 +213,27 @@ trixie's arm64 build.
    up to a fixed order.
    Per-source panner selection (WFS / VBAP / Ambisonics) would share sources, configuration and output
    buses.
+11. **Signal-level conformance with the reference model.** The tests compare per-speaker delay and gain
+   derived from impulse responses; a real signal comparison exists only between Pd and hvcc
+   (`tests/pd_vs_hvcc.py`). Planned: `wfsmodel.py` renders the full output (prefilter biquads, 4-point
+   fractional delay with Pd's formula, gains, later also ramps and dips), and the tests compare
+   sample by sample with Pd (float precision for static sources). Not yet covered against the model at
+   all: the prefilter coefficients computed in Pd, air damping (`damp`), and the time course of moving
+   sources (ramps, hysteresis switching, dip timing). `tests/dyntest.py` only checks for discontinuities.
+12. **Fixed-point engine for ESP32 (S3/P4).** These chips have integer SIMD (PIE: 128 bit, e.g. 8 × int16
+   MAC) but only a scalar float FPU; hvcc emits float code only, so this would be a small C engine of its
+   own with the same control math, configuration format and tests against `wfsmodel.py`.
+   * Control (driving functions, hull test, ramp targets) in scalar float, as in today's exprs.
+   * Audio in Q15 (samples, gains, interpolation coefficients) with Q31 accumulators per speaker for
+     headroom (≈ 90 dB dynamic range).
+   * Fractional delay as a per-block 4-tap FIR with fixed coefficients and consecutive reads (WFS delays
+     change slowly; ≈ 9× faster than `delread4~` in `tests/bench/delread_bench.c`), which maps to PIE.
+   * Prefilter biquads (poles near the unit circle at ~100 Hz) in float or Q31 with extended feedback,
+     not Q15; only a few per source.
+   * int16 delay lines (≈ 9.6 KB per source for 100 ms at 48 kHz) in internal SRAM, not PSRAM (scattered
+     reads); this bounds sources × maximum delay.
+   * Natural deployment: **one node per 8-driver module** rendering only its own speakers for all sources
+     (16 sources → 128 taps), outputs via I2S/TDM. Open: distributing the source signals and keeping the
+     nodes synchronous (network audio, PTP). This is a finer-grained form of item 7.
+   * First step: a kernel benchmark on an ESP32-S3 board (Q15 taps per channel and sample), plus an accuracy
+     check against the model.
