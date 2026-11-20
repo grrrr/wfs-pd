@@ -1,7 +1,7 @@
 #N canvas 50 50 600 300 12;
-#X text 10 10 wfs.mcdelread4~ <delay-name> <n> [init] -- [delread4~] with an n-channel delay signal (Pd >= 0.56: native), f 72;
+#X text 10 10 wfs.mcdelread4~ <namespace> <delay-name> <n> [init] -- [delread4~] with an n-channel delay signal (Pd >= 0.56: native), f 72;
 #X obj 10 53 inlet~;
 #X obj 10 143 outlet~;
-#X obj 10 98 delread4~ \$1;
+#X obj 10 98 delread4~ \$2;
 #X connect 1 0 3 0;
 #X connect 3 0 2 0;

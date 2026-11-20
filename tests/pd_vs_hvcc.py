@@ -37,7 +37,7 @@ def pd_harness(S, nsrc, out, sig, wav, dur, record=True):
     M = len(S["spk"])
     p = Patch(1200, 700)
     p.obj(10, 10, f"declare -path {os.path.join(ROOT, 'lib')} -path {out}")
-    core = p.obj(10, 300, f"{S['name']}.core~")
+    core = p.obj(10, 300, f"{S['name']}.core~ wfs")
     lb = p.obj(10, 40, "loadbang")
     arr = p.obj(400, 40, f"table sigin {int(dur * SR)}")
     rd = p.msg(10, 70, f"read -raw 0 1 4 l {sig} sigin")

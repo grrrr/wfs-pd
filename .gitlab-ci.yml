@@ -52,7 +52,7 @@ pd-tests:
     - for s in ring16 irregular modules8 dome3d; do python3 tests/dyntest.py $s; done
     # multichannel engine (target Pd >= 0.56) with the Pd 0.55 fallbacks: functionality only
     - python3 tools/build_lib.py --compat055 build/compat055
-    - for s in irregular modules8; do WFS_SCALABLE="$CI_PROJECT_DIR/build/compat055" python3 tests/scalabletest.py $s mc; done
+    - for s in irregular modules8; do WFS_SINGLE_SYSTEM=1 WFS_SCALABLE="$CI_PROJECT_DIR/build/compat055" python3 tests/scalabletest.py $s mc; done
   artifacts:
     when: on_failure
     expire_in: 1 week

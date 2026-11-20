@@ -27,6 +27,7 @@ from pdpatch import Patch  # noqa: E402
 
 PD = os.environ.get("PD") or (sorted(glob.glob("/Applications/Pd-0.5*.app/Contents/Resources/bin/pd")) or ["pd"])[-1]
 SR = 48000
+NS = "pdt"  # namespace (deliberately not the default "wfs")
 T_IMP = 0.3  # s
 
 # setup, case name, source messages, model source
@@ -93,13 +94,13 @@ def build_patch(S, setup_dir, msgs, path, wav):
     nspk = len(S["spk"])
     p = Patch(1200, 800)
     p.obj(10, 10, f"declare -path {os.path.join(ROOT, 'lib')} -path {setup_dir}")
-    p.obj(10, 40, f"wfs.config {nspk} {max(len(S['planes']), 1)}")
-    p.obj(200, 40, f"{S['name']}.conf")
+    p.obj(10, 40, f"wfs.config {NS} {nspk} {max(len(S['planes']), 1)}")
+    p.obj(200, 40, f"{S['name']}.conf {NS}")
     lb = p.obj(10, 80, "loadbang")
     d = p.obj(10, 110, "del 1")
     p.connect(lb, 0, d, 0)
     chunks = [list(range(a, min(a + 32, nspk))) for a in range(0, nspk, 32)]
-    ctl = "; ".join(["wfs-cfg pf 0 100 1000"] + [f"wfs-0-ctl {m}" for m in msgs] + ["pd dsp 1", "rec-start bang"])
+    ctl = "; ".join([f"{NS}-cfg pf 0 100 1000"] + [f"{NS}-0-ctl {m}" for m in msgs] + ["pd dsp 1", "rec-start bang"])
     m = p.msg(10, 140, "; " + ctl)
     p.connect(d, 0, m, 0)
     di = p.obj(300, 110, f"del {T_IMP * 1000:g}")
@@ -110,13 +111,13 @@ def build_patch(S, setup_dir, msgs, path, wav):
     p.connect(one, 0, sig, 0)
     rz = p.obj(300, 200, "rzero~ 1")
     p.connect(sig, 0, rz, 0)
-    src = p.obj(300, 240, f"wfs.src~ 0 {S['maxdelay']}")
+    src = p.obj(300, 240, f"wfs.src~ {NS} 0 {S['maxdelay']}")
     p.connect(rz, 0, src, 0)
     for c, ch in enumerate(chunks):
         tws = recorder(p, len(ch) + 1, f"{wav}.{c}.wav", (T_IMP + 0.45) * SR, f"rec{c}", x=10 + 1000 * c)
         p.connect(rz, 0, tws[-1], 0)
         for k, j in enumerate(ch):
-            t = p.obj(10 + 75 * (j % 14), 300 + 40 * (j // 14), f"wfs.tap~ {j} 0")
+            t = p.obj(10 + 75 * (j % 14), 300 + 40 * (j // 14), f"wfs.tap~ {NS} {j} 0")
             p.connect(t, 0, tws[k], 0)
     dq = p.obj(600, 110, f"del {T_IMP * 1000 + 400:g}")
     p.connect(lb, 0, dq, 0)

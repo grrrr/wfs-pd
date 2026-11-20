@@ -4,6 +4,13 @@
 #   PDVER=056 tests/docker/run.sh python3 tests/pdtest.py      (Pd 0.56-2 built from source)
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-if [ "$PDVER" = 056 ]; then IMG=wfs-pd056-test; DF=Dockerfile.pd056; else IMG=wfs-pd-test; DF=Dockerfile; fi
-docker image inspect $IMG >/dev/null 2>&1 || docker build -q -t $IMG -f "$ROOT/tests/docker/$DF" "$ROOT/tests/docker" >/dev/null
+#   PDVER=056fix ...                                           (0.56-2 + catch~ buffer fix, grrrr/pure-data)
+CATCH_FIX=https://github.com/grrrr/pure-data/commit/816c18b8191b17d0c9299479ac61ada840695b21.patch
+ARGS=""
+case "$PDVER" in
+  056)    IMG=wfs-pd056-test; DF=Dockerfile.pd056 ;;
+  056fix) IMG=wfs-pd056fix-test; DF=Dockerfile.pd056; ARGS="--build-arg PD_PATCH=$CATCH_FIX" ;;
+  *)      IMG=wfs-pd-test; DF=Dockerfile ;;
+esac
+docker image inspect $IMG >/dev/null 2>&1 || docker build -q $ARGS -t $IMG -f "$ROOT/tests/docker/$DF" "$ROOT/tests/docker" >/dev/null
 exec docker run --rm -v "$ROOT":/repo -w /repo $IMG "$@"

@@ -23,10 +23,10 @@ Then open `examples/demo_scalable.pd` (it loads `setups/ring16.wfs.txt`; change 
 switch setups).
 
 ```
-[wfs.mcsystem~ 4 16 400]      <- nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
+[wfs.mcsystem~ wfs 4 16 400]  <- namespace nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
 [load setups/x.wfs.txt(       <- relative to your patch
 [src 0 pos 1 3 0(  [src 0 type 3(  [src 1 on 0(   ...  see doc/protocol.md
-[wfs.in~ 0]  audio into source 0         [wfs.mcmon~]  all speaker signals (multichannel)
+[wfs.in~ wfs 0]  audio into source 0     [wfs.mcmon~ wfs]  all speaker signals (multichannel)
 ```
 
 ## Quick start (core / hvcc)
@@ -39,7 +39,8 @@ python3 tools/wfsgen.py core examples/setups/ring16.json --sources 4
 cd build/ring16 && ../../venv/bin/hvcc ring16.main.pd -o hv -n wfs -p ../../lib .
 ```
 
-`ring16.main.pd` also runs in Pd. It maps `adc~ 1..N` to the sources and the speakers to `dac~` at the
+`ring16.main.pd` also runs in Pd. All send/receive names live in a namespace (first argument of every
+abstraction; `--namespace`, default `wfs`), so several systems can run in one Pd instance. It maps `adc~ 1..N` to the sources and the speakers to `dac~` at the
 configured channels, and exposes `src<i>_x|y|z|gain|type` as hvcc parameters.
 
 ## Layout
@@ -79,7 +80,9 @@ tests/docker/run.sh python3 tests/pdtest.py
 PDVER=056 tests/docker/run.sh python3 tests/scalabletest.py modules8 mc
 ```
 
-The first command uses Pd 0.55 from Debian; `PDVER=056` builds Pd 0.56-2 from source once.
+The first command uses Pd 0.55 from Debian; `PDVER=056` builds Pd 0.56-2 from source once, and
+`PDVER=056fix` builds 0.56-2 with the fix for an uninitialised multichannel `catch~` buffer
+(see doc/architecture.md).
 
 This needs Pd ≥ 0.55 and numpy; the hvcc part also needs hvcc and a C++ compiler. The environment
 variables `PY`, `PD` and `HVCC` override the defaults. For every source type and setup, each tap's delay

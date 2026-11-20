@@ -32,7 +32,7 @@ def patch(engine, S, nsrc, T, cfg, path):
     qm = p.msg(0, 0, "; pd quit")
     p.connect(q, 0, qm, 0)
     if engine:
-        sysm = p.obj(0, 0, f"{engine} {nsrc} {len(S['spk'])} {S['maxdelay']}")
+        sysm = p.obj(0, 0, f"{engine} wfs {nsrc} {len(S['spk'])} {S['maxdelay']}")
         ld = p.msg(0, 0, f"load {cfg}")
         p.connect(lb, 0, ld, 0)
         p.connect(ld, 0, sysm, 0)
@@ -44,7 +44,7 @@ def patch(engine, S, nsrc, T, cfg, path):
         p.connect(mp, 0, sysm, 0)
         nz = p.obj(0, 0, "noise~")
         for i in range(nsrc):
-            w = p.obj(0, 0, f"wfs.in~ {i}")
+            w = p.obj(0, 0, f"wfs.in~ wfs {i}")
             p.connect(nz, 0, w, 0)
     else:
         m = p.msg(0, 0, "; pd dsp 1")

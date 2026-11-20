@@ -1,10 +1,10 @@
-#N canvas 50 50 461 258 12;
-#X text 10 10 wfs.mon~ <speaker> -- speaker signal (for meters / recording), f 61;
-#X obj 10 172 r~ wfs-spk-\$1;
-#X obj 10 217 outlet~;
-#X obj 10 37 r wfs-built;
-#X obj 10 82 symbol wfs-spk-\$1;
-#X msg 10 127 set \$1;
+#N canvas 50 50 538 274 12;
+#X text 10 10 wfs.mon~ <namespace> <speaker> -- speaker signal (for meters / recording), f 72;
+#X obj 10 188 r~ \$1-spk-\$2;
+#X obj 10 233 outlet~;
+#X obj 10 53 r \$1-built;
+#X obj 10 98 symbol \$1-spk-\$2;
+#X msg 10 143 set \$1;
 #X connect 1 0 2 0;
 #X connect 3 0 4 0;
 #X connect 4 0 5 0;

@@ -1,9 +1,9 @@
-#N canvas 50 50 335 258 12;
-#X text 10 10 wfs.in~ <source> -- audio input of a source;
+#N canvas 50 50 419 258 12;
+#X text 10 10 wfs.in~ <namespace> <source> -- audio input of a source;
 #X obj 10 37 inlet~;
-#X obj 10 217 throw~ wfs-in-\$1;
-#X obj 10 82 r wfs-built;
-#X obj 10 127 symbol wfs-in-\$1;
+#X obj 10 217 throw~ \$1-in-\$2;
+#X obj 10 82 r \$1-built;
+#X obj 10 127 symbol \$1-in-\$2;
 #X msg 10 172 set \$1;
 #X connect 1 0 2 0;
 #X connect 3 0 4 0;

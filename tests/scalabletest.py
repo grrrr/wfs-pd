@@ -37,11 +37,24 @@ def main():
     nspk = len(S["spk"])
     pos0 = (0.3, 5.0, 0.0)
     p = Patch()
-    sysm = p.obj(10, 100, f"{'wfs.mcsystem~' if mc else 'wfs.system~'} 3 4 400")  # wrong nspk on purpose
+    engine = "wfs.mcsystem~" if mc else "wfs.system~"
+    sysm = p.obj(10, 100, f"{engine} sa 3 4 400")  # system under test; wrong nspk on purpose
     lb = p.obj(10, 10, "loadbang")
     m = p.msg(10, 40, "load setup.wfs.txt")  # relative to this patch
     p.connect(lb, 0, m, 0)
     p.connect(m, 0, sysm, 0)
+    # a second, independent system in the same Pd instance (other setup, other source) -- it must not
+    # disturb the first one: all names are in the namespaces "sa" / "sb".
+    # WFS_SINGLE_SYSTEM=1 leaves it out (needed for the Pd 0.55 multichannel fallbacks, see doc/architecture.md)
+    with open(os.path.join(ROOT, "examples", "setups", "ring16.json")) as f:
+        wfsgen.write_txt(wfsgen.build_setup(json.load(f)), os.path.join(out, "setupB.wfs.txt"))
+    sysb = p.obj(400, 100, f"{engine} sb 2 8 400" if not os.environ.get("WFS_SINGLE_SYSTEM") else "f")
+    mb = p.msg(400, 40, "load setupB.wfs.txt, src 0 pos -2 3 0, src 1 on 0")
+    p.connect(lb, 0, mb, 0)
+    p.connect(mb, 0, sysb, 0)
+    nzb = p.obj(400, 320, "noise~")
+    wb = p.obj(400, 350, "wfs.in~ sb 0")
+    p.connect(nzb, 0, wb, 0)
     d = p.obj(300, 10, "del 5")
     p.connect(lb, 0, d, 0)
     m2 = p.msg(300, 40, "src 0 pos %g %g %g, src 1 pos -0.5 1.5 0, src 1 on 0, src 2 on 0" % pos0)
@@ -59,10 +72,10 @@ def main():
     rz = p.obj(10, 290, "rzero~ 1")
     p.connect(sg, 0, rz, 0)
     for i in range(2):  # source 1 gets audio too but is switched off
-        w = p.obj(10 + 100 * i, 320, f"wfs.in~ {i}")
+        w = p.obj(10 + 100 * i, 320, f"wfs.in~ sa {i}")
         p.connect(rz, 0, w, 0)
     if mc:
-        mon = p.obj(10, 380, "wfs.mcmon~")
+        mon = p.obj(10, 380, "wfs.mcmon~ sa")
         sn = p.obj(10, 400, f"snake~ out {nspk}")
         p.connect(mon, 0, sn, 0)
     for c, ch in enumerate(chunks):
@@ -72,7 +85,7 @@ def main():
             if mc:
                 p.connect(sn, j, tws[k], 0)
             else:
-                r = p.obj(10 + 75 * (j % 14), 400 + 30 * (j // 14), f"wfs.mon~ {j}")
+                r = p.obj(10 + 75 * (j % 14), 400 + 30 * (j // 14), f"wfs.mon~ sa {j}")
                 p.connect(r, 0, tws[k], 0)
     dq = p.obj(300, 200, "del 700")
     p.connect(lb, 0, dq, 0)

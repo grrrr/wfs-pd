@@ -52,6 +52,16 @@ That copy is only meant for functional checks in CI (Debian trixie ships 0.55). 
 the fallbacks route through `throw~`/`catch~`, so values can arrive one block late, which gives clicks
 when a moving source switches.
 
+**Pd bug in multichannel `catch~`** (up to at least 0.56-2): `catch~` allocates its initial buffer for
+one channel only, but `sigcatch_fixbuf()` grows it with `resizebytes()` as if it held all channels, so
+part of the buffer stays uninitialised. The first block after a `catch~` with more than one channel is
+created can therefore carry garbage (values around 1e13). In the multichannel engine this happens after
+every (re)build, on the speaker bus. It depends on the memory layout (in the tests it showed up when two
+systems run side by side). Fix: grrrr/pure-data, branch `fix/catch-uninit-buffer` (commit `816c18b`,
+PR to upstream). The tests use it via `PDVER=056fix tests/docker/run.sh …` (Pd 0.56-2 plus that commit).
+Mono `catch~` (classic engine) is not affected. The CI runs the multichannel checks on Debian's
+unpatched 0.55 with a single system (`WFS_SINGLE_SYSTEM=1`), where the bug is rare but possible.
+
 ### Per source (`wfs.src~`)
 
 ```

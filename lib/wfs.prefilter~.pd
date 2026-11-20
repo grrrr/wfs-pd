@@ -7,10 +7,10 @@
 #X obj 10 2544 biquad~ 0 0 1 0 0;
 #X obj 10 2589 outlet~;
 #X obj 10 323 pack 0 0 100 1000 0;
-#X obj 10 98 r wfs-g-pf;
+#X obj 10 98 r \$1-g-pf;
 #X obj 10 143 t b a, f 6;
 #X obj 10 188 unpack f f f;
-#X obj 102 98 loadbang;
+#X obj 95 98 loadbang;
 #X obj 116 188 samplerate~;
 #X obj 10 233 t b f, f 6;
 #X msg 10 278 0, f 2;

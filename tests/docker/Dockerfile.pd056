@@ -4,8 +4,12 @@ RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends ca-certificates curl build-essential autoconf automake libtool gettext \
       python3 python3-numpy python3-venv git \
  && rm -rf /var/lib/apt/lists/*
+# optional patch on top of 0.56-2, e.g. the catch~ buffer fix (see tests/docker/run.sh, PDVER=056fix)
+ARG PD_PATCH=
 RUN curl -sfL https://github.com/pure-data/pure-data/archive/refs/tags/0.56-2.tar.gz | tar xz -C /opt \
- && cd /opt/pure-data-0.56-2 && ./autogen.sh >/dev/null && ./configure -q --disable-alsa --disable-jack --disable-portaudio --disable-portmidi --without-local-portaudio >/dev/null \
+ && cd /opt/pure-data-0.56-2 && if [ -n "$PD_PATCH" ]; then apt-get update -qq && apt-get install -y -qq patch >/dev/null \
+      && curl -sfL "$PD_PATCH" | patch -p1; fi \
+ && ./autogen.sh >/dev/null && ./configure -q --disable-alsa --disable-jack --disable-portaudio --disable-portmidi --without-local-portaudio >/dev/null \
  && make -j4 >/dev/null 2>&1 && make install >/dev/null && cd / && rm -rf /opt/pure-data-0.56-2
 ENV PD=/usr/local/bin/pd PY=python3
 WORKDIR /repo

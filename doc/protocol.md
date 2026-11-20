@@ -6,7 +6,7 @@ positive up.
 
 ## Source control
 
-You can send to a source's control inlet, to `[s wfs-<i>-ctl]` (all variants), as `src <i> <message>` to
+You can send to a source's control inlet, to `[s <ns>-<i>-ctl]` (all variants; `<ns>` = namespace, see below), as `src <i> <message>` to
 `wfs.system~` (scalable variant), or as `<i> <message>` to a generated `<name>.core~` (core variant).
 
 | message | meaning | default |
@@ -30,7 +30,7 @@ You can send to a source's control inlet, to `[s wfs-<i>-ctl]` (all variants), a
 | `on 0/1` | mute; in the scalable variant `on 0` also switches the voice's DSP off | 1 |
 | `update` | recompute | |
 
-## Configuration (`[s wfs-cfg]`)
+## Configuration (`[s <ns>-cfg]`)
 
 These are written by `tools/wfsgen.py`, either into a `.wfs.txt` file (loaded at run time with
 `load <file>` on `wfs.system~`) or into a `<name>.conf` abstraction (core variant, hvcc). Order matters:
@@ -54,15 +54,20 @@ These are written by `tools/wfsgen.py`, either into a `.wfs.txt` file (loaded at
 
 ## Internal names
 
+All names live in a **namespace** `<ns>`, the first argument of every abstraction (for abstractions
+created by `[clone]` the second, after the instance number): `[wfs.mcsystem~ roomA 4 64 400]` uses
+`roomA-cfg`, `roomA-0-ctl`, and so on. Systems with different namespaces run side by side in one Pd
+instance. The examples and generated patches use `wfs`.
+
 | name | content |
 | --- | --- |
-| tables `wfs-sx sy sz snx sny snz sw sr` | speaker positions, normals, weights, and distances to `ref` |
-| tables `wfs-hnx hny hnz hd` | hull planes |
-| `wfs-g-<param>` | global parameters, forwarded by `wfs.config` |
-| `wfs-<i>-tap` | source → taps: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin` |
-| `wfs-<i>-tc` | source → taps: `ramp jumpthreshold xfade` |
-| `wfs-<i>-d` | delay line of source i |
-| `wfs-spk-load`, `wfs-update` | broadcasts after a configuration |
-| `wfs-built` | scalable variant: sent after every (re)build of the engine |
-| `wfs-in-<i>`, `wfs-out-<j>`, `wfs-spk-<j>` | classic scalable buses: source input (throw~/catch~), speaker sum, monitor (s~) |
-| `wfs-mcout`, `wfs-spk` | multichannel engine: speaker sum (throw~/catch~ with M channels), monitor (send~ with M channels) |
+| tables `<ns>-sx sy sz snx sny snz sw sr` | speaker positions, normals, weights, and distances to `ref` |
+| tables `<ns>-hnx hny hnz hd` | hull planes |
+| `<ns>-g-<param>` | global parameters, forwarded by `wfs.config` |
+| `<ns>-<i>-tap` | source → taps: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin` |
+| `<ns>-<i>-tc` | source → taps: `ramp jumpthreshold xfade` |
+| `<ns>-<i>-d` | delay line of source i |
+| `<ns>-spk-load`, `<ns>-update` | broadcasts after a configuration |
+| `<ns>-built` | scalable variant: sent after every (re)build of the engine |
+| `<ns>-in-<i>`, `<ns>-out-<j>`, `<ns>-spk-<j>` | classic scalable buses: source input (throw~/catch~), speaker sum, monitor (s~) |
+| `<ns>-mcout`, `<ns>-spk` | multichannel engine: speaker sum (throw~/catch~ with M channels), monitor (send~ with M channels) |
