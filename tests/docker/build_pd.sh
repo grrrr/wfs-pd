@@ -1,0 +1,27 @@
+#!/bin/sh
+# Build and install Pd from source (into /usr/local), used by tests/docker/Dockerfile and .gitlab-ci.yml.
+#   tests/docker/build_pd.sh [version] [opt|fix|none]
+# version: a pure-data release tag (default 0.56-5)
+# opt (default): + catch~ buffer fix + single-precision 4-point interpolation (grrrr/pure-data);
+# fix: catch~ buffer fix only; none: the plain release.
+# Needs: curl, patch, build-essential, autoconf, automake, libtool, gettext.
+set -e
+VER=${1:-0.56-5}
+CATCH_FIX=https://github.com/grrrr/pure-data/commit/816c18b8191b17d0c9299479ac61ada840695b21.patch
+FLOAT_FIX=https://github.com/grrrr/pure-data/commit/ac0d12fc7b7cb78cf8a8502aa10f3bfb24871387.patch
+case "${2:-opt}" in
+  opt)  PATCHES="$CATCH_FIX $FLOAT_FIX" ;;
+  fix)  PATCHES="$CATCH_FIX" ;;
+  none) PATCHES="" ;;
+  *)    echo "patch set: opt, fix or none" >&2; exit 1 ;;
+esac
+SRC=$(mktemp -d)
+curl -sfL "https://github.com/pure-data/pure-data/archive/refs/tags/$VER.tar.gz" | tar xz -C "$SRC" --strip-components=1
+cd "$SRC"
+for u in $PATCHES; do curl -sfL "$u" | patch -s -p1; done
+./autogen.sh >/dev/null
+./configure -q --disable-alsa --disable-jack --disable-portaudio --disable-portmidi --without-local-portaudio >/dev/null
+make -j"$(nproc)" >/dev/null 2>&1
+make install >/dev/null
+cd / && rm -rf "$SRC"
+echo "Pd $VER (patches: ${2:-opt}) installed in /usr/local"

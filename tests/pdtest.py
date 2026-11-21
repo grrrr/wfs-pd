@@ -5,7 +5,7 @@ tap's delay and gain with the reference model tools/wfsmodel.py.
     venv/bin/python tests/pdtest.py            # all cases
     venv/bin/python tests/pdtest.py ring16     # cases of one setup
 
-Needs numpy and a Pd >= 0.55 binary (set PD=/path/to/pd, default: macOS app).
+Needs numpy and a Pd >= 0.56 binary (set PD=/path/to/pd, default: macOS app).
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ def read_wav_float(path):
         if cid == b"fmt ":
             fmt = struct.unpack("<HHIIHH", body[:16])
         elif cid == b"data":
-            # Pd 0.55 leaves the size at 0 if it quits right after "stop": take the rest of the file
+            # Pd (seen in 0.55) leaves the size at 0 if it quits right after "stop": take the rest of the file
             raw = body if 0 < size <= len(data) - pos - 8 else data[pos + 8:]
             break
         pos += 8 + size + (size & 1)
@@ -70,7 +70,7 @@ def read_wav_float(path):
 def recorder(p, nch, path, frames, name, start="rec-start", write="rec-write", x=10, y=650):
     """Record nch signals into tables and save them with [soundfiler] (synchronous).
 
-    [writesf~] is not reliable in batch mode: Pd 0.55 loses buffered data when
+    [writesf~] is not reliable in batch mode: Pd (seen in 0.55) loses buffered data when
     quitting right after "stop".  Returns the [tabwrite~] objects (inlet 0 = signal);
     send a bang to `start` to start and to `write` to save the file.
     """

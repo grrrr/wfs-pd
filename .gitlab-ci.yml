@@ -1,6 +1,6 @@
 # GitLab CI for the Pd WFS system
-#   check: generated files (scalable/, examples) are up to date, no overlapping boxes (lib/ is hand-made)
-#   test:  Pd batch tests (vanilla Pd from Debian), hvcc compile + native run
+#   check: generated example configs are up to date, no overlapping boxes (lib/, scalable/ are hand-made)
+#   test:  Pd batch tests (Pd 0.56-5 + patches, built from source), hvcc compile + native run
 #   report (manual): native Pd vs hvcc comparison
 
 image: debian:trixie-slim
@@ -10,7 +10,10 @@ default:
 
 variables:
   DEBIAN_FRONTEND: noninteractive
-  PD: /usr/bin/pd
+  PD: /usr/local/bin/pd
+  # Pd release and patch set for tests/docker/build_pd.sh (opt = catch~ fix + float interpolation)
+  PD_VERSION: "0.56-5"
+  PD_PATCHES: "opt"
   PY: python3
   # pip requirement for hvcc; point it to your fork if needed, e.g.
   # "hvcc @ git+https://gitlab.example.org/group/hvcc.git@main"
@@ -18,42 +21,46 @@ variables:
 
 stages: [check, test, report]
 
-.deps: &deps
+.py: &py
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends git puredata-core python3 python3-numpy > /dev/null
-    - pd -version 2>&1 | head -1
+    - apt-get install -y -qq --no-install-recommends git python3 python3-numpy > /dev/null
+
+.pd: &pd
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends git ca-certificates curl patch build-essential autoconf automake
+        libtool gettext python3 python3-numpy python3-venv > /dev/null
+    - sh tests/docker/build_pd.sh "$PD_VERSION" "$PD_PATCHES"
 
 .hvcc: &hvcc
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends git puredata-core python3 python3-numpy python3-venv g++ > /dev/null
+    - apt-get install -y -qq --no-install-recommends git python3 python3-numpy python3-venv g++ > /dev/null
     - python3 -m venv /opt/hv
     - /opt/hv/bin/pip install -q "$HVCC_SPEC"
     - export HVCC=/opt/hv/bin/hvcc
 
 generated-files:
   stage: check
-  <<: *deps
+  <<: *py
   script:
-    - python3 tools/build_lib.py
     - for s in examples/setups/*.json; do python3 tools/wfsgen.py config "$s" -o examples/setups; done
     - rm -f examples/setups/*.conf.pd
-    - python3 tests/layouttest.py
-    - git status --porcelain -- lib scalable examples
-    - git diff --exit-code -- lib scalable examples
+    - python3 tools/wfsgen.py core examples/setups/ring16.json --sources 4
+    - python3 tests/layouttest.py                                               # generated: build/*/
+    - python3 tests/layouttest.py lib/*.pd scalable/*.pd examples/*.pd || true  # hand-made: report only
+    - git status --porcelain -- examples/setups
+    - git diff --exit-code -- examples/setups
 
 pd-tests:
   stage: test
-  <<: *deps
+  <<: *pd
   script:
     - python3 tests/pdtest.py
     - python3 tests/prefiltertest.py
-    - for s in irregular modules8; do python3 tests/scalabletest.py $s; done
-    - for s in ring16 irregular modules8 dome3d; do python3 tests/dyntest.py $s; done
-    # multichannel engine (target Pd >= 0.56) with the Pd 0.55 fallbacks: functionality only
-    - python3 tools/build_lib.py --compat055 build/compat055
-    - for s in irregular modules8; do WFS_SINGLE_SYSTEM=1 WFS_SCALABLE="$CI_PROJECT_DIR/build/compat055" python3 tests/scalabletest.py $s mc; done
+    - for s in irregular modules8 dome3d; do python3 tests/scalabletest.py $s mc; python3 tests/scalabletest.py $s; done
+    - for s in ring16 irregular modules8 dome3d; do python3 tests/dyntest.py $s mc; python3 tests/dyntest.py $s; done
   artifacts:
     when: on_failure
     expire_in: 1 week
@@ -75,6 +82,9 @@ pd-vs-hvcc:
   when: manual
   allow_failure: true
   script:
+    - apt-get install -y -qq --no-install-recommends ca-certificates curl patch build-essential autoconf automake libtool
+        gettext > /dev/null
+    - sh tests/docker/build_pd.sh "$PD_VERSION" "$PD_PATCHES"
     - python3 tests/pd_vs_hvcc.py ring16 2 | tee pd_vs_hvcc.txt
     - python3 tests/pd_vs_hvcc.py modules8 4 | tee -a pd_vs_hvcc.txt
   artifacts:

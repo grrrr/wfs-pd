@@ -45,12 +45,14 @@ delay, `throw~`) is created at run time in the voice's subpatch `[pd $0-dsp]`. T
 depend on M, and direct connections avoid extra copies. Abstractions created by dynamic patching get
 no `loadbang`, so the engine broadcasts `wfs-built` after each build.
 
-Pd 0.55 lacks multichannel `sig~` arguments and multichannel `delread4~` (also `tabread~`).
-`wfs.mcsig~` and `wfs.mcdelread4~` hide this. In `scalable/` they are the native Pd 0.56 versions;
-`tools/build_lib.py --compat055 DIR` writes a copy of `scalable/` with fallbacks built from mono objects.
-That copy is only meant for functional checks in CI (Debian trixie ships 0.55). It is not timing-exact:
-the fallbacks route through `throw~`/`catch~`, so values can arrive one block late, which gives clicks
-when a moving source switches.
+The target is **Pd 0.56** (multichannel `sig~` arguments, multichannel `delread4~` and `tabread~`), with
+two patches from grrrr/pure-data: the `catch~` buffer fix below and `fix/float_interpolation`
+(single-precision 4-point interpolation, see [performance.md](performance.md)). The tests and the CI build
+0.56-5 with both (`tests/docker/build_pd.sh`). Pd 0.55 is no longer supported. Pd 0.57-0 behaves the
+same in all tests and benchmarks (±1 %); it adds objects that would simplify `scalable/` (`[clone]`
+resizing at run time, `[snake~ sum/pick/split]`, `[receive]` with a variable name, `[list foreach]`,
+`[siginfo~]`), but none of them is needed. `wfs.mcsig~` and `wfs.mcdelread4~` are thin wrappers
+around the native objects.
 
 **Pd bug in multichannel `catch~`** (up to at least 0.56-2): `catch~` allocates its initial buffer for
 one channel only, but `sigcatch_fixbuf()` grows it with `resizebytes()` as if it held all channels, so
@@ -58,9 +60,8 @@ part of the buffer stays uninitialised. The first block after a `catch~` with mo
 created can therefore carry garbage (values around 1e13). In the multichannel engine this happens after
 every (re)build, on the speaker bus. It depends on the memory layout (in the tests it showed up when two
 systems run side by side). Fix: grrrr/pure-data, branch `fix/catch-uninit-buffer` (commit `816c18b`,
-PR to upstream). The tests use it via `PDVER=056fix tests/docker/run.sh …` (Pd 0.56-2 plus that commit).
-Mono `catch~` (classic engine) is not affected. The CI runs the multichannel checks on Debian's
-unpatched 0.55 with a single system (`WFS_SINGLE_SYSTEM=1`), where the bug is rare but possible.
+[pure-data/pure-data#3062](https://github.com/pure-data/pure-data/pull/3062)). It is not in 0.57-0 yet; the
+tests and the CI apply it (`tests/docker/build_pd.sh`). Mono `catch~` (classic engine) is not affected.
 
 ### Per source (`wfs.src~`)
 

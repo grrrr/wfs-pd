@@ -45,7 +45,7 @@ def main():
     p.connect(m, 0, sysm, 0)
     # a second, independent system in the same Pd instance (other setup, other source) -- it must not
     # disturb the first one: all names are in the namespaces "sa" / "sb".
-    # WFS_SINGLE_SYSTEM=1 leaves it out (needed for the Pd 0.55 multichannel fallbacks, see doc/architecture.md)
+    # WFS_SINGLE_SYSTEM=1 leaves it out (e.g. for a Pd without the catch~ buffer fix, see doc/architecture.md)
     with open(os.path.join(ROOT, "examples", "setups", "ring16.json")) as f:
         wfsgen.write_txt(wfsgen.build_setup(json.load(f)), os.path.join(out, "setupB.wfs.txt"))
     sysb = p.obj(400, 100, f"{engine} sb 2 8 400" if not os.environ.get("WFS_SINGLE_SYSTEM") else "f")

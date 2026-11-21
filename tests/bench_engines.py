@@ -3,7 +3,7 @@
 source) vs. wfs.mcsystem~ (multichannel voices with a shared ramp).
 
     tests/docker/run.sh python3 tests/bench_engines.py [setup] [nsrc] [seconds]
-    PDVER=056 tests/docker/run.sh python3 tests/bench_engines.py ...
+    PDVER=0.57-0 tests/docker/run.sh python3 tests/bench_engines.py ...      (another Pd release)
 
 Reports ns per tap and sample after subtracting an empty Pd run.
 """

@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Generate the scalable layer (scalable/) and the demo patch (examples/).
+"""Generator that produced lib/, scalable/ and examples/demo_scalable.pd.
 
-lib/ is maintained by hand (its patches are structurally static); the build_* functions for lib/
-below are no longer called and only document how the exprs relate to tools/wfsmodel.py.
+All of them are maintained by hand now (the patches are structurally static: setups arrive at run
+time, the engines rebuild their DSP by dynamic patching). The lib/ builders are no longer called and
+document how the exprs relate to tools/wfsmodel.py; the scalable/ and example builders write into
+build/generated/ for comparison only and never touch the hand-made files.
 
 The formulas are kept in sync with tools/wfsmodel.py (the reference model).
 Only Pd vanilla objects that heavy (hvcc) supports are used:
 no [list], [clone], [vline~], [value], [text], dynamic patching.
 
-    python3 tools/build_lib.py            # writes lib/*.pd
+    python3 tools/build_lib.py [DIR]      # writes DIR/scalable/, DIR/examples/ (default build/generated)
 """
 
 from __future__ import annotations
@@ -649,7 +651,7 @@ def main():
     build_mc()
     _build_system(mc=True)
     build_examples()
-    print("wrote scalable/ and examples/")
+    print(f"wrote {os.path.relpath(SCALABLE, ROOT)}/ and {os.path.relpath(EXAMPLES, ROOT)}/ (scalable/ and examples/ are hand-made)")
 
 
 
@@ -657,7 +659,12 @@ def main():
 # scalable layer (vanilla Pd >= 0.51; NOT hvcc): clone + dynamic patching
 # ==========================================================================
 
-SCALABLE = os.path.join(os.path.dirname(LIB), "scalable")
+# scalable/ and examples/ are maintained by hand since 2026-11-21 as well; the builders write into
+# build/generated/ (or the directory given on the command line) for comparison only.
+ROOT = os.path.dirname(LIB)
+GEN = os.path.join(ROOT, "build", "generated")
+SCALABLE = os.path.join(GEN, "scalable")
+EXAMPLES = os.path.join(GEN, "examples")
 
 
 def build_scalable():
@@ -830,8 +837,8 @@ def _loop(p, count: str = "$2"):
     return entry, cnt
 
 
-def build_mc(compat: bool = False, outdir: str = SCALABLE):
-    os.makedirs(outdir, exist_ok=True)
+def build_mc():
+    os.makedirs(SCALABLE, exist_ok=True)
     X = tap_exprs()
     ix = {n: i for i, n in enumerate(TAP_IN)}
 
@@ -875,29 +882,25 @@ def build_mc(compat: bool = False, outdir: str = SCALABLE):
     # objects 0..7: [r name] -> [sig~ with M channels], for dA, dD, gA, gD
     for k in range(4):
         nmsg(8 - 2 * k, f"obj 10 {10 + 60 * k} r ${k + 1}")
-        if compat:
-            nmsg(7 - 2 * k, f"obj 10 {40 + 60 * k} wfs.mcsig~ $12 $10 $11")
-        else:
-            gz = p.obj(0, 0, "array get $0-zero")  # M zeros as creation arguments
-            p.connect(bt, 7 - 2 * k, gz, 0)
-            lp = p.obj(0, 0, f"list prepend obj 10 {40 + 60 * k} sig~")
-            p.connect(gz, 0, lp, 0)
-            lt = p.obj(0, 0, "list trim")
-            p.connect(lp, 0, lt, 0)
-            p.connect(lt, 0, dsnd, 0)
+        gz = p.obj(0, 0, "array get $0-zero")  # M zeros as creation arguments
+        p.connect(bt, 7 - 2 * k, gz, 0)
+        lp = p.obj(0, 0, f"list prepend obj 10 {40 + 60 * k} sig~")
+        p.connect(gz, 0, lp, 0)
+        lt = p.obj(0, 0, "list trim")
+        p.connect(lp, 0, lt, 0)
+        p.connect(lt, 0, dsnd, 0)
     # objects 8..22 and the connections
     rest = p.msg(0, 0,
         "obj 200 10 r $5, obj 200 40 line~, obj 300 10 r $6, obj 300 40 line~, "            # 8 9 10 11
         "obj 10 260 *~, obj 10 290 +~, "                                                      # 12 13
-        + ("obj 10 320 wfs.mcdelread4~ $12 $9 $10 $11, " if compat else "obj 10 320 delread4~ $9, ")  # 14
+        "obj 10 320 delread4~ $9, "                                                           # 14
         + "obj 150 260 *~, obj 150 290 +~, obj 150 320 *~, obj 10 350 *~, "                   # 15 16 17 18
         "obj 10 380 throw~ $12-mcout, obj 400 10 r $7, obj 400 40 snapshot~, obj 400 70 s $8, "  # 19 20 21 22
         "connect 0 0 1 0, connect 2 0 3 0, connect 4 0 5 0, connect 6 0 7 0, connect 8 0 9 0, connect 10 0 11 0, "
         "connect 3 0 12 0, connect 9 0 12 1, connect 1 0 13 0, connect 12 0 13 1, connect 13 0 14 0, "
         "connect 7 0 15 0, connect 9 0 15 1, connect 5 0 16 0, connect 15 0 16 1, connect 16 0 17 0, "
         "connect 11 0 17 1, connect 14 0 18 0, connect 17 0 18 1, connect 18 0 19 0, "
-        "connect 20 0 21 0, connect 9 0 21 0, connect 21 0 22 0"
-        + ("; $11-init bang" if compat else ""))  # (compat helpers get no loadbang: init them)
+        "connect 20 0 21 0, connect 9 0 21 0, connect 21 0 22 0")
     nr = p.obj(0, 0, NAMES)
     p.connect(bt, 0, nr, 0)
     p.connect(nr, 0, rest, 0)
@@ -1074,9 +1077,7 @@ def build_mc(compat: bool = False, outdir: str = SCALABLE):
     m0d = p.msg(0, 0, "0")
     p.connect(te, 0, m0d, 0)
     p.connect(m0d, 0, dec, 4)
-    p.save(os.path.join(outdir, "wfs.mcvoice~.pd"))
-    if compat:
-        return
+    p.save(os.path.join(SCALABLE, "wfs.mcvoice~.pd"))
 
     # ---------------------------------------------------------- wfs.mcmon~
     p = Patch(400, 150)
@@ -1283,10 +1284,10 @@ def _build_system(mc: bool):
     p.save(os.path.join(SCALABLE, f"{name}.pd"))
 
 
-def _mcsig(compat: bool) -> Patch:
+def _mcsig() -> Patch:
     p = Patch(600, 300)
     p.comment(0, 0, "wfs.mcsig~ <namespace> <n> [init] -- list of n numbers -> n-channel signal ([sig~] with n channels, "
-                    + ("Pd 0.55 fallback: unpack + n x sig~ + snake~ in)" if compat else "Pd >= 0.56)"))
+                    + "Pd >= 0.56)")
     i = p.obj(0, 0, "inlet")
     s_in = p.obj(0, 0, "s $0-in")
     p.connect(i, 0, s_in, 0)
@@ -1313,108 +1314,44 @@ def _mcsig(compat: bool) -> Patch:
     p.connect(m0, 0, snd, 0)
     gz = p.obj(0, 0, "array get $0-z")                       # n zeros as creation arguments
     p.connect(t, 2, gz, 0)
-    lp = p.obj(0, 0, "list prepend obj 10 40 " + ("unpack" if compat else "sig~"))  # object 1
+    lp = p.obj(0, 0, "list prepend obj 10 40 sig~")  # object 1
     p.connect(gz, 0, lp, 0)
     lt = p.obj(0, 0, "list trim")
     p.connect(lp, 0, lt, 0)
     p.connect(lt, 0, snd, 0)
     so = p.obj(0, 0, "list append $0-o $2")
     p.connect(t, 1, so, 0)
-    if compat:  # 2 snake~ in, 3 throw~; per channel 4+k sig~
-        m2 = p.msg(0, 0, "obj 10 70 snake~ in $2, obj 10 100 throw~ $1, connect 0 0 1 0, connect 2 0 3 0")
-        p.connect(so, 0, m2, 0)
-        p.connect(m2, 0, snd, 0)
-        lpk, j = _loop(p, "$2")
-        p.connect(t, 0, lpk, 0)
-        tk = p.obj(0, 0, "t f f")
-        p.connect(j, 0, tk, 0)
-        a4 = p.obj(0, 0, "+ 4")
-        p.connect(tk, 1, a4, 0)
-        pk = p.obj(0, 0, "pack f f")
-        p.connect(a4, 0, pk, 1)
-        p.connect(tk, 0, pk, 0)
-        mk = p.msg(0, 0, "obj 10 130 sig~, connect 1 $1 $2 0, connect $2 0 2 $1")
-        p.connect(pk, 0, mk, 0)
-        p.connect(mk, 0, snd, 0)
-    else:  # 2 throw~
-        m2 = p.msg(0, 0, "obj 10 70 throw~ $1, connect 0 0 1 0, connect 1 0 2 0")
-        p.connect(so, 0, m2, 0)
-        p.connect(m2, 0, snd, 0)
+    # 2 throw~
+    m2 = p.msg(0, 0, "obj 10 70 throw~ $1, connect 0 0 1 0, connect 1 0 2 0")
+    p.connect(so, 0, m2, 0)
+    p.connect(m2, 0, snd, 0)
     return p
 
 
-def _mcdelread4(compat: bool) -> Patch:
+def _mcdelread4() -> Patch:
     p = Patch(600, 300)
     p.comment(0, 0, "wfs.mcdelread4~ <namespace> <delay-name> <n> [init] -- [delread4~] with an n-channel delay signal "
-                    + ("(Pd 0.55 fallback: n x delread4~ in a subpatch)" if compat else "(Pd >= 0.56: native)"))
+                    "(Pd >= 0.56: native)")
     i = p.obj(0, 0, "inlet~")
     o = p.obj(0, 0, "outlet~")
-    if not compat:
-        d = p.obj(0, 0, "delread4~ $2")
-        p.chain(i, d, o)
-        return p
-    si = p.obj(0, 0, "send~ $0-i $3")
-    p.connect(i, 0, si, 0)
-    c = p.obj(0, 0, "catch~ $0-o $3")
-    p.connect(c, 0, o, 0)
-    lb = p.obj(0, 0, "loadbang")
-    rb = p.obj(0, 0, "r $1-built")
-    ri = p.obj(0, 0, "r $4-init")  # explicit init from the creator (see wfs.mcvoice~)
-    t = p.obj(0, 0, "t b b b b")
-    p.connect(lb, 0, t, 0)
-    p.connect(rb, 0, t, 0)
-    p.connect(ri, 0, t, 0)
-    snd = p.obj(0, 0, "s pd-$0-sub")
-    p.obj(0, 0, "pd $0-sub")
-    clr = p.msg(0, 0, "clear")
-    p.connect(t, 3, clr, 0)
-    p.connect(clr, 0, snd, 0)
-    fx = p.obj(0, 0, "list append $0-i $3 $0-o")
-    p.connect(t, 2, fx, 0)
-    mf = p.msg(0, 0, "obj 10 10 receive~ $1, obj 10 40 snake~ out $2, obj 10 70 snake~ in $2, "
-                     "obj 10 100 throw~ $3, connect 0 0 1 0, connect 2 0 3 0")
-    p.connect(fx, 0, mf, 0)
-    p.connect(mf, 0, snd, 0)
-    pk = p.obj(0, 0, "pack f f s")
-    sa = p.obj(0, 0, "symbol $2")
-    p.connect(t, 1, sa, 0)
-    p.connect(sa, 0, pk, 2)
-    lpk, j = _loop(p, "$3")
-    p.connect(t, 0, lpk, 0)
-    tk = p.obj(0, 0, "t f f")
-    p.connect(j, 0, tk, 0)
-    a4 = p.obj(0, 0, "+ 4")
-    p.connect(tk, 1, a4, 0)
-    p.connect(a4, 0, pk, 1)
-    p.connect(tk, 0, pk, 0)
-    mk = p.msg(0, 0, "obj 10 130 delread4~ $3, connect 1 $1 $2 0, connect $2 0 2 $1")
-    p.connect(pk, 0, mk, 0)
-    p.connect(mk, 0, snd, 0)
+    d = p.obj(0, 0, "delread4~ $2")
+    p.chain(i, d, o)
     return p
 
 
 def build_mc_shims():
     """Multichannel helpers in scalable/ (target: Pd >= 0.56)."""
-    _mcsig(False).save(os.path.join(SCALABLE, "wfs.mcsig~.pd"))
-    _mcdelread4(False).save(os.path.join(SCALABLE, "wfs.mcdelread4~.pd"))
+    _mcsig().save(os.path.join(SCALABLE, "wfs.mcsig~.pd"))
+    _mcdelread4().save(os.path.join(SCALABLE, "wfs.mcdelread4~.pd"))
 
-
-def build_compat055(outdir: str):
-    """Copy of scalable/ for Pd 0.55 (CI functionality checks only): fallback multichannel helpers."""
-    import shutil
-    if os.path.isdir(outdir):
-        shutil.rmtree(outdir)
-    shutil.copytree(SCALABLE, outdir)
-    _mcsig(True).save(os.path.join(outdir, "wfs.mcsig~.pd"))
-    _mcdelread4(True).save(os.path.join(outdir, "wfs.mcdelread4~.pd"))
-    build_mc(compat=True, outdir=outdir)
 
 # ==========================================================================
 # examples
 # ==========================================================================
 
 def build_examples():
-    ex = os.path.join(os.path.dirname(LIB), "examples")
+    ex = EXAMPLES
+    os.makedirs(ex, exist_ok=True)
     p = Patch(820, 560)
     p.comment(0, 0, "WFS demo (scalable multichannel engine, Pd >= 0.56): 4 sources, setup loaded at run time")
     p.obj(0, 0, "declare -path ../lib -path ../scalable")
@@ -1483,7 +1420,7 @@ def build_examples():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[1] == "--compat055":
-        build_compat055(sys.argv[2])
-    else:
-        main()
+    if len(sys.argv) > 1:
+        GEN = os.path.abspath(sys.argv[1])
+        SCALABLE, EXAMPLES = os.path.join(GEN, "scalable"), os.path.join(GEN, "examples")
+    main()

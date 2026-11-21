@@ -3,8 +3,8 @@
 wfs.mcsystem~ (multichannel), wfs.system~ (classic), and the hvcc-compiled core (native C++).
 
     venv/bin/python tests/bench_scaling.py gen        hvcc: generate C code (needs hvcc, runs on the host)
-    PDVER=056fix tests/docker/run.sh python3 tests/bench_scaling.py run [seconds]
-    PDVER=056opt tests/docker/run.sh python3 tests/bench_scaling.py mixed [seconds]   (standard: toggle;
+    tests/docker/run.sh python3 tests/bench_scaling.py run [seconds]          (PDPATCH=fix: without the float fix)
+    tests/docker/run.sh python3 tests/bench_scaling.py mixed [seconds]   (standard: toggle;
                                        env BENCH_M, BENCH_N, BENCH_ENGINES, BENCH_MODES, PD_TAG; needs only python3 + Pd)
 
 Speakers sit on a circle (r = 2 m); sources are spread around it at 4 m (static) or rotate once
@@ -195,7 +195,7 @@ def get_row(res, N, M, S):
 
 
 def run(T):
-    """Pd engines; keys get the suffix PD_TAG (e.g. 056opt); BENCH_CFG="4x8 16x32" restricts the grid.
+    """Pd engines; keys get the suffix PD_TAG (e.g. 0.56-5); BENCH_CFG="4x8 16x32" restricts the grid.
     Results are merged into results.json."""
     PD = os.environ.get("PD", "pd")
     tag = os.environ.get("PD_TAG", "")

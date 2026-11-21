@@ -13,8 +13,9 @@ engines and platforms we target. Measured with `tests/bench_scaling.py` and fitt
 * Pd runs offline (`-batch`, 48 kHz, block 64). CPU = user + sys time per second of audio, after
   subtracting an empty Pd. Memory = peak RSS above an empty Pd.
 * Pd 0.56-2 in Docker (Debian trixie, gcc 14 `-O2`) with two patches from grrrr/pure-data: the
-  `catch~` buffer fix and `fix/float_interpolation` (`PDVER=056opt`). `056fix` is the same build
-  without the float fix.
+  `catch~` buffer fix and `fix/float_interpolation` ("056opt"; today's default image,
+  `PDPATCH=opt`). "056fix" is the same build without the float fix (`PDPATCH=fix`). Re-measured with
+  0.56-5 and 0.57-0 (same patches): identical within ±1 %.
 * hvcc: the generated static core (`wfsgen core`), compiled with `c++ -O3` and run by
   `tests/hvhost.cpp`. *PyPI* is hvcc 0.17.3 with linear delay interpolation. *Fork* is
   `wfs/hvcc-fixes`, with the SIMD fixes and Pd's 4-point interpolation. NEON is on in both.

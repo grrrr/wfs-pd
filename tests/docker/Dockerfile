@@ -1,8 +1,13 @@
-# Test image: Pd 0.55 (multichannel capable) + Python/numpy + C++ compiler.
+# Test image: Pd built from source (tests/docker/build_pd.sh: default 0.56-5 + patches), Python/numpy, C++.
 # Only the project folder is mounted at run time (see tests/docker/run.sh).
 FROM debian:trixie-slim
 RUN apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends puredata-core python3 python3-numpy python3-venv g++ git \
+ && apt-get install -y -qq --no-install-recommends ca-certificates curl build-essential autoconf automake libtool gettext \
+      patch python3 python3-numpy python3-venv git \
  && rm -rf /var/lib/apt/lists/*
-ENV PD=/usr/bin/pd PY=python3
+ARG PD_VERSION=0.56-5
+ARG PD_PATCHES=opt
+COPY build_pd.sh /tmp/build_pd.sh
+RUN sh /tmp/build_pd.sh $PD_VERSION $PD_PATCHES
+ENV PD=/usr/local/bin/pd PY=python3
 WORKDIR /repo
