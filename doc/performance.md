@@ -99,7 +99,8 @@ jitter.
 | platform | k_platform | budget (one core) | notes |
 | --- | --- | --- | --- |
 | Mac, M1 Pro | 1 | 70 % | measured |
-| Raspberry Pi 4 (Cortex-A72, 1.5 GHz, 64-bit OS) | ≈ 8.5, measured (mc engine; classic ≈ 7) | 70 % | 1.8 GHz boards ≈ 7; `delread4~` alone is 9× slower than on the M1 (24 vs. 2.6 ns) |
+| CM5 (Cortex-A76, 2.4 GHz, Debian 13, gcc 14) | ≈ 2.7, measured | 70 % | see below for 32 outputs |
+| Raspberry Pi 4 (Cortex-A72, 1.5 GHz, 64-bit OS) | ≈ 8.5, measured (mc engine; classic ≈ 7); see below for 32 outputs | 70 % | 1.8 GHz boards ≈ 7; `delread4~` alone is 9× slower than on the M1 (24 vs. 2.6 ns) |
 | ESP32-P4 (2 × RISC-V 360 MHz, single-precision FPU, libpd) | ≈ 50–70 with the float fix, *estimate* (6–8 × the Pi: ¼ of the clock, in-order) | ≈ 60 % (the firmware itself uses ~20 % of the audio core) | `double` is emulated in software: without the float fix `delread4~` becomes several times more expensive |
 
 What this gives, with Pd mc and static sources:
@@ -123,6 +124,49 @@ reserve, which slows the DSP. The mc engine has several M-channel signals per so
 small maxdelay (50 ms: 9.6 KB per source).
 
 The ESP32-P4 row is an estimate. `tests/bench_esp32.py` measures it on a pdesp board.
+
+## 32 outputs: how many sources fit
+
+Measured with `tests/bench_scaling.py mixed` (32 speakers; `wfs.mcsystem~` and `wfs.system~`; 20 s per
+run, best of 2). Mode **toggle** is the standard scenario: every 2 s the even and the odd sources swap
+between moving (position update every 20 ms) and static, so half of the sources move at any time and the
+switching happens on the fly. **static**: no source moves. Pd builds on the Pis (from the Pd session,
+`~/pd-bench/opt`): 0.57 master + `catch~` fix, `-O3` with the release flags; *float* adds
+`fix/float_interpolation` (ac0d12fc7); *2pass* is a two-stage `delread4~` loop (index pass, then a
+vectorisable interpolation pass) on top of it. M1: Pd 0.56-2 in Docker, `056opt` (= float).
+
+% of one core, multichannel engine:
+
+| sources × 32 | Pi 4 base, toggle | Pi 4 float, toggle | Pi 4 2pass, toggle | Pi 4 float, static | CM5 base, toggle | CM5 float, toggle | CM5 2pass, toggle | CM5 float, static | M1 float, toggle |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 4 | 26 | 23 | 21 | 17 | 10 | 9 | 7 | 7 | 3.3 |
+| 8 | 53 | 46 | 42 | 34 | 20 | 17 | 14 | 14 | 6.5 |
+| 12 | 80 | 69 | 62 | 50 | 30 | 26 | 21 | 21 | – |
+| 16 | 107 | 91 | 83 | 68 | 40 | 35 | 29 | 28 | 13.2 |
+| 24 | – | – | – | – | 62 | 55 | 44 | 42 | 19.8 |
+| 32 | – | – | – | – | 84 | 72 | 59 | 56 | 26.7 |
+
+The classic engine costs the same when static, but 20–55 % more with toggle (Pi 4 float, 12 × 32:
+88 % vs. 69 %; CM5 float, 32 × 32: 112 % vs. 72 %).
+
+**Maximum number of sources with 32 outputs** at 70 % of one core (multichannel engine, interpolated):
+
+| platform | toggle (standard) | static |
+| --- | --- | --- |
+| Pi 4, base build | 10 | 13 |
+| Pi 4, float fix | 12 | 16 |
+| Pi 4, 2pass | 13 | 19 |
+| CM5, base build | 27 | 33 |
+| CM5, float fix | 31 | 40 |
+| CM5, 2pass | 37 | 55 |
+| M1 Pro, float fix | ≈ 80 | ≈ 110 |
+
+* A CM4 has the Pi 4's SoC (BCM2711, 1.5 GHz): use the Pi 4 rows.
+* Switching sources between moving and static on the fly costs nothing extra: toggle equals half
+  moving within 1 %.
+* These are offline numbers without audio I/O; with ALSA/JACK and 32 channels, leave the 30 % margin.
+  Pd's DSP runs on one core. Splitting the speakers over several Pd processes (each with all sources)
+  uses the other cores, roughly ×3 on four cores.
 
 ## Findings
 

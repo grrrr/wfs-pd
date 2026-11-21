@@ -4,6 +4,8 @@ wfs.mcsystem~ (multichannel), wfs.system~ (classic), and the hvcc-compiled core 
 
     venv/bin/python tests/bench_scaling.py gen        hvcc: generate C code (needs hvcc, runs on the host)
     PDVER=056fix tests/docker/run.sh python3 tests/bench_scaling.py run [seconds]
+    PDVER=056opt tests/docker/run.sh python3 tests/bench_scaling.py mixed [seconds]   (standard: toggle;
+                                       env BENCH_M, BENCH_N, BENCH_ENGINES, BENCH_MODES, PD_TAG; needs only python3 + Pd)
 
 Speakers sit on a circle (r = 2 m); sources are spread around it at 4 m (static) or rotate once
 per 10 s, updated every 20 ms (moving). Reports CPU seconds per second of audio (user + sys, after
@@ -67,7 +69,10 @@ def pd_patch(engine, S, N, T, moving, cfg, path):
     mp = p.msg(0, 0, pos + ", ; pd dsp 1")
     p.connect(d1, 0, mp, 0)
     p.connect(mp, 0, sysm, 0)
-    if moving:  # every 20 ms all sources step by 0.72 degrees (one turn per 10 s)
+    # moving: False/0 = static, True = all, k = the first k sources move,
+    # "toggle" = every 2 s the even and the odd sources swap between moving and static
+    k = N if moving is True else (moving if isinstance(moving, int) else N)
+    if moving:  # every 20 ms a moving source steps by 0.72 degrees (one turn per 10 s)
         mt = p.obj(0, 0, "metro 20")
         p.connect(d1, 0, mt, 0)
         f = p.obj(0, 0, "f")
@@ -75,11 +80,27 @@ def pd_patch(engine, S, N, T, moving, cfg, path):
         p.connect(mt, 0, f, 0)
         p.connect(f, 0, pl, 0)
         p.connect(pl, 0, f, 1)
-        for i in range(N):
+        if moving == "toggle":
+            tm = p.obj(0, 0, "metro 2000")
+            p.connect(d1, 0, tm, 0)
+            tf = p.obj(0, 0, "f")
+            tn = p.obj(0, 0, "== 0")
+            p.connect(tm, 0, tf, 0)
+            p.connect(tf, 0, tn, 0)
+            p.connect(tn, 0, tf, 1)
+            inv = p.obj(0, 0, "== 0")
+            p.connect(tn, 0, inv, 0)
+        for i in range(k):
             off = p.obj(0, 0, f"+ {i * 360 / N:g}")
             p.connect(f, 0, off, 0)
             m = p.msg(0, 0, f"src {i} aed $1 0 4")
-            p.connect(off, 0, m, 0)
+            if moving == "toggle":
+                sp = p.obj(0, 0, "spigot")
+                p.connect(off, 0, sp, 0)
+                p.connect(tn if i % 2 == 0 else inv, 0, sp, 1)
+                p.connect(sp, 0, m, 0)
+            else:
+                p.connect(off, 0, m, 0)
             p.connect(m, 0, sysm, 0)
     nz = p.obj(0, 0, "noise~")
     for i in range(N):
@@ -209,6 +230,44 @@ def run(T):
                                                    if isinstance(v, list) and k.endswith(tag)), flush=True)
 
 
+def mixed(T):
+    """M speakers (BENCH_M, default 32), N sources (BENCH_N, default "4 8 12 16 24 32"), the engines in
+    BENCH_ENGINES (default wfs.mcsystem~), the source modes in BENCH_MODES (default "toggle", the standard
+    scenario: every 2 s the even and the odd sources swap between moving and static, so half of them move;
+    also "static", "half" = the first N/2 move, "moving" = all move).
+    Results -> results-mixed.json (merged; keys "<engine> <mode> <PD_TAG>")."""
+    PD = os.environ.get("PD", "pd")
+    tag = os.environ.get("PD_TAG", "")
+    M = int(os.environ.get("BENCH_M", "32"))
+    Ns = [int(n) for n in os.environ.get("BENCH_N", "4 8 12 16 24 32").split()]
+    engines = os.environ.get("BENCH_ENGINES", "wfs.mcsystem~").split()
+    allmodes = {"static": False, "half": None, "moving": True, "toggle": "toggle"}
+    modes = os.environ.get("BENCH_MODES", "toggle").split()  # the standard scenario; "toggle static half moving" for all
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, "results-mixed.json")
+    res = json.load(open(path)) if os.path.exists(path) else {"rows": []}
+    empty = os.path.join(OUT, "empty.pd")
+    pd_patch(None, None, 0, T, False, None, empty)
+    e_t, e_m = min(run_pd(empty, PD) for _ in range(2))
+    S = setup(M)
+    cfg = os.path.join(OUT, f"bs{M}.wfs.txt")
+    wfsgen.write_txt(S, cfg)
+    print(f"{PD} {tag}, {M} speakers, {T:g} s per run; empty Pd: {e_t:.2f} s", flush=True)
+    for N in Ns:
+        row = get_row(res, N, M, S)
+        for eng in engines:
+            for mode in modes:
+                mv = N // 2 if mode == "half" else allmodes[mode]
+                pth = os.path.join(OUT, f"x-{eng.split('.')[1].rstrip('~')}-{N}x{M}-{mode}.pd")
+                pd_patch(eng, S, N, T, mv, cfg, pth)
+                t, m = min(run_pd(pth, PD) for _ in range(2))
+                row[f"{eng} {mode} {tag}".strip()] = [(t - e_t) / T, m - e_m]
+            with open(path, "w") as f:
+                json.dump(res, f, indent=1)
+            print(f"{N:3d} x {M}: {eng} " + "  ".join(f"{md} {row[f'{eng} {md} {tag}'.strip()][0] * 100:5.1f} %"
+                                                   for md in modes), flush=True)
+
+
 def wfsgen_pos(i, N):
     import math
     a = math.radians(i * 360 / N)
@@ -218,6 +277,8 @@ def wfsgen_pos(i, N):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["gen"]:
         gen()
+    elif sys.argv[1:2] == ["mixed"]:
+        mixed(float(sys.argv[2]) if len(sys.argv) > 2 else 30.0)
     elif sys.argv[1:2] == ["hvrun"]:
         hvrun(float(sys.argv[2]) if len(sys.argv) > 2 else 30.0)
     else:
