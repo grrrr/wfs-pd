@@ -7,6 +7,7 @@ PY=${PY:-venv/bin/python}
 $PY tools/build_lib.py >/dev/null
 $PY tests/layouttest.py
 $PY tests/pdtest.py
+$PY tests/prefiltertest.py
 for s in irregular modules8; do $PY tests/scalabletest.py $s; done
 for s in ring16 irregular modules8 dome3d; do $PY tests/dyntest.py $s; done
 for s in ring16 irregular dome3d; do $PY tests/hvtest.py $s 2>&1 | grep -E "PASS|FAIL|rror"; done

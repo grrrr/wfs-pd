@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Generate the shared, hvcc-compatible WFS abstractions in lib/.
+"""Generate the scalable layer (scalable/) and the demo patch (examples/).
+
+lib/ is maintained by hand (its patches are structurally static); the build_* functions for lib/
+below are no longer called and only document how the exprs relate to tools/wfsmodel.py.
 
 The formulas are kept in sync with tools/wfsmodel.py (the reference model).
 Only Pd vanilla objects that heavy (hvcc) supports are used:
@@ -639,18 +642,14 @@ def build_dread():
 
 
 def main():
-    os.makedirs(LIB, exist_ok=True)
+    # lib/ is maintained by hand since 2026-11-21 (structurally static patches); the lib builders
+    # above are kept only as documentation of how the exprs were derived from tools/wfsmodel.py.
     build_scalable()
     build_mc_shims()
     build_mc()
     _build_system(mc=True)
     build_examples()
-    build_config()
-    build_prefilter()
-    build_src()
-    build_tap()
-    build_dread()
-    print("wrote", sorted(f for f in os.listdir(LIB) if f.endswith(".pd")))
+    print("wrote scalable/ and examples/")
 
 
 

@@ -1,5 +1,5 @@
 # GitLab CI for the Pd WFS system
-#   check: generated files (lib/, scalable/, examples) are up to date, no overlapping boxes
+#   check: generated files (scalable/, examples) are up to date, no overlapping boxes (lib/ is hand-made)
 #   test:  Pd batch tests (vanilla Pd from Debian), hvcc compile + native run
 #   report (manual): native Pd vs hvcc comparison
 
@@ -48,6 +48,7 @@ pd-tests:
   <<: *deps
   script:
     - python3 tests/pdtest.py
+    - python3 tests/prefiltertest.py
     - for s in irregular modules8; do python3 tests/scalabletest.py $s; done
     - for s in ring16 irregular modules8 dome3d; do python3 tests/dyntest.py $s; done
     # multichannel engine (target Pd >= 0.56) with the Pd 0.55 fallbacks: functionality only

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check that no boxes overlap in the top-level canvas of Pd patches.
 
-    python3 tests/layouttest.py [files...]   (default: lib/ scalable/ examples/ and generated cores)
+    python3 tests/layouttest.py [files...]   (default: the generated patches: scalable/ examples/ build/*/;
+                                              lib/ is maintained by hand -- check it by naming the files)
 
 Box sizes are estimated with Pd's metrics for font size 12 (tools/pdpatch.py);
 GUI objects (sliders, toggles, bangs, number boxes) use their stored sizes.
@@ -18,26 +19,34 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from pdpatch import CHAR_W, LINE_H, PAD_H, box_size, overlaps  # noqa: E402
 
 
-def parse(path):
-    """-> list of (x, y, w, h, label) for the boxes of the top-level canvas."""
+def parse(path, canvases=None):
+    """-> list of (x, y, w, h, label) for the boxes of the top-level canvas.
+
+    With a dict `canvases`, the boxes of every subpatch are collected there too (key: subpatch name)."""
     with open(path) as f:
         data = f.read()
     recs = [r.strip() for r in data.replace("\\;", "\x00").split(";\n")]
-    boxes, depth = [], 0
+    stack = [[]]  # boxes per open canvas
+    names = ["(top)"]
     for r in recs:
         r = r.replace("\x00", "\\;").replace("\n", " ")
         if r.startswith("#N canvas"):
-            depth += 1
+            if len(stack) > 0 and r.split()[-2:-1]:
+                names.append(r.split()[-2])
+            stack.append([])
             continue
         if not r.startswith("#X "):
             continue
         w = r.split()
         if w[1] == "restore":
-            depth -= 1
-            if depth == 1:
-                boxes.append((int(w[2]), int(w[3]), 60, LINE_H + PAD_H, " ".join(w[4:])))
+            inner = stack.pop()
+            nm = names.pop() if len(names) > 1 else "?"
+            if canvases is not None:
+                canvases[f"pd {nm}"] = inner
+            stack[-1].append((int(w[2]), int(w[3]), 60, LINE_H + PAD_H, " ".join(w[4:])))
             continue
-        if depth != 1 or w[1] not in ("obj", "msg", "text", "floatatom", "symbolatom", "listbox"):
+        boxes = stack[-1]
+        if w[1] not in ("obj", "msg", "text", "floatatom", "symbolatom", "listbox"):
             continue
         x, y = int(w[2]), int(w[3])
         body = " ".join(w[4:])
@@ -56,20 +65,27 @@ def parse(path):
         else:
             bw, bh = box_size(w[1], text, width)
         boxes.append((x, y, bw, bh, text[:40]))
-    return boxes
+    # the file's own canvas is stack[1] (stack[0] is a dummy parent)
+    return stack[1] if len(stack) > 1 else stack[0]
 
 
 def check(path):
-    b = parse(path)
-    ov = overlaps([q[:4] for q in b])
-    for i, j in ov[:10]:
-        print(f"   overlap in {os.path.relpath(path, ROOT)}: [{b[i][4]}] at {b[i][:2]} / [{b[j][4]}] at {b[j][:2]}")
-    return not ov
+    subs = {}
+    allc = {"": parse(path, subs)}
+    allc.update(subs)
+    ok = True
+    for cname, b in allc.items():
+        ov = overlaps([q[:4] for q in b])
+        for i, j in ov[:10]:
+            where = os.path.relpath(path, ROOT) + (f" [{cname}]" if cname else "")
+            print(f"   overlap in {where}: [{b[i][4]}] at {b[i][:2]} / [{b[j][4]}] at {b[j][:2]}")
+        ok &= not ov
+    return ok
 
 
 def main():
     files = sys.argv[1:] or sorted(
-        glob.glob(os.path.join(ROOT, "lib", "*.pd")) + glob.glob(os.path.join(ROOT, "scalable", "*.pd"))
+        glob.glob(os.path.join(ROOT, "scalable", "*.pd"))
         + glob.glob(os.path.join(ROOT, "examples", "*.pd"))
         + [f for f in glob.glob(os.path.join(ROOT, "build", "*", "*.pd")) if os.sep + "test" + os.sep not in f])
     bad = [f for f in files if not check(f)]

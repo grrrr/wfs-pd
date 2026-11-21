@@ -84,6 +84,17 @@ source update runs these exprs (r, ⟨x0−xs, n0⟩, focus window, delay, sigma
   only update the targets. (Implemented with `[del]` and `line~`, because hvcc has no `vline~`.)
 * the signal path is `wfs.dread~` (delay-line reader: Pd `delread4~` = 4-point; hvcc = linear) → `*~`.
 
+Each expr of `wfs.tap~` lives in its own subpatch (`distance`, `projection`, `focus-window`, `delay`,
+`gain`, `sigma`, `update-mode`), which documents its inputs and formula.
+
+### Prefilter (`wfs.prefilter~`)
+
+Four `biquad~` sections in series. `[wfs.pfsection b]` computes the coefficients of section b: corner
+frequencies, z-plane positions by matched z, then g and the five coefficients, normalised to 0 dB at DC.
+`tests/prefiltertest.py` checks the response against `wfsmodel.prefilter_sections()` (±0.01 dB).
+Until 2026-11-21 the 2.5D prefilter did nothing in Pd and hvcc: the exponent `(4b+k)/16` was an
+integer division in `expr`, so all corners collapsed onto flo. Use `16.0` in such exprs.
+
 The reader is isolated in `wfs.dread~` so that a better interpolation scheme can replace it in one place.
 
 ## Driving functions
@@ -228,8 +239,8 @@ trixie's arm64 build.
    (`tests/pd_vs_hvcc.py`). Planned: `wfsmodel.py` renders the full output (prefilter biquads, 4-point
    fractional delay with Pd's formula, gains, later also ramps and dips), and the tests compare
    sample by sample with Pd (float precision for static sources). Not yet covered against the model at
-   all: the prefilter coefficients computed in Pd, air damping (`damp`), and the time course of moving
-   sources (ramps, hysteresis switching, dip timing). `tests/dyntest.py` only checks for discontinuities.
+   all: air damping (`damp`) and the time course of moving sources (ramps, hysteresis switching, dip
+   timing). The prefilter is covered by `tests/prefiltertest.py`. `tests/dyntest.py` only checks for discontinuities.
 12. **Fixed-point engine for ESP32 (S3/P4).** These chips have integer SIMD (PIE: 128 bit, e.g. 8 × int16
    MAC) but only a scalar float FPU; hvcc emits float code only, so this would be a small C engine of its
    own with the same control math, configuration format and tests against `wfsmodel.py`.
