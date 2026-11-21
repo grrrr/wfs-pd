@@ -5,12 +5,15 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 #   PDVER=056fix ...                                           (0.56-2 + catch~ buffer fix, grrrr/pure-data)
+#   PDVER=056opt ...                                           (056fix + float 4-point interpolation in delread4~/tabread4~)
 CATCH_FIX=https://github.com/grrrr/pure-data/commit/816c18b8191b17d0c9299479ac61ada840695b21.patch
-ARGS=""
+FLOAT_FIX=https://github.com/grrrr/pure-data/commit/ac0d12fc7b7cb78cf8a8502aa10f3bfb24871387.patch
+PATCHES=""
 case "$PDVER" in
   056)    IMG=wfs-pd056-test; DF=Dockerfile.pd056 ;;
-  056fix) IMG=wfs-pd056fix-test; DF=Dockerfile.pd056; ARGS="--build-arg PD_PATCH=$CATCH_FIX" ;;
+  056fix) IMG=wfs-pd056fix-test; DF=Dockerfile.pd056; PATCHES="$CATCH_FIX" ;;
+  056opt) IMG=wfs-pd056opt-test; DF=Dockerfile.pd056; PATCHES="$CATCH_FIX $FLOAT_FIX" ;;
   *)      IMG=wfs-pd-test; DF=Dockerfile ;;
 esac
-docker image inspect $IMG >/dev/null 2>&1 || docker build -q $ARGS -t $IMG -f "$ROOT/tests/docker/$DF" "$ROOT/tests/docker" >/dev/null
+docker image inspect $IMG >/dev/null 2>&1 || docker build -q --build-arg "PD_PATCH=$PATCHES" -t $IMG -f "$ROOT/tests/docker/$DF" "$ROOT/tests/docker" >/dev/null
 exec docker run --rm -v "$ROOT":/repo -w /repo $IMG "$@"

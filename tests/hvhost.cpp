@@ -1,7 +1,7 @@
 // Minimal offline host for hvcc-compiled WFS cores (used by tests/hvtest.py).
 //   hvhost <out.f32> <seconds> <impulse-time-s> [param=value ...]
 // Feeds a unit impulse into input 0, writes all outputs (+ the input as last
-// channel) as interleaved float32.
+// channel) as interleaved float32. Env HV_POOL_KB: message pool size in kB (default 10).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -14,7 +14,9 @@ int main(int argc, char **argv) {
   if (argc < 4) { fprintf(stderr, "usage: %s out.f32 seconds impulse-time [param=value ...]\n", argv[0]); return 1; }
   const double sr = 48000.0;
   const int block = 64;
-  HeavyContextInterface *ctx = hv_wfs_new(sr);
+  // message pool (kB): large setups queue many configuration messages at load (env HV_POOL_KB, default 10)
+  const char *pool = getenv("HV_POOL_KB");
+  HeavyContextInterface *ctx = hv_wfs_new_with_options(sr, pool ? atoi(pool) : 10, 2, 2);
   const int nin = hv_getNumInputChannels(ctx), nout = hv_getNumOutputChannels(ctx);
   const long nframes = (long)(atof(argv[2]) * sr), timp = (long)(atof(argv[3]) * sr);
   std::vector<float> in((size_t)nin * block), out((size_t)nout * block), inter, src;
@@ -51,6 +53,7 @@ int main(int argc, char **argv) {
   }
   fclose(f);
   printf("%d %d\n", nin, nout);
+  fprintf(stderr, "context bytes %d\n", hv_getSize(ctx));
   hv_delete(ctx);
   return 0;
 }

@@ -1,0 +1,148 @@
+# CPU and memory: measurements and an estimator
+
+How CPU load and memory grow with the number of sources N and speakers M (N × M taps), for the
+engines and platforms we target. Measured with `tests/bench_scaling.py` and fitted with
+`tools/bench_fit.py`; the ESP32-P4 board run uses `tests/bench_esp32.py`.
+
+## Method
+
+* Setup: M speakers on a circle (r = 2 m), 2.5D, prefilter on; N sources spread around it at 4 m,
+  fed with white noise. maxdelay 305 ms (the generator's default for sources up to ~100 m).
+* **Static** sources stay put. **Moving** sources rotate and receive a position update every 20 ms
+  (f_upd = 50 Hz) for every source.
+* Pd runs offline (`-batch`, 48 kHz, block 64). CPU = user + sys time per second of audio, after
+  subtracting an empty Pd. Memory = peak RSS above an empty Pd.
+* Pd 0.56-2 in Docker (Debian trixie, gcc 14 `-O2`) with two patches from grrrr/pure-data: the
+  `catch~` buffer fix and `fix/float_interpolation` (`PDVER=056opt`). `056fix` is the same build
+  without the float fix.
+* hvcc: the generated static core (`wfsgen core`), compiled with `c++ -O3` and run by
+  `tests/hvhost.cpp`. *PyPI* is hvcc 0.17.3 with linear delay interpolation. *Fork* is
+  `wfs/hvcc-fixes`, with the SIMD fixes and Pd's 4-point interpolation. NEON is on in both.
+* Mac: Apple M1 Pro, one performance core (Docker's Linux VM, arm64).
+* RPi4 factor: `tests/bench_engines.py modules8 16` (1024 taps, static) on a Pi 4 at 1.5 GHz (Debian 12,
+  gcc 12, Pd 0.57 master + `catch~` fix, release flags) vs. the same source on the M1 in Docker:
+  `wfs.mcsystem~` 34.9 vs. 4.1 ns per tap (`-O2`), 33.4 vs. 3.8 (`-O3`); `wfs.system~` 42.9 vs. 6.4.
+
+## Measured (M1 Pro, % of one core at 48 kHz)
+
+| N × M | taps | Pd mc | Pd mc, moving | Pd classic | Pd classic, moving | Pd mc without float fix | hvcc PyPI (linear) | hvcc fork (4-point) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 4 × 8 | 32 | 1.0 | 1.6 | 1.1 | 1.7 | 1.1 | 0.6 | 1.2 |
+| 4 × 16 | 64 | 1.5 | 2.3 | 1.5 | 2.7 | 1.7 | 1.1 | 2.0 |
+| 4 × 32 | 128 | 2.8 | 4.3 | 2.7 | 5.9 | 2.9 | 2.2 | 3.7 |
+| 8 × 8 | 64 | 2.0 | 3.2 | 2.1 | 3.6 | 2.1 | 1.2 | 2.3 |
+| 8 × 16 | 128 | 3.0 | 4.8 | 3.0 | 6.6 | 3.3 | 2.2 | 3.8 |
+| 8 × 32 | 256 | 5.0 | 8.2 | 5.1 | 14.6 | 5.5 | 4.4 | 7.8 |
+| 16 × 8 | 128 | 4.1 | 6.9 | 4.1 | 8.6 | 4.3 | 2.4 | 4.2 |
+| 16 × 16 | 256 | 6.0 | 10.6 | 6.2 | 18.7 | 6.6 | 4.6 | – |
+| 16 × 32 | 512 | 9.9 | 16.7 | 10.5 | 41.0 | – | – | – |
+
+hvcc was not built for 16 × 16 (fork) and 16 × 32. The generated C++ for 16 × 32 did not finish
+compiling with `-O3` within 30 minutes.
+
+Memory (above an empty Pd, about 10 MB):
+
+| N × M | Pd mc | Pd classic | hvcc code (text + data) | hvcc context | hvcc message pool needed |
+| --- | --- | --- | --- | --- | --- |
+| 4 × 8 | < 0.1 MB | 2.5 MB | 0.9 MB | 19 KB | 2 KB |
+| 4 × 32 | < 0.1 MB | 17.5 MB | 2.9 MB | 32 KB | 8 KB |
+| 8 × 16 | 3.7 MB | 22 MB | 3.1 MB | 41 KB | 8 KB |
+| 8 × 32 | 3.8 MB | 43 MB | 5.8 MB | 57 KB | 16 KB |
+| 16 × 8 | 13.9 MB | 31 MB | 3.5 MB | 61 KB | 8 KB |
+| 16 × 32 | 14.2 MB | 92 MB | – | – | – |
+
+The hvcc context is `hv_getSize()` minus the message pool. The delay lines come on top of it
+(see below).
+
+## Estimator
+
+CPU, as a fraction of one core:
+
+```
+load = k_platform · [ fs · N · (s + t · M)  +  f_upd · N · (u_s + u_t · M) ]
+```
+
+* fs: sample rate. f_upd: position updates per second and source (0 for static sources).
+* s: per source and sample (input, prefilter, delay write, voice). t: per tap and sample (delay
+  read, gain ramp, sum).
+* u_s, u_t: control cost of one position update, per source and per tap.
+* k_platform: 1 for the M1 Pro, see below for the others.
+
+Fitted on the M1 Pro:
+
+| engine | s [ns] | t [ns] | u_s [µs] | u_t [µs] | fit error |
+| --- | --- | --- | --- | --- | --- |
+| Pd mc (`wfs.mcsystem~`), 056opt | 28 | 3.2 | 17 | 2.1 | ≤ 11 % |
+| Pd mc, without float fix | 26 | 3.7 | 15 | 2.1 | ≤ 10 % |
+| Pd classic (`wfs.system~`), 056opt | 26 | 3.5 | n/a, superlinear (see below) | | ≤ 4 % static |
+| hvcc PyPI (linear interpolation) | 4 | 3.5 | – | – | ≤ 6 % |
+| hvcc fork (4-point interpolation) | 7 | 6.1 | – | – | ≤ 12 % |
+
+Example: 8 sources × 32 speakers, Pd mc, moving at 50 Hz:
+48000 · 8 · (28 + 3.2 · 32) ns + 50 · 8 · (17 + 2.1 · 32) µs = 4.9 % + 3.4 % = 8.3 % (measured 8.2 %).
+
+Memory:
+
+```
+delay lines   = N · maxdelay · fs · 4 bytes          (305 ms: 59 KB per source; 50 ms: 9.6 KB)
+Pd mc         ≈ 10 MB (Pd) + N · ~0.9 MB             (RSS grows in steps; delay lines included)
+Pd classic    ≈ 10 MB (Pd) + N · M · ~0.18 MB        (one tap abstraction with its exprs per tap)
+hvcc RAM      ≈ 5 KB + N · 2.5 KB + N · M · 125 B + message pool (≈ 64 B · N · M) + delay lines
+hvcc code     ≈ N · M · 22 KB                         (statically unrolled: every tap is its own code)
+```
+
+## Platforms
+
+Pd runs its DSP on one core. A budget of about 70 % of that core leaves room for audio I/O and
+jitter.
+
+| platform | k_platform | budget (one core) | notes |
+| --- | --- | --- | --- |
+| Mac, M1 Pro | 1 | 70 % | measured |
+| Raspberry Pi 4 (Cortex-A72, 1.5 GHz, 64-bit OS) | ≈ 8.5, measured (mc engine; classic ≈ 7) | 70 % | 1.8 GHz boards ≈ 7; `delread4~` alone is 9× slower than on the M1 (24 vs. 2.6 ns) |
+| ESP32-P4 (2 × RISC-V 360 MHz, single-precision FPU, libpd) | ≈ 50–70 with the float fix, *estimate* (6–8 × the Pi: ¼ of the clock, in-order) | ≈ 60 % (the firmware itself uses ~20 % of the audio core) | `double` is emulated in software: without the float fix `delread4~` becomes several times more expensive |
+
+What this gives, with Pd mc and static sources:
+
+| platform | 4 × 8 | 4 × 16 | 8 × 8 | 8 × 16 | 4 × 32 | 8 × 32 | 16 × 16 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| M1 Pro | 1.0 % | 1.5 % | 2.0 % | 3.0 % | 2.8 % | 5.0 % | 6.0 % |
+| RPi4 (k = 8.5) | 9 % | 13 % | 17 % | 26 % | 24 % | 43 % | 51 % |
+| ESP32-P4 (k = 60) | 60 % | 90 % ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+
+On the RPi4 about 400 taps fit with static sources (16 × 16 = 51 %, 16 × 32 = 84 % ✗), and about
+250 taps with sources moving at 50 Hz (8 × 32 moving ≈ 70 %).
+
+On the ESP32-P4 the limit is around 4 × 8 (≈ 32 taps) with Pd, less with moving sources. More needs
+a native loop engine, possibly fixed-point with PIE SIMD (roadmap item 12).
+
+On the ESP32-P4, memory is a limit too. The internal RAM is 87 KB free on the test board, and
+Pd's signal vectors (256 B per signal and channel) move to PSRAM beyond the firmware's 48 KB
+reserve, which slows the DSP. The mc engine has several M-channel signals per source, so N · M ·
+~1.5 KB has to fit: about 30–50 taps in internal RAM, the same order as the CPU limit. Delay lines live in PSRAM; use a
+small maxdelay (50 ms: 9.6 KB per source).
+
+The ESP32-P4 row is an estimate. `tests/bench_esp32.py` measures it on a pdesp board.
+
+## Findings
+
+* **Per-tap cost dominates.** s ≈ 8–9 taps' worth, so the load is nearly proportional to N · M plus
+  one tap's worth per source and sample. Doubling sources or speakers doubles the load.
+* **Moving sources** cost about 2.1 µs per tap and update in Pd mc, which is +65 % at 50 Hz. Lowering
+  f_upd (e.g. a self-stopping 50 → 20 Hz with an adaptive ramp) cuts this directly.
+* **The classic engine with moving sources grows superlinearly** (16 × 32: 41 % vs. 17 % for mc).
+  Each tap recomputes its exprs per update; above 8 × 16 use the mc engine.
+* **Float fix** (`fix/float_interpolation`): 5–15 % less per tap in the full engine (−22 % for the
+  bare `delread4~`). On the ESP32-P4, where `double` is emulated, it should matter much more.
+* **hvcc is not faster than Pd here.** PyPI hvcc is 1.1–1.7× faster than Pd mc, but only because its
+  delay interpolation is linear. With 4-point interpolation (fork) it is 0–55 % *slower* than Pd: the
+  4-point read is scalar per sample. A vectorised reader (constant fractional part within runs) would
+  help both.
+* **hvcc code grows with N · M** (22 KB per tap; 8 × 32 = 5.8 MB) and so does the compile time
+  (16 × 32 did not compile in 30 minutes). On a microcontroller this code runs from flash through a
+  small instruction cache. For more than a few dozen taps a loop-based engine (one tap routine for
+  all taps) is the better design.
+* **hvcc message pool:** every tap schedules a timer for its dip-and-jump. When all sources jump at
+  once (initial positioning, a scene change), N · M timers are pending, about 64 B each. With the
+  default 10 KB pool, 16 × 32 aborts. Embedded hosts need `hv_<name>_new_with_options()` with a
+  pool of at least 64 B · N · M, or the dip timer moves from the tap to the source (one per source).

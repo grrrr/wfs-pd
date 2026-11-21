@@ -146,6 +146,8 @@ white noise; Pd 0.56 float32 vs. the hvcc 0.15 build with `-O3`; Apple Silicon):
 
 ## Pd DSP performance: SIMD, multichannel signals
 
+Scaling over source and speaker counts, platforms and an estimator: [performance.md](performance.md).
+
 Measured with `tests/bench_objects.py` (Pd 0.56 on Apple Silicon, 1024 instances or channels, block 64) and
 `tests/bench/delread_bench.c`. Disassembly was checked for the shipped macOS binary and for Debian
 trixie's arm64 build.
