@@ -46,21 +46,21 @@
 #X obj 391 752 s \$1-\$2-tc;
 #N canvas 100 100 840 440 damping-cutoff 0;
 #X obj 10 10 inlet;
-#X text 10 40 state list, f 18;
-#X text 10 110 air damping (WFSCollider furseDistanceFilter): one-pole low-pass cutoff [Hz], f 100;
-#X text 10 133 = 100000 / (R damp^3) \; off (1e6) for plane waves and damp <= 0, f 100;
-#X text 10 156 R = |x - ref| (distance source - reference point), f 100;
-#X text 10 189 source state list (from the state pack \, selector stripped): $f1 $f2 $f3 x y z \, $f4 type (0 auto \, 1 point \, 2 focused \, 3 plane) \, $f5 gain [dB] \, $f6 rolloff [dB/doubling] \, $f7 maxamp [m] \, $f8 damp \, $f9 ramp [ms] \, $f10 doppler \, $f11 maxdoppler \, $f12 xfade [ms] \, $f13 focusdir given? \, $f14 $f15 $f16 given focus direction \, $f17 focuswidth [deg] \, $f18 on \, $f19 $f20 $f21 reference point \, $f22 c [m/s] \, $f23 latency D0 [ms] \, $f24 dim (0 = 2.5D \, 1 = 3D) \, $f25 rmin [m] \, $f26 prefilter flo [Hz] \, $f27 hysteresis [m] \, $f28 focus softness \, $f29 sigma \, $f30 hull distance [m], f 100;
+#X text 30 41 state list, f 18;
+#X text 29 78 air damping (WFSCollider furseDistanceFilter): one-pole low-pass cutoff [Hz], f 100;
+#X text 31 104 = 100000 / (R damp^3) \; off (1e6) for plane waves and damp <= 0, f 100;
+#X text 30 157 R = |x - ref| (distance source - reference point), f 100;
+#X text 30 190 source state list (from the state pack \, selector stripped): $f1 $f2 $f3 x y z \, $f4 type (0 auto \, 1 point \, 2 focused \, 3 plane) \, $f5 gain [dB] \, $f6 rolloff [dB/doubling] \, $f7 maxamp [m] \, $f8 damp \, $f9 ramp [ms] \, $f10 doppler \, $f11 maxdoppler \, $f12 xfade [ms] \, $f13 focusdir given? \, $f14 $f15 $f16 given focus direction \, $f17 focuswidth [deg] \, $f18 on \, $f19 $f20 $f21 reference point \, $f22 c [m/s] \, $f23 latency D0 [ms] \, $f24 dim (0 = 2.5D \, 1 = 3D) \, $f25 rmin [m] \, $f26 prefilter flo [Hz] \, $f27 hysteresis [m] \, $f28 focus softness \, $f29 sigma \, $f30 hull distance [m], f 100;
 #X obj 10 307 expr if($f29==0 \, 1e+06 \, if($f8<=0 \, 1e+06 \, 100000/(max(sqrt(($f1-$f19)*($f1-$f19)+($f2-$f20)*($f2-$f20)+($f3-$f21)*($f3-$f21)) \, 0.001)*$f8*$f8*$f8))), f 72;
 #X obj 10 380 outlet;
 #X connect 0 0 6 0;
 #X connect 6 0 7 0;
 #X restore 152 673 pd damping-cutoff;
-#N canvas -192 -1081 1165 761 tap 0;
+#N canvas -192 -1081 670 333 tap 0;
 #X obj 29 17 inlet;
-#X obj 27 739 outlet;
-#X obj 28 714 pack f f f f f f f f f f f f f f;
-#X obj 26 53 t a a a a a a a a a a a a a a, f 30;
+#X obj 25 264 outlet;
+#X obj 26 239 pack f f f f f f f f f f f f f f, f 69;
+#X obj 26 53 t a a a a a a a a a a a a a a, f 79;
 #N canvas 100 100 840 362 sigma 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -71,7 +71,7 @@
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
 #X restore 24 90 pd sigma;
-#N canvas 100 100 840 362 X 0;
+#N canvas 100 100 933 362 X 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
 #X text 10 110 tap list element 2: plane wave: x of the propagation direction u = (ref - x)/R \; else source x, f 100;
@@ -80,7 +80,7 @@
 #X obj 10 302 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 40 125 pd X;
+#X restore 63 123 pd X;
 #N canvas 100 100 840 362 Y 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -90,7 +90,7 @@
 #X obj 10 302 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 63 153 pd Y;
+#X restore 102 151 pd Y;
 #N canvas 100 100 840 362 Z 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -100,7 +100,7 @@
 #X obj 10 302 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 77 181 pd Z;
+#X restore 141 183 pd Z;
 #N canvas 100 100 840 557 G 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -115,7 +115,7 @@
 #X obj 10 497 outlet;
 #X connect 0 0 9 0;
 #X connect 9 0 10 0;
-#X restore 93 214 pd G;
+#X restore 188 182 pd G;
 #N canvas 100 100 840 378 FX 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -125,7 +125,7 @@
 #X obj 10 318 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 116 301 pd FX;
+#X restore 227 108 pd FX;
 #N canvas 100 100 840 378 FY 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -135,7 +135,7 @@
 #X obj 10 318 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 131 344 pd FY;
+#X restore 248 140 pd FY;
 #N canvas 100 100 840 378 FZ 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -145,7 +145,7 @@
 #X obj 10 318 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 148 387 pd FZ;
+#X restore 276 177 pd FZ;
 #N canvas 100 100 840 362 FC 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -155,7 +155,7 @@
 #X obj 10 302 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 172 459 pd FC;
+#X restore 329 104 pd FC;
 #N canvas 100 100 840 362 FS 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -165,7 +165,7 @@
 #X obj 10 302 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 191 504 pd FS;
+#X restore 378 105 pd FS;
 #N canvas 100 100 840 362 K 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -175,7 +175,7 @@
 #X obj 10 302 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 210 542 pd K;
+#X restore 424 105 pd K;
 #N canvas 100 100 840 417 D0 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -186,7 +186,7 @@
 #X obj 10 357 outlet;
 #X connect 0 0 5 0;
 #X connect 5 0 6 0;
-#X restore 228 579 pd D0;
+#X restore 465 104 pd D0;
 #N canvas 100 100 840 362 dim 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -196,7 +196,7 @@
 #X obj 10 302 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 245 642 pd dim;
+#X restore 518 102 pd dim;
 #N canvas 100 100 840 362 rmin 0;
 #X obj 10 10 inlet;
 #X text 10 40 state list, f 18;
@@ -206,7 +206,7 @@
 #X obj 10 302 outlet;
 #X connect 0 0 4 0;
 #X connect 4 0 5 0;
-#X restore 262 674 pd rmin;
+#X restore 574 103 pd rmin;
 #X connect 0 0 3 0;
 #X connect 2 0 1 0;
 #X connect 3 0 4 0;
