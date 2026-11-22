@@ -101,6 +101,7 @@ jitter.
 | --- | --- | --- | --- |
 | Mac, M1 Pro | 1 | 70 % | measured |
 | CM5 (Cortex-A76, 2.4 GHz, Debian 13, gcc 14) | ≈ 2.7, measured | 70 % | see below for 32 outputs |
+| i.MX6ULL (1 × Cortex-A7, 792 MHz, armhf, Debian 10) | ≈ 40–60, measured (taps ≈ 58, per source ≈ 24) | 70 % | see below |
 | Raspberry Pi 4 (Cortex-A72, 1.5 GHz, 64-bit OS) | ≈ 8.5, measured (mc engine; classic ≈ 7); see below for 32 outputs | 70 % | 1.8 GHz boards ≈ 7; `delread4~` alone is 9× slower than on the M1 (24 vs. 2.6 ns) |
 | ESP32-P4 (2 × RISC-V 360 MHz, single-precision FPU, libpd) | ≈ 50–70 with the float fix, *estimate* (6–8 × the Pi: ¼ of the clock, in-order) | ≈ 60 % (the firmware itself uses ~20 % of the audio core) | `double` is emulated in software: without the float fix `delread4~` becomes several times more expensive |
 
@@ -161,6 +162,7 @@ The classic engine costs the same when static, but 20–55 % more with toggle (P
 | CM5, float fix | 31 | 40 |
 | CM5, 2pass | 37 | 55 |
 | M1 Pro, float fix | ≈ 80 | ≈ 110 |
+| i.MX6ULL (Cortex-A7, armhf), float fix | 1–2 | 2 |
 
 * A CM4 has the Pi 4's SoC (BCM2711, 1.5 GHz): use the Pi 4 rows.
 * Switching sources between moving and static on the fly costs nothing extra: toggle equals half
@@ -168,6 +170,34 @@ The classic engine costs the same when static, but 20–55 % more with toggle (P
 * These are offline numbers without audio I/O; with ALSA/JACK and 32 channels, leave the 30 % margin.
   Pd's DSP runs on one core. Splitting the speakers over several Pd processes (each with all sources)
   uses the other cores, roughly ×3 on four cores.
+
+## armhf: i.MX6ULL (one Cortex-A7 at 792 MHz)
+
+Embedfire i.MX6ULL board, Debian 10, 512 MB RAM; Pd 0.56-5 + both patches built natively for armhf
+(`-O3 -mcpu=cortex-a7 -mfpu=neon-vfpv4`, in an emulated `linux/arm/v7` Docker container).
+`tests/bench_board.py` (patches generated on the host, run with bash's `time` on the board), 10 s per run,
+best of 2, % of the core:
+
+| sources × speakers | mc static | mc toggle | classic static | classic toggle |
+| --- | --- | --- | --- | --- |
+| 1 × 8 | 10 | 13 | 9 | 12 |
+| 2 × 8 | 18 | 23 | 16 | 21 |
+| 4 × 8 | 32 | 43 | 29 | 41 |
+| 1 × 16 | 17 | 22 | 16 | 22 |
+| 2 × 16 | 30 | 39 | 29 | 39 |
+| 4 × 16 | 56 | 74 ✗ | 54 | 75 ✗ |
+| 1 × 32 | 31 | 40 | 31 | 42 |
+| 2 × 32 | 57 | 72 ✗ | 55 | 75 ✗ |
+| 4 × 32 | 107 ✗ | 138 ✗ | 108 ✗ | 147 ✗ |
+
+* Fit (mc, static): ≈ 185 ns per tap and sample (M1: 3.2 ns, ≈ 58 ×) and ≈ 0.67 µs per source and sample
+  (M1: 28 ns, ≈ 24 ×). Position updates (toggle) cost ≈ 30 % on top.
+* Within a 70 % budget: 8 speakers ≈ 6 sources (toggle) / 9 (static); 16 speakers ≈ 3 / 5;
+  32 speakers ≈ 1–2 / 2. The classic engine is as fast as the multichannel one here (no SIMD gain on
+  this core); it is slightly cheaper with static sources.
+* The board rebooted once during an uninterrupted run at 100 % CPU (batch mode; the SoC stayed at
+  ≈ 50 °C in the second run with 20 s pauses, which completed). For real-time use on this board, check
+  the power supply under sustained load.
 
 ## Production size: 16 / 32 sources × 256 speakers, several cores
 
