@@ -63,6 +63,33 @@ systems run side by side). Fix: grrrr/pure-data, branch `fix/catch-uninit-buffer
 [pure-data/pure-data#3062](https://github.com/pure-data/pure-data/pull/3062)). It is not in 0.57-0 yet; the
 tests and the CI apply it (`tests/docker/build_pd.sh`). Mono `catch~` (classic engine) is not affected.
 
+### Audio in and out
+
+The scalable engines contain no `adc~`/`dac~`. Sources are fed through `throw~ <ns>-in-<i>` (`wfs.in~`,
+`wfs.mcin~`), and all engines send the M speaker signals as one multichannel signal `send~ <ns>-spk`
+(the classic engine via `clone -do wfs.out~`). `wfs.mcadc~ <ns> <n> [offset] [first]` and
+`wfs.mcdac~ <ns> [offset]` connect these buses to the sound card; `wfs.mcdac~` applies the setup's
+`out j ch` mapping plus the offset (it rebuilds its `dac~` after every engine build and setup load). The
+same engine can therefore run inside a `[pd~]` sub-process, on another machine behind a network bridge,
+or with several systems on one sound card.
+
+### Several cores (`wfs.pdsystem~`)
+
+Pd's DSP runs on one core. `wfs.pdsystem~` runs K copies of `wfs.mcsystem~` in `[pd~]` sub-processes
+(`wfs.pdsub.pd`) and **splits the speakers**: group k gets all N sources and the speakers
+kC … kC+C−1 (C = ⌈M/K⌉) through `spkrange`, and returns C channels. The parent holds a `wfs.mcsystem~` with
+0 sources for the configuration and the output bus; it concatenates the groups' outputs to the M-channel
+signal (no summing), fans each source input out to all groups and forwards `src …` messages to all of
+them. It costs fifo + 3 blocks of latency (default fifo 5: 8 blocks).
+
+Why speakers and not sources: splitting by sources returns all M channels from every group, so K × M
+channels cross the pipes and are summed in the parent; splitting by speakers duplicates only the
+per-source work (prefilter, delay write, position logic, ≈ 9 taps' worth per source) and moves M channels
+in total. With 256 speakers the per-source work is ≈ 3 % of a source's taps. Measured on the M1 (Docker,
+16 sources × 256 speakers, toggle mode, busiest process / all processes): one engine 93 % / 93 %; split
+by sources over 2 processes 63 % / 163 %, over 4 processes 74 % / 239 %. Speaker-split numbers are in
+[performance.md](performance.md).
+
 ### Per source (`wfs.src~`)
 
 ```

@@ -169,6 +169,31 @@ The classic engine costs the same when static, but 20–55 % more with toggle (P
   Pd's DSP runs on one core. Splitting the speakers over several Pd processes (each with all sources)
   uses the other cores, roughly ×3 on four cores.
 
+## Production size: 16 / 32 sources × 256 speakers, several cores
+
+`wfs.pdsystem~` splits the speakers over K `[pd~]` sub-processes (see
+[architecture.md](architecture.md#several-cores-wfspdsystem)). Measured with `tests/bench_scaling.py mixed`
+(`BENCH_M=256`, `BENCH_ENGINES=wfs.pdsystem~`, `BENCH_EXTRA=<K>`), M1 Pro in Docker (8 cores), Pd 0.56-5 +
+patches, toggle mode. The busiest process decides whether it runs in real time (each process on its own
+core); "all" is the CPU of all processes together.
+
+| | 16 × 256: busiest | all | 32 × 256: busiest | all |
+| --- | --- | --- | --- | --- |
+| `wfs.mcsystem~` (one process) | 94 % | 94 % | 189 % ✗ | 189 % |
+| `wfs.pdsystem~`, 2 processes | 59 % | 139 % | 110 % ✗ | 243 % |
+| 4 processes | 41 % | 188 % | 75 % | 329 % |
+| 6 processes | 30 % | 204 % | 53 % | 350 % |
+
+* Every sub-process costs a fixed share (a Pd instance with N inputs, C outputs and the per-source work);
+  the parent moves all M channels. The total grows by about 50–85 %, the busiest process shrinks with K.
+* Splitting by sources was measured too and is worse at this size (16 × 256, 4 processes: busiest 74 %,
+  all 239 %): K × 256 channels cross the pipes and are summed.
+* With the factors above: a Pi 4 or CM4 (≈ 8.5 × the M1) cannot run 16 × 256 even on 4 processes
+  (≈ 350 % per core); a CM5 (≈ 2.7 ×) would need ≈ 110 % per core on 4 processes, so not either. 16 × 256
+  needs a desktop-class CPU with 4+ cores; 32 × 256 about 6 cores of an M1-class machine. Beyond that the
+  same split works across machines: each machine runs `wfs.mcsystem~` with its own `spkrange`.
+* Latency: + fifo + 3 blocks (default 8 blocks = 10.7 ms at 48 kHz, block 64).
+
 ## Findings
 
 * **Per-tap cost dominates.** s ≈ 8–9 taps' worth, so the load is nearly proportional to N · M plus

@@ -45,6 +45,8 @@
 #X obj 200 284 nbx 5 17 -1e+37 1e+37 0 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000 0 256;
 #X obj 200 304 nbx 5 17 -1e+37 1e+37 0 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000 0 256;
 #X text 703 248 try out;
+#X obj 553 520 wfs.mcdac~ wfs 0;
+#X text 700 520 all speakers to the audio outputs (offset 0: speaker j -> channel j+1 \, or as in the setup);
 #X connect 3 0 4 0;
 #X connect 3 0 35 0;
 #X connect 4 0 2 0;

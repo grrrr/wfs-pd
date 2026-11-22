@@ -59,8 +59,11 @@ pd-tests:
   script:
     - python3 tests/pdtest.py
     - python3 tests/prefiltertest.py
-    - for s in irregular modules8 dome3d; do python3 tests/scalabletest.py $s mc; python3 tests/scalabletest.py $s; done
-    - for s in ring16 irregular modules8 dome3d; do python3 tests/dyntest.py $s mc; python3 tests/dyntest.py $s; done
+    - for s in irregular modules8 dome3d; do python3 tests/scalabletest.py $s mc; python3 tests/scalabletest.py $s; python3 tests/scalabletest.py $s pd; done
+    - WFS_SPKRANGE="6 20" python3 tests/scalabletest.py modules8 mc
+    - WFS_PD_PROCS=3 WFS_TEST_SRC=2 python3 tests/scalabletest.py modules8 pd
+    - python3 tests/iotest.py
+    - for s in ring16 irregular modules8 dome3d; do python3 tests/dyntest.py $s mc; python3 tests/dyntest.py $s; python3 tests/dyntest.py $s pd; done
   artifacts:
     when: on_failure
     expire_in: 1 week

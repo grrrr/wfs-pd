@@ -5,8 +5,9 @@ A Wave Field Synthesis renderer for Pd with two variants:
 * **Core**: fixed source and speaker counts, vanilla objects only, compiles with **hvcc** (embedded,
   plugins, web). Generated as an explicit N × M patch.
 * **Scalable**: for desktops and Raspberry Pi; setups are loaded at run time and the engine rebuilds
-  itself. `wfs.mcsystem~` (multichannel signals, Pd ≥ 0.56, the default) or `wfs.system~` (classic,
-  Pd ≥ 0.51).
+  itself. `wfs.mcsystem~` (multichannel signals, the default), `wfs.system~` (classic) or
+  `wfs.pdsystem~` (the multichannel engine on several cores, for large arrays). Pd ≥ 0.56 with the patches
+  of `tests/docker/build_pd.sh`.
 
 Both share the abstractions in `lib/`. The feature set covers point, focused and plane-wave sources, and
 the target is WFSCollider parity (see [doc/architecture.md](doc/architecture.md)). The driving functions
@@ -26,8 +27,14 @@ switch setups).
 [wfs.mcsystem~ wfs 4 16 400]  <- namespace nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
 [load setups/x.wfs.txt(       <- relative to your patch
 [src 0 pos 1 3 0(  [src 0 type 3(  [src 1 on 0(   ...  see doc/protocol.md
-[wfs.in~ wfs 0]  audio into source 0     [wfs.mcmon~ wfs]  all speaker signals (multichannel)
+[wfs.in~ wfs 0]       audio into source 0          [wfs.mcadc~ wfs 4 0 0]  audio inputs 1..4 -> sources 0..3
+[wfs.mcmon~ wfs]      all speaker signals (mc)     [wfs.mcdac~ wfs 0]      all speakers -> audio outputs 1..M
+[wfs.pdsystem~ wfs 32 256 400 4]  <- the same on 4 sub-processes (speakers split; + 8 blocks latency)
 ```
+
+The engines have no `adc~`/`dac~`: audio goes in and out through the namespace's buses, and
+`wfs.mcadc~`/`wfs.mcdac~` connect them to the sound card with a channel offset (and the setup's `out`
+mapping).
 
 ## Quick start (core / hvcc)
 
@@ -48,12 +55,13 @@ configured channels, and exposes `src<i>_x|y|z|gain|type` as hvcc parameters.
 | path | content |
 | --- | --- |
 | `lib/` | shared hvcc-safe abstractions: `wfs.config`, `wfs.src~`, `wfs.tap~`, `wfs.prefilter~` + `wfs.pfsection`, `wfs.dread~` |
-| `scalable/` | multichannel: `wfs.mcsystem~`, `wfs.mcvoice~`, `wfs.mcmon~`, `wfs.mcsig~`, `wfs.mcdelread4~`; classic: `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.mon~`; both: `wfs.in~` |
+| `scalable/` | multichannel: `wfs.mcsystem~`, `wfs.mcvoice~`, `wfs.mcsig~`, `wfs.mcdelread4~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; classic: `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.mon~`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~` |
 | `tools/wfsgen.py` | setup generator (JSON → config, SVG; `core` → N × M patches); stdlib only |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only) |
 | `tools/build_lib.py` | the generator `lib/`, `scalable/` and the demo came from (documentation; writes to `build/generated/`) |
+| `tools/pdedit.py` | small structural editor for the hand-made patches (delete/add boxes, renumber connections) |
 | `examples/setups/` | ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
-| `tests/` | Pd batch tests vs. the model, scalable rebuild test, moving-source click test, hvcc native build test |
+| `tests/` | Pd batch tests vs. the model, scalable rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, hvcc native build test |
 | `doc/` | [architecture](doc/architecture.md), [protocol](doc/protocol.md), [setup format](doc/setup-format.md), [CPU and memory estimator](doc/performance.md) |
 
 The patches in `lib/`, `scalable/` and `examples/demo_scalable.pd` are maintained by hand. They are

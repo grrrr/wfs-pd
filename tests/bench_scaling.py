@@ -42,11 +42,47 @@ def setup(M):
 def measure(cmd):
     """-> (cpu seconds, peak rss in kB) of a child process (run via a fresh python so that
     RUSAGE_CHILDREN only sees this one)."""
-    code = ("import resource,subprocess,sys;subprocess.run(sys.argv[1:],check=True,capture_output=True);"
-            "r=resource.getrusage(resource.RUSAGE_CHILDREN);print(r.ru_utime+r.ru_stime,r.ru_maxrss)")
+    code = ("import resource,subprocess,sys,time;t=time.time();subprocess.run(sys.argv[1:],check=True,capture_output=True);"
+            "w=time.time()-t;r=resource.getrusage(resource.RUSAGE_CHILDREN);print(r.ru_utime+r.ru_stime,r.ru_maxrss,w)")
     r = subprocess.run([sys.executable, "-c", code] + cmd, check=True, capture_output=True, text=True)
-    t, m = r.stdout.split()
+    t, m, w = r.stdout.split()
+    measure.wall = float(w)  # wall-clock time of the last run (multi-process engines: the elapsed time counts)
     return float(t), int(m)
+
+
+def measure_procs(cmd):
+    """Linux: -> {pid: cpu seconds} of the process and all its descendants (polled from /proc until it
+    exits; [pd~] sub-processes are separate processes, each on its own core)."""
+    import time
+    tck = os.sysconf("SC_CLK_TCK")
+    pr = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    seen = {}
+
+    def scan():
+        kids = {pr.pid}
+        stats = {}
+        for d in os.listdir("/proc"):
+            if d.isdigit():
+                try:
+                    with open(f"/proc/{d}/stat") as f:
+                        w = f.read().rsplit(")", 1)[1].split()
+                    stats[int(d)] = (int(w[1]), (int(w[11]) + int(w[12])) / tck)  # ppid, utime+stime
+                except OSError:
+                    pass
+        grow = True
+        while grow:
+            grow = False
+            for pid, (pp, _) in stats.items():
+                if pp in kids and pid not in kids:
+                    kids.add(pid)
+                    grow = True
+        for pid in kids:
+            if pid in stats:
+                seen[pid] = max(seen.get(pid, 0), stats[pid][1])
+    while pr.poll() is None:
+        scan()
+        time.sleep(0.05)
+    return seen
 
 
 def pd_patch(engine, S, N, T, moving, cfg, path):
@@ -59,7 +95,8 @@ def pd_patch(engine, S, N, T, moving, cfg, path):
         p.connect(lb, 0, p.msg(0, 0, "; pd dsp 1"), 0)
         p.save(path)
         return
-    sysm = p.obj(0, 0, f"{engine} wfs {N} {len(S['spk'])} {S['maxdelay']}")
+    extra = os.environ.get("BENCH_EXTRA", "") if engine == "wfs.pdsystem~" else ""  # e.g. "4" processes
+    sysm = p.obj(0, 0, f"{engine} wfs {N} {len(S['spk'])} {S['maxdelay']} {extra}".strip())
     ld = p.msg(0, 0, f"load {cfg}")
     p.connect(lb, 0, ld, 0)
     p.connect(ld, 0, sysm, 0)
@@ -249,6 +286,7 @@ def mixed(T):
     empty = os.path.join(OUT, "empty.pd")
     pd_patch(None, None, 0, T, False, None, empty)
     e_t, e_m = min(run_pd(empty, PD) for _ in range(2))
+    e_w = measure.wall
     S = setup(M)
     cfg = os.path.join(OUT, f"bs{M}.wfs.txt")
     wfsgen.write_txt(S, cfg)
@@ -260,12 +298,26 @@ def mixed(T):
                 mv = N // 2 if mode == "half" else allmodes[mode]
                 pth = os.path.join(OUT, f"x-{eng.split('.')[1].rstrip('~')}-{N}x{M}-{mode}.pd")
                 pd_patch(eng, S, N, T, mv, cfg, pth)
-                t, m = min(run_pd(pth, PD) for _ in range(2))
-                row[f"{eng} {mode} {tag}".strip()] = [(t - e_t) / T, m - e_m]
+                runs = []
+                for _ in range(2):
+                    t, m = run_pd(pth, PD)
+                    runs.append((t, m, measure.wall))
+                t, m, w = min(runs)
+                # [cpu (all processes) per second, rss, wall-clock per second, busiest process per second]
+                if os.path.isdir("/proc") and eng == "wfs.pdsystem~":
+                    per = measure_procs([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-path", os.path.join(ROOT, "lib"),
+                                         "-path", os.path.join(ROOT, "scalable"), pth])
+                    t = sum(per.values()) + e_t
+                    busiest = max(per.values()) / T
+                else:
+                    busiest = (t - e_t) / T
+                row[f"{eng} {mode} {tag}".strip()] = [(t - e_t) / T, m - e_m, (w - e_w) / T, busiest]
             with open(path, "w") as f:
                 json.dump(res, f, indent=1)
-            print(f"{N:3d} x {M}: {eng} " + "  ".join(f"{md} {row[f'{eng} {md} {tag}'.strip()][0] * 100:5.1f} %"
-                                                   for md in modes), flush=True)
+            print(f"{N:3d} x {M}: {eng} " + "  ".join(
+                f"{md} cpu {row[f'{eng} {md} {tag}'.strip()][0] * 100:5.1f} % wall {row[f'{eng} {md} {tag}'.strip()][2] * 100:5.1f} % "
+                f"busiest process {row[f'{eng} {md} {tag}'.strip()][3] * 100:5.1f} %"
+                for md in modes), flush=True)
 
 
 def wfsgen_pos(i, N):

@@ -21,7 +21,7 @@
 #X msg 656 861 obj 10 50 clone wfs.voice~ \$1 \$4 \$2 \$3 \, connect 0 0 1 0;
 #X obj 236 816 list append \$1;
 #X obj 130 816 unpack f f f;
-#X msg 10 922 obj 10 90 clone wfs.out~ \$1 \$2;
+#X msg 10 922 obj 10 90 clone -do wfs.out~ \$1 \$2 \, obj 10 130 send~ \$2-spk \$1 \, connect 2 0 3 0;
 #X obj 536 861 list append \$1;
 #X obj 102 771 unpack f f f;
 #X msg 10 861 \; \$2-sx resize \$1 \; \$2-sy resize \$1 \; \$2-sz resize \$1 \; \$2-snx resize \$1 \; \$2-sny resize \$1 \; \$2-snz resize \$1 \; \$2-sw resize \$1 \; \$2-sr resize \$1, f 72;

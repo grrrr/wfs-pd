@@ -3,7 +3,8 @@
 .wfs.txt (which must trigger a rebuild), plays two sources (one switched off)
 and the speaker buses are compared with the reference model.
 
-    venv/bin/python tests/scalabletest.py [setup] [mc]   (default: irregular; mc = wfs.mcsystem~)
+    venv/bin/python tests/scalabletest.py [setup] [mc|pd]   (default: irregular, wfs.system~;
+                                                            mc = wfs.mcsystem~, pd = wfs.pdsystem~ on 2 processes)
 """
 
 from __future__ import annotations
@@ -25,22 +26,28 @@ from pdtest import PD, SR, model, read_wav_float, recorder  # noqa: E402
 
 def main():
     setup = sys.argv[1] if len(sys.argv) > 1 else "irregular"
-    mc = "mc" in sys.argv[2:]
+    pdm = "pd" in sys.argv[2:]
+    mc = "mc" in sys.argv[2:] or pdm  # (wfs.pdsystem~ has the multichannel buses)
+    tag = " pd" if pdm else " mc" if mc else ""
     with open(os.path.join(ROOT, "examples", "setups", f"{setup}.json")) as f:
         spec = json.load(f)
     spec["prefilter"] = {"type": "off"}
     S = wfsgen.build_setup(spec)
-    out = os.path.join(ROOT, "build", "test", f"scalable{'-mc' if mc else ''}-{setup}")
+    out = os.path.join(ROOT, "build", "test", f"scalable{tag.strip() and '-' + tag.strip()}-{setup}")
     os.makedirs(out, exist_ok=True)
     cfg = os.path.join(out, "setup.wfs.txt")
     wfsgen.write_txt(S, cfg)
     nspk = len(S["spk"])
+    # WFS_SPKRANGE="first count" (mc engines): only these speakers of the setup (message spkrange)
+    rng = [int(v) for v in os.environ.get("WFS_SPKRANGE", "").split()]
+    sp0, nspk = (rng[0], min(rng[1], nspk - rng[0])) if rng else (0, nspk)
     pos0 = (0.3, 5.0, 0.0)
     p = Patch()
-    engine = "wfs.mcsystem~" if mc else "wfs.system~"
-    sysm = p.obj(10, 100, f"{engine} sa 3 4 400")  # system under test; wrong nspk on purpose
+    engine = "wfs.pdsystem~" if pdm else "wfs.mcsystem~" if mc else "wfs.system~"
+    procs = f" {os.environ['WFS_PD_PROCS']}" if pdm and os.environ.get("WFS_PD_PROCS") else ""  # processes
+    sysm = p.obj(10, 100, f"{engine} sa 3 4 400{procs}")  # system under test; wrong nspk on purpose
     lb = p.obj(10, 10, "loadbang")
-    m = p.msg(10, 40, "load setup.wfs.txt")  # relative to this patch
+    m = p.msg(10, 40, (f"spkrange {sp0} {nspk}, " if rng else "") + "load setup.wfs.txt")  # relative to this patch
     p.connect(lb, 0, m, 0)
     p.connect(m, 0, sysm, 0)
     # a second, independent system in the same Pd instance (other setup, other source) -- it must not
@@ -57,7 +64,11 @@ def main():
     p.connect(nzb, 0, wb, 0)
     d = p.obj(300, 10, "del 5")
     p.connect(lb, 0, d, 0)
-    m2 = p.msg(300, 40, "src 0 pos %g %g %g, src 1 pos -0.5 1.5 0, src 1 on 0, src 2 on 0" % pos0)
+    # the source under test (WFS_TEST_SRC, default 0; with wfs.pdsystem~ on 2 processes 0/1 run in group 0,
+    # 2 in group 1); the other two get audio too but are switched off
+    act = int(os.environ.get("WFS_TEST_SRC", "0"))
+    m2 = p.msg(300, 40, ", ".join([f"src {act} pos %g %g %g" % pos0]
+                                  + [f"src {i} pos -0.5 1.5 0, src {i} on 0" for i in range(3) if i != act]))
     p.connect(d, 0, m2, 0)
     p.connect(m2, 0, sysm, 0)
     chunks = [list(range(a, min(a + 32, nspk))) for a in range(0, nspk, 32)]
@@ -71,7 +82,7 @@ def main():
     p.connect(one, 0, sg, 0)
     rz = p.obj(10, 290, "rzero~ 1")
     p.connect(sg, 0, rz, 0)
-    for i in range(2):  # source 1 gets audio too but is switched off
+    for i in range(3):
         w = p.obj(10 + 100 * i, 320, f"wfs.in~ sa {i}")
         p.connect(rz, 0, w, 0)
     if mc:
@@ -103,6 +114,7 @@ def main():
     x = np.concatenate([q[:n, :-1] for q in parts], axis=1).astype(float)
     t0 = int(np.argmax(np.abs(ref)))
     _, exp = model(S, dict(pos=pos0))
+    exp = exp[sp0:sp0 + nspk]
     gmax = max(abs(g) for _, g in exp)
     offs, wg = [], 0.0
     for j, (de, ge) in enumerate(exp):
@@ -117,7 +129,7 @@ def main():
     blk = 64 / SR * 1000
     ok = (x.shape[1] == nspk and wg < 2e-3 and np.ptp(offs) < 0.05
           and abs(offs.mean() / blk - round(offs.mean() / blk)) < 0.05 and np.all(np.isfinite(x)))
-    print(f"{'PASS' if ok else 'FAIL'} scalable{' mc' if mc else ''} {setup}: {x.shape[1]} speakers after rebuild, max|dgain|={wg:.1e} (rel), "
+    print(f"{'PASS' if ok else 'FAIL'} scalable{tag} {setup}: {x.shape[1]} speakers after rebuild, max|dgain|={wg:.1e} (rel), "
           f"delay offset {offs.mean():.3f} ms (= {offs.mean() / blk:.2f} blocks, spread {np.ptp(offs):.4f} ms)")
     for ln in msgs[:15]:
         print("   pd:", ln)

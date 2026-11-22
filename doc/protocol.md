@@ -6,8 +6,9 @@ positive up.
 
 ## Source control
 
-You can send to a source's control inlet, to `[s <ns>-<i>-ctl]` (all variants; `<ns>` = namespace, see below), as `src <i> <message>` to
-`wfs.system~` (scalable variant), or as `<i> <message>` to a generated `<name>.core~` (core variant).
+You can send to a source's control inlet, to `[s <ns>-<i>-ctl]` (core and single-process variants; `<ns>` = namespace,
+see below), as `src <i> <message>` to `wfs.mcsystem~`, `wfs.system~` or `wfs.pdsystem~` (scalable variant; the only way for
+`wfs.pdsystem~`, whose sources live in sub-processes), or as `<i> <message>` to a generated `<name>.core~` (core variant).
 
 | message | meaning | default |
 | --- | --- | --- |
@@ -30,6 +31,33 @@ You can send to a source's control inlet, to `[s <ns>-<i>-ctl]` (all variants; `
 | `on 0/1` | mute; in the scalable variant `on 0` also switches the voice's DSP off | 1 |
 | `update` | recompute | |
 
+## System messages (scalable variant)
+
+To the inlet of `wfs.mcsystem~`, `wfs.system~` or `wfs.pdsystem~`:
+
+| message | meaning |
+| --- | --- |
+| `load <file>` | read a setup (`.wfs.txt`, relative to the patch that contains the system); rebuilds if `nspk` changed |
+| `loadabs <path>` | the same with an absolute path (`wfs.mcsystem~`) |
+| `reload` | read the last setup again |
+| `spkrange <first> <count>` | use only the speakers first … first+count−1 of the setups (numbered from 0 in the engine); for splitting a large array over processes or machines (`wfs.mcsystem~`; default: all) |
+| `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |
+| `src <i> <message>` | to source i (see above) |
+
+## Audio in and out (scalable variant)
+
+The engines contain no `adc~`/`dac~`. Audio comes in through named buses and goes out as one multichannel
+signal:
+
+| abstraction | function |
+| --- | --- |
+| `[wfs.in~ <ns> <i>]` | mono signal → source i |
+| `[wfs.mcin~ <ns> <n> [first]]` | n-channel signal → sources first … first+n−1 |
+| `[wfs.mcadc~ <ns> <n> [offset] [first]]` | audio inputs offset+1 … offset+n → sources first … first+n−1 (outlet: the n channels) |
+| `[wfs.mcmon~ <ns>]` | all M speaker signals as one multichannel signal |
+| `[wfs.mcdac~ <ns> [offset]]` | all speakers to the audio outputs: speaker j → channel offset + ch_j, ch_j from the setup's `out j ch`, default j+1 |
+| `[wfs.mon~ <ns> <j>]` | one speaker signal (classic engine) |
+
 ## Configuration (`[s <ns>-cfg]`)
 
 These are written by `tools/wfsgen.py`, either into a `.wfs.txt` file (loaded at run time with
@@ -48,7 +76,7 @@ These are written by `tools/wfsgen.py`, either into a `.wfs.txt` file (loaded at
 | `hyst m` | hysteresis of the automatic normal/focused switch |
 | `fsoft c` | softness of the focus window (in cosine units) |
 | `spk i x y z nx ny nz w` | speaker i: position, normal (into the listening area), weight = spacing (2.5D: m, 3D: m²) × taper × trim gain |
-| `out i ch` | output channel of speaker i (scalable variant; the core bakes channels into `dac~`) |
+| `out i ch` | output channel of speaker i (used by `wfs.mcdac~`; the core bakes channels into `dac~`) |
 | `nhull K`, `hull k nx ny nz d` | convex listening area: inside ⇔ n·x − d ≥ 0 for all k |
 | `done` | load the speaker data into all taps and recompute all sources |
 
@@ -69,5 +97,9 @@ instance. The examples and generated patches use `wfs`.
 | `<ns>-<i>-d` | delay line of source i |
 | `<ns>-spk-load`, `<ns>-update` | broadcasts after a configuration |
 | `<ns>-built` | scalable variant: sent after every (re)build of the engine |
-| `<ns>-in-<i>`, `<ns>-out-<j>`, `<ns>-spk-<j>` | classic scalable buses: source input (throw~/catch~), speaker sum, monitor (s~) |
-| `<ns>-mcout`, `<ns>-spk` | multichannel engine: speaker sum (throw~/catch~ with M channels), monitor (send~ with M channels) |
+| `<ns>-in-<i>` | source input (throw~/catch~), all scalable engines |
+| `<ns>-out-<j>`, `<ns>-spk-<j>` | classic engine: speaker sum (throw~/catch~), monitor of one speaker (s~) |
+| `<ns>-mcout` | multichannel engine: speaker sum (throw~/catch~ with M channels) |
+| `<ns>-spk` | all scalable engines: all speakers (send~ with M channels), read by `wfs.mcmon~` and `wfs.mcdac~` |
+| `<ns>-g-out` | `out i ch` pairs from the setup (for `wfs.mcdac~`) |
+| `wfssub …`, `<$0>-to-<k>`, `<$0>-all` | `wfs.pdsystem~`: messages to its sub-processes |
