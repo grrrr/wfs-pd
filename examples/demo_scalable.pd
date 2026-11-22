@@ -1,4 +1,4 @@
-#N canvas 158 99 1032 509 12;
+#N canvas 34 56 1032 509 12;
 #X declare -path ../lib -path ../scalable;
 #X text 33 12 WFS demo (scalable multichannel engine \, Pd >= 0.56): 4 sources \, setup loaded at run time, f 53;
 #X obj 698 22 declare -path ../lib -path ../scalable;
