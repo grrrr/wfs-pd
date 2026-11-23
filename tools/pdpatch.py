@@ -163,6 +163,18 @@ class Patch:
     def comment(self, x, y, text):
         return self._add("text", x, y, text)
 
+    def subpatch(self, x, y, name: str) -> "Patch":
+        """a [pd name] box with contents: returns its Patch (laid out on its own); the box's inlets and
+        outlets are the inlet/outlet objects inside, ordered by x"""
+        child = Patch(500, 300, self.font, self.layout, self.max_width)
+        i = self._add("obj", x, y, f"pd {name}")
+        self.items[i]["sub"] = child
+        return child
+
+    def last(self) -> int:
+        """index of the last added box (e.g. the [pd name] box of subpatch())"""
+        return len(self.items) - 1
+
     def connect(self, a: int, outlet: int, b: int, inlet: int):
         self._conns.append((a, outlet, b, inlet))
 
@@ -176,6 +188,19 @@ class Patch:
         for it in self.items:
             it["wc"] = box_width_chars(it["kind"], it["text"])
             it["w"], it["h"] = box_size(it["kind"], it["text"], it["wc"])
+            if "sub" in it:  # room for its inlets/outlets
+                c = it["sub"]
+                io = max(sum(1 for t in c.items if t["kind"] == "obj" and t["text"].split()[0] in ("inlet", "inlet~")),
+                         sum(1 for t in c.items if t["kind"] == "obj" and t["text"].split()[0] in ("outlet", "outlet~")))
+                it["w"] = max(it["w"], io * 2 * IO_W)
+
+    def _nio(self, i) -> int:
+        it = self.items[i]
+        if "sub" in it:
+            c = it["sub"]
+            return max(1, sum(1 for t in c.items if t["kind"] == "obj" and t["text"].split()[0] in ("inlet", "inlet~")),
+                       sum(1 for t in c.items if t["kind"] == "obj" and t["text"].split()[0] in ("outlet", "outlet~")))
+        return n_io(it["kind"], it["text"])
 
     def _auto_layout(self):
         items = self.items
@@ -253,7 +278,18 @@ class Patch:
 
         pos = {}
 
-        def place(key_fn):
+        def io_x(i, k, x0=None):  # x of inlet/outlet k of box i (Pd spreads them over the width)
+            nio = self._nio(i)
+            x = pos[i][0] if x0 is None else x0
+            return x + (items[i]["w"] - IO_W) * k / max(nio - 1, 1)
+
+        def want(i):  # x that puts the box's inlet right below the outlet it comes from (cords straight down)
+            ps = [(a, o, k) for a, o, k in pred[i] if a in pos and (a, i) not in back]
+            if not ps:
+                return None
+            return sum(io_x(a, o) - io_x(i, k, 0) for a, o, k in ps) / len(ps)
+
+        def place(key_fn, aligned=False):
             y = 10 + sum(items[c]["h"] + 6 for c in header)
             for L in sorted(layers):
                 row = layers[L]
@@ -262,6 +298,17 @@ class Patch:
                 fixed.sort()
                 seq = fixed + rest
                 x, rowh = 10, 0
+                if aligned and not fixed:
+                    # each box where its cord runs straight down, pushed right only where boxes would collide
+                    wx = {i: want(i) for i in seq}
+                    seq = sorted(seq, key=lambda i: (wx[i] if wx[i] is not None else 1e9, i))
+                    for i in seq:
+                        xi = max(x, wx[i]) if wx[i] is not None else x
+                        pos[i] = (int(round(xi)), y)
+                        x = pos[i][0] + eff_w(i) + GAP_X
+                        rowh = max(rowh, eff_h(i))
+                    y += rowh + GAP_Y
+                    continue
                 for i in seq:
                     w = eff_w(i)
                     if x > 10 and x + w > self.max_width and i not in fixed:
@@ -284,6 +331,8 @@ class Patch:
         place(lambda i: (0, i))
         for _ in range(3):
             place(bary_pred)
+        for _ in range(2):
+            place(bary_pred, aligned=True)
         for i, (x, y) in pos.items():
             items[i]["x"], items[i]["y"] = x, y
             cx = x + items[i]["w"] + 10
@@ -312,6 +361,13 @@ class Patch:
             head += "\n#X declare " + " ".join(self._declares) + ";"
         lines = [head]
         for it in self.items:
+            if "sub" in it:
+                body = it["sub"].render().rstrip("\n").split("\n")
+                name = it["text"].split(None, 1)[1]
+                lines.append(" ".join(body[0].rstrip(";").split()[:6]) + f" {_esc(name)} 0;")
+                lines += body[1:]
+                lines.append(f"#X restore {it['x']} {it['y']} pd {_esc(name)};")
+                continue
             t = _esc(it["text"])
             if it["wc"]:
                 t = f"{t}, f {it['wc']}" if t else f", f {it['wc']}"

@@ -7,7 +7,9 @@ A Wave Field Synthesis renderer for Pd with two variants:
 * **Scalable**: for desktops and Raspberry Pi; setups are loaded at run time and the engine rebuilds
   itself. `wfs.mcsystem~` (multichannel signals, the default), `wfs.system~` (classic) or
   `wfs.pdsystem~` (the multichannel engine on several cores, for large arrays). Pd ≥ 0.56 with the patches
-  of `tests/docker/build_pd.sh`.
+  of `tests/docker/build_pd.sh`. The multichannel engine runs its delays and gains in `[tapmatrix~]`;
+  install the `tapmatrix~` external for 3–20× less CPU, otherwise the
+  abstraction `scalable/tapmatrix~.pd` with the same interface is used.
 
 Both share the abstractions in `lib/`. The feature set covers point, focused and plane-wave sources, and
 the target is WFSCollider parity (see [doc/architecture.md](doc/architecture.md)). The driving functions
@@ -56,7 +58,7 @@ configured channels, and exposes `src<i>_x|y|z|gain|type` as hvcc parameters.
 | path | content |
 | --- | --- |
 | `lib/` | shared hvcc-safe abstractions: `wfs.config`, `wfs.src~`, `wfs.tap~`, `wfs.prefilter~` + `wfs.pfsection`, `wfs.dread~` |
-| `scalable/` | multichannel: `wfs.mcsystem~`, `wfs.mcvoice~`, `wfs.mcsig~`, `wfs.mcdelread4~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; classic: `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.mon~`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
+| `scalable/` | multichannel: `wfs.mcsystem~`, `wfs.mcvoice~`, `tapmatrix~` (fallback: `wfs.tmin~`, `wfs.tmout~`, `wfs.tmtap~`), `wfs.mcsig~`, `wfs.mcdelread4~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; classic: `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.mon~`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `tools/wfsgen.py` | setup generator (JSON → config, SVG; `core` → N × M patches); stdlib only |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only) |
 | `tools/build_lib.py` | the generator `lib/`, `scalable/` and the demo came from (documentation; writes to `build/generated/`) |

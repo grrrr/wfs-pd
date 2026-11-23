@@ -99,6 +99,7 @@ instance. The examples and generated patches use `wfs`.
 | `<ns>-built` | scalable variant: sent after every (re)build of the engine |
 | `<ns>-in-<i>` | source input (throw~/catch~), all scalable engines |
 | `<ns>-out-<j>`, `<ns>-spk-<j>` | classic engine: speaker sum (throw~/catch~), monitor of one speaker (s~) |
+| `<ns>-tm` | multichannel engine: voices → `tapmatrix~` (`row`, `jump`, `get` with the voice's arrays) |
 | `<ns>-mcout` | multichannel engine: speaker sum (throw~/catch~ with M channels) |
 | `<ns>-spk` | all scalable engines: all speakers (send~ with M channels), read by `wfs.mcmon~` and `wfs.mcdac~` |
 | `<ns>-g-out` | `out i ch` pairs from the setup (for `wfs.mcdac~`) |

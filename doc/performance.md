@@ -199,6 +199,29 @@ best of 2, % of the core:
   ≈ 50 °C in the second run with 20 s pauses, which completed). For real-time use on this board, check
   the power supply under sustained load.
 
+## The tap matrix (`tapmatrix~`)
+
+Since 2026-11-23 the mc engine runs its taps in one `[tapmatrix~]` (external) or in the abstraction
+fallback `scalable/tapmatrix~.pd` (see [architecture.md](architecture.md)). Measured with
+`tests/bench_scaling.py` in one pass (M1 Pro, Docker, Pd 0.56-5 + patches, 16 sources; `WFS_SCALABLE`
+points the benchmark at another copy of `scalable/` for the old engine). "toggle" = all sources move,
+"static" = no updates. % of one core:
+
+| engine | 16 × 32 toggle | 16 × 32 static | 16 × 256 toggle | 16 × 256 static |
+| --- | --- | --- | --- | --- |
+| old mc engine (`sig~` lists, shared `line~`, `delread4~`) | 26.7 | 23.0 | 190.9 | 166.4 |
+| `tapmatrix~` fallback (abstraction) | 20.7 | 14.2 | 182.1 | 100.6 |
+| `tapmatrix~` external | 7.0 | 2.9 | 33.8 | 4.7 |
+
+* The absolute numbers of this pass are higher than in the tables above (state of the Docker VM); only
+  the rows of this table compare with each other.
+* With the external, static taps cost almost nothing (16 × 256: 4.7 %); the toggle load is the control
+  side (the per-speaker expr loop in `wfs.mcvoice~`) plus the ramping taps. 16 × 256 with moving sources
+  fits on one M1 core, without `wfs.pdsystem~`.
+* The fallback is a little faster than the old engine; static taps gain most, because idle `line~`s
+  cost less than the old `sig~`-list arithmetic.
+* The multi-core table below was measured with the old engine.
+
 ## Production size: 16 / 32 sources × 256 speakers, several cores
 
 `wfs.pdsystem~` splits the speakers over K `[pd~]` sub-processes (see

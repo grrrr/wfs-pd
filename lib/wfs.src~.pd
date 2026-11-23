@@ -486,6 +486,8 @@
 #X text 81 432 2 steps:;
 #X text 82 448 1... calculate sigma from state list;
 #X text 82 466 2... use list including sigma;
+#X obj 16 783 outlet~;
+#X text 110 783 the prefiltered signal (for an external delay matrix: tapmatrix~);
 #X connect 2 0 3 0;
 #X connect 3 0 4 0;
 #X connect 4 0 5 0;
@@ -562,3 +564,4 @@
 #X connect 46 1 6 14;
 #X connect 46 2 6 15;
 #X connect 46 3 6 16;
+#X connect 4 0 51 0;

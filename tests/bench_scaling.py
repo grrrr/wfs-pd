@@ -147,7 +147,7 @@ def pd_patch(engine, S, N, T, moving, cfg, path):
 
 def run_pd(path, PD):
     return measure([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-path", os.path.join(ROOT, "lib"),
-                    "-path", os.path.join(ROOT, "scalable"), path])
+                    "-path", os.environ.get("WFS_SCALABLE") or os.path.join(ROOT, "scalable"), path])
 
 
 TAG = os.environ.get("HV_TAG", "")  # e.g. "fork": a second hvcc version side by side

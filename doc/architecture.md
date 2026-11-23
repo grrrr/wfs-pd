@@ -23,27 +23,42 @@
   configured channels, and `@hv_param` receivers `src<i>_x|y|z|gain|type`. It is tested in Pd and
   compiled with hvcc (C++ build run natively against the reference model).
 * **Scalable, multichannel** (`wfs.mcsystem~`, target Pd ≥ 0.56): one `[clone]` of `wfs.mcvoice~` per
-  source. A voice carries all of its taps in multichannel signals, with a fixed number of objects
-  independent of the speaker count (see below). Speaker outputs go to one multichannel bus.
+  source for the control part and one `[tapmatrix~]` (external, or an abstraction fallback) for all
+  delays, gains and sums, with a fixed number of objects independent of the speaker count (see below).
+  Speaker outputs go to one multichannel bus.
 * **Scalable, classic** (`wfs.system~`, Pd ≥ 0.51): one tap abstraction per source and speaker; for older
   Pd versions. Both engines build their `[clone]`s by dynamic patching and rebuild when a loaded setup
   has a different speaker count. A voice switched off with `on 0` stops its DSP (`[switch~]`).
   Loadbang doesn't reach dynamically created clones, so the engine broadcasts `wfs-built` after every
   build: voices switch on, outputs set their `dac~` channel, and `wfs.in~`/`wfs.mon~` re-bind.
 
-### Multichannel voice (`wfs.mcvoice~`)
+### Multichannel voice (`wfs.mcvoice~`) and the tap matrix (`tapmatrix~`)
 
-All taps of a source are updated together, so they share **one ramp** r(t) (0 → 1 over `ramp` ms):
-delay = A + D·r, gain = (G_A + G_D·r)·fade, with A = the current value and D = target − A per tap. On
-every source update, a loop over the speakers evaluates the same exprs as `wfs.tap~`. It stores the
-targets in arrays, A and D are recomputed (using the current r, read synchronously via `snapshot~`),
-and the arrays go as lists into multichannel `sig~`s. Large jumps or a normal↔focused switch fade out
-the **whole source** (`xfade`), jump, and fade in (WFSCollider crossfades whole panners too).
+The DSP of the multichannel engine is one **`[tapmatrix~ N M maxdelay ramp]`** in `wfs.mcsystem~`: N
+delay lines (one per source), N × M taps (delay + gain, 4-point interpolation as `delread4~`), M summed
+outputs. The source signals come as one N-channel signal from the voices (`wfs.mcvoice~` passes the
+prefiltered, air-damped signal of `wfs.src~` to its `outlet~`; `[clone -do]` stacks them), the outputs go
+to `throw~ <ns>-mcout`.
 
-The DSP chain (4 × `sig~` with M channels, 2 × `line~`, mc arithmetic, `delread4~` with an M-channel
-delay, `throw~`) is created at run time in the voice's subpatch `[pd $0-dsp]`. The creation arguments
-depend on M, and direct connections avoid extra copies. Abstractions created by dynamic patching get
-no `loadbang`, so the engine broadcasts `wfs-built` after each build.
+The voice does only the control part. On every source update, a loop over the speakers evaluates the same
+exprs as `wfs.tap~`, stores the targets in the arrays `$0-dT`/`$0-gT` and sends one message to
+`<ns>-tm`:
+
+* `row <src> <ramp> <delay-array> <gain-array>`: all M taps of the source ramp linearly to the targets
+  (Doppler);
+* `jump <src> <xfade> <delay-array> <gain-array>`: large jumps or a normal↔focused switch. The whole
+  source fades out over `xfade`, the delays jump, and the gains fade in to the targets (WFSCollider
+  crossfades whole panners too). Updates arriving during a jump only replace the pending targets.
+* `get <src> <delay-array> <gain-array>`: reads back the current (ramping) values, used by the jump test.
+
+`tapmatrix~` is an external (repository `tapmatrix`; NEON paths and an optional q15 engine). If it is not
+installed, `scalable/tapmatrix~.pd` takes its place: an abstraction with the same arguments and messages
+(`wfs.tmin~` = delay lines, `wfs.tmout~` = one output, `wfs.tmtap~` = one tap with `line~` ramps and the
+dip-and-jump). It matches the external within float rounding, with identical latency (tapmatrix'
+`tests/msgtest.py` runs on both). `wfs.mcsystem~` declares `-stdlib tapmatrix~`: Pd looks for binaries
+and abstractions per search path, so without it the abstraction next to the patch would win over the
+binary in `extra/`. The external is 3–20× faster (see [performance.md](performance.md)); the tests and
+the CI use the fallback.
 
 The target is **Pd 0.56** (multichannel `sig~` arguments, multichannel `delread4~` and `tabread~`), with
 two patches from grrrr/pure-data: the `catch~` buffer fix below and `fix/float_interpolation`
@@ -212,7 +227,8 @@ trixie's arm64 build.
 * For 32 sources × 256 speakers (8192 taps, 393 M tap-samples/s): today ≈ 2.0 cores, multichannel with
   shared ramps ≈ 1.4, with the `1.f` fix ≈ 1.2, with a SIMD reader object ≈ 0.65 (the other multichannel
   objects still cost ≈ 1.2 ns per tap). A fused native engine (read, gain and sum in one loop) would get to
-  an estimated 0.2–0.3. Pd's DSP is single-threaded, so beyond one core only a split over processes or
+  an estimated 0.2–0.3. That engine is now `tapmatrix~` (measured in [performance.md](performance.md)).
+  Pd's DSP is single-threaded, so beyond one core only a split over processes or
   machines helps.
 
 ## WFSCollider feature map
