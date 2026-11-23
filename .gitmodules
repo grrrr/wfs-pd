@@ -1,0 +1,3 @@
+[submodule "ext/tapmatrix"]
+	path = ext/tapmatrix
+	url = ../../../pd_max/tapmatrix.git

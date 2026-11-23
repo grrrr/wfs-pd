@@ -10,6 +10,8 @@ default:
 
 variables:
   DEBIAN_FRONTEND: noninteractive
+  # ext/tapmatrix (tapmatrix~ and its abstraction fallback); not recursive: its pd-lib-builder isn't needed
+  GIT_SUBMODULE_STRATEGY: normal
   PD: /usr/local/bin/pd
   # Pd release and patch set for tests/docker/build_pd.sh (opt = catch~ fix + float interpolation)
   PD_VERSION: "0.56-5"

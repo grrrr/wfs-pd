@@ -51,14 +51,15 @@ exprs as `wfs.tap~`, stores the targets in the arrays `$0-dT`/`$0-gT` and sends 
   crossfades whole panners too). Updates arriving during a jump only replace the pending targets.
 * `get <src> <delay-array> <gain-array>`: reads back the current (ramping) values, used by the jump test.
 
-`tapmatrix~` is an external (repository `tapmatrix`; NEON paths and an optional q15 engine). If it is not
-installed, `scalable/tapmatrix~.pd` takes its place: an abstraction with the same arguments and messages
-(`wfs.tmin~` = delay lines, `wfs.tmout~` = one output, `wfs.tmtap~` = one tap with `line~` ramps and the
-dip-and-jump). It matches the external within float rounding, with identical latency (tapmatrix'
-`tests/msgtest.py` runs on both). `wfs.mcsystem~` declares `-stdlib tapmatrix~`: Pd looks for binaries
-and abstractions per search path, so without it the abstraction next to the patch would win over the
-binary in `extra/`. The external is 3–20× faster (see [performance.md](performance.md)); the tests and
-the CI use the fallback.
+`tapmatrix~` is an external (repository `tapmatrix`, the git submodule `ext/tapmatrix`; NEON paths, an
+optional q15 engine, float or double). The repository also holds its abstraction fallback
+`tapmatrix~.pd` with the same arguments and messages (`tapmatrix.in~` = delay lines, `tapmatrix.out~` =
+one output, `tapmatrix.tap~` = one tap with `line~` ramps and the dip-and-jump). It matches the external
+within float rounding, with identical latency (tapmatrix' `tests/msgtest.py` runs on both).
+`wfs.mcsystem~` declares `-stdlib tapmatrix~ -path ../ext/tapmatrix`: an installed binary first, then the
+submodule's folder, where a binary built there wins over the abstraction (Pd tries binaries before
+abstractions within one folder, but goes folder by folder). The external is 3–20× faster (see
+[performance.md](performance.md)); the tests and the CI use the fallback.
 
 The target is **Pd 0.56** (multichannel `sig~` arguments, multichannel `delread4~` and `tabread~`), with
 two patches from grrrr/pure-data: the `catch~` buffer fix below and `fix/float_interpolation`

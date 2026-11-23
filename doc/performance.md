@@ -202,7 +202,7 @@ best of 2, % of the core:
 ## The tap matrix (`tapmatrix~`)
 
 Since 2026-11-23 the mc engine runs its taps in one `[tapmatrix~]` (external) or in the abstraction
-fallback `scalable/tapmatrix~.pd` (see [architecture.md](architecture.md)). Measured with
+fallback `ext/tapmatrix/tapmatrix~.pd` (see [architecture.md](architecture.md)). Measured with
 `tests/bench_scaling.py` in one pass (M1 Pro, Docker, Pd 0.56-5 + patches, 16 sources; `WFS_SCALABLE`
 points the benchmark at another copy of `scalable/` for the old engine). "toggle" = all sources move,
 "static" = no updates. % of one core:

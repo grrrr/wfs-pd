@@ -1,5 +1,5 @@
 #N canvas 0 35 960 815 12;
-#X declare -stdlib tapmatrix~;
+#X declare -stdlib tapmatrix~ -path ../ext/tapmatrix;
 #X text 10 10 wfs.mcsystem~ <namespace> <nsrc> <nspk> <maxdelay-ms> -- scalable WFS engine (multichannel signals \, Pd >= 0.54), f 72;
 #X text 10 53 messages: load <file.wfs.txt> \, loadabs <absolute path> \, spkrange <first> <count> \, reload \, build <nsrc> <nspk> <maxdelay> \, src <i> <message...>, f 72;
 #X obj 576 32 wfs.config \$1 1 64;
@@ -99,7 +99,7 @@
 #X obj 51 330 list append \$1;
 #X obj 51 355 route 0;
 #X msg 51 380 obj 30 140 tapmatrix~ \$1 \$2 \$3 \, obj 30 170 throw~ \$4-mcout \, obj 200 140 r \$4-tm \, connect 1 0 4 0 \, connect 4 0 5 0 \, connect 6 0 4 0, f 40;
-#X text 360 380 the DSP of all voices: tapmatrix~ (the external \, or its abstraction fallback in scalable/). Not for 0 sources., f 34;
+#X text 360 380 the DSP of all voices: tapmatrix~ (the external \, or its abstraction fallback in ext/tapmatrix). Not for 0 sources., f 34;
 #X connect 0 0 9 0;
 #X connect 1 0 6 0;
 #X connect 2 0 11 0;
@@ -186,8 +186,8 @@
 #X connect 21 0 2 0;
 #X restore 117 761 pd spkrange;
 #X obj 670 334 wfs.readsetup \$0-cfg;
-#X obj 700 10 declare -stdlib tapmatrix~;
-#X text 700 35 the tapmatrix~ external \, if installed (loaded before the abstraction fallback in scalable/ can be found), f 40;
+#X obj 700 10 declare -stdlib tapmatrix~ -path ../ext/tapmatrix;
+#X text 700 35 the tapmatrix~ external \, if installed \; otherwise the submodule ext/tapmatrix: a binary built there \, or the abstraction fallback, f 40;
 #X connect 3 0 4 0;
 #X connect 4 0 5 0;
 #X connect 4 1 9 0;
