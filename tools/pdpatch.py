@@ -33,8 +33,7 @@ GAP_X, GAP_Y = 18, 24
 
 
 def _esc(text: str) -> str:
-    # expr variables ($f1, $i2, $s3, $v4) are written unescaped: Pd reads both forms, and
-    # hvcc (<= 0.15) does not unescape them inside [expr]
+    # expr variables ($f1, $i2, $s3, $v4) are written unescaped (Pd reads both forms)
     out = re.sub(r"\$(?![fisv]\d)", r"\\$", text.replace("\\", "\\\\"))
     out = out.replace(",", " \\, ").replace(";", " \\; ")
     return " ".join(out.split())

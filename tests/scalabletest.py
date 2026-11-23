@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Test of the scalable layer: wfs.system~ is created with the wrong size, loads a
+"""Test of the engine: wfs.mcsystem~ is created with the wrong size, loads a
 .wfs.txt (which must trigger a rebuild), plays two sources (one switched off)
 and the speaker buses are compared with the reference model.
 
-    venv/bin/python tests/scalabletest.py [setup] [mc|pd]   (default: irregular, wfs.system~;
-                                                            mc = wfs.mcsystem~, pd = wfs.pdsystem~ on 2 processes)
+    venv/bin/python tests/scalabletest.py [setup] [pd]   (default: irregular, wfs.mcsystem~;
+                                                         pd = wfs.pdsystem~ on 2 processes)
 """
 
 from __future__ import annotations
@@ -27,8 +27,7 @@ from pdtest import PD, SR, model, read_wav_float, recorder  # noqa: E402
 def main():
     setup = sys.argv[1] if len(sys.argv) > 1 else "irregular"
     pdm = "pd" in sys.argv[2:]
-    mc = "mc" in sys.argv[2:] or pdm  # (wfs.pdsystem~ has the multichannel buses)
-    tag = " pd" if pdm else " mc" if mc else ""
+    tag = " pd" if pdm else " mc"
     with open(os.path.join(ROOT, "examples", "setups", f"{setup}.json")) as f:
         spec = json.load(f)
     spec["prefilter"] = {"type": "off"}
@@ -42,12 +41,12 @@ def main():
     with open(os.path.join(out, "setup.json"), "w") as f:
         json.dump(spec, f)
     nspk = len(S["spk"])
-    # WFS_SPKRANGE="first count" (mc engines): only these speakers of the setup (message spkrange)
+    # WFS_SPKRANGE="first count" (both engines): only these speakers of the setup (message spkrange)
     rng = [int(v) for v in os.environ.get("WFS_SPKRANGE", "").split()]
     sp0, nspk = (rng[0], min(rng[1], nspk - rng[0])) if rng else (0, nspk)
     pos0 = (0.3, 5.0, 0.0)
     p = Patch()
-    engine = "wfs.pdsystem~" if pdm else "wfs.mcsystem~" if mc else "wfs.system~"
+    engine = "wfs.pdsystem~" if pdm else "wfs.mcsystem~"
     procs = f" {os.environ['WFS_PD_PROCS']}" if pdm and os.environ.get("WFS_PD_PROCS") else ""  # processes
     sysm = p.obj(10, 100, f"{engine} sa 3 4 400{procs}")  # system under test; wrong nspk on purpose
     lb = p.obj(10, 10, "loadbang")
@@ -90,19 +89,14 @@ def main():
     for i in range(3):
         w = p.obj(10 + 100 * i, 320, f"wfs.in~ sa {i}")
         p.connect(rz, 0, w, 0)
-    if mc:
-        mon = p.obj(10, 380, "wfs.mcmon~ sa")
-        sn = p.obj(10, 400, f"snake~ out {nspk}")
-        p.connect(mon, 0, sn, 0)
+    mon = p.obj(10, 380, "wfs.mcmon~ sa")
+    sn = p.obj(10, 400, f"snake~ out {nspk}")
+    p.connect(mon, 0, sn, 0)
     for c, ch in enumerate(chunks):
         tws = recorder(p, len(ch) + 1, f"{out}/o{c}.wav", 0.7 * SR, f"rec{c}", x=10 + 1000 * c)
         p.connect(rz, 0, tws[-1], 0)
         for k, j in enumerate(ch):
-            if mc:
-                p.connect(sn, j, tws[k], 0)
-            else:
-                r = p.obj(10 + 75 * (j % 14), 400 + 30 * (j // 14), f"wfs.mon~ sa {j}")
-                p.connect(r, 0, tws[k], 0)
+            p.connect(sn, j, tws[k], 0)
     dq = p.obj(300, 200, "del 700")
     p.connect(lb, 0, dq, 0)
     q = p.msg(300, 230, "; rec-write bang; pd quit")

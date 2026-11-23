@@ -7,7 +7,7 @@ the board only needs Pd and a POSIX shell.
     python3 tests/bench_board.py table results.txt     % of one core per configuration
 
 Grid (env): BENCH_N (default "1 2 4"), BENCH_M ("8 16 32"), BENCH_MODES ("static toggle"),
-BENCH_ENGINES ("wfs.mcsystem~ wfs.system~"). Modes as in tests/bench_scaling.py.
+BENCH_ENGINES ("wfs.mcsystem~"). Modes as in tests/bench_scaling.py.
 """
 
 from __future__ import annotations
@@ -56,11 +56,16 @@ def pack(out, T):
     Ns = [int(v) for v in os.environ.get("BENCH_N", "1 2 4").split()]
     Ms = [int(v) for v in os.environ.get("BENCH_M", "8 16 32").split()]
     modes = os.environ.get("BENCH_MODES", "static toggle").split()
-    engines = os.environ.get("BENCH_ENGINES", "wfs.mcsystem~ wfs.system~").split()
+    engines = os.environ.get("BENCH_ENGINES", "wfs.mcsystem~").split()
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
     shutil.copytree(os.path.join(ROOT, "lib"), os.path.join(out, "lib"))
     shutil.copytree(os.path.join(ROOT, "scalable"), os.path.join(out, "scalable"))
+    tm = os.path.join(out, "ext", "tapmatrix")  # the tapmatrix~ fallback (declared by wfs.mcsystem~)
+    os.makedirs(tm)
+    for f in os.listdir(os.path.join(ROOT, "ext", "tapmatrix")):
+        if f.endswith(".pd") and "-help" not in f:
+            shutil.copy(os.path.join(ROOT, "ext", "tapmatrix", f), tm)
     names = []
     pd_patch(None, None, 0, T, False, None, os.path.join(out, "empty.pd"))
     names.append("empty.pd")

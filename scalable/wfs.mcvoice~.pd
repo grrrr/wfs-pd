@@ -88,7 +88,7 @@
 #X msg 86 635 1, f 2;
 #X obj 145 59 t a b, f 10;
 #X obj 24 59 t b b, f 11;
-#X text 1280 10 pd calc: delay and gain of every speaker for the current source state (the exprs are those of lib/wfs.tap~ - see doc/architecture.md)., f 62;
+#X text 1280 10 pd calc: delay and gain of every speaker for the current source state (formulas: tap() in tools/wfsmodel.py - see doc/architecture.md)., f 62;
 #X text 1280 77 right inlet: the source state list (sigma X Y Z G FX FY FZ FC FS K D0 dim rmin ...). t a b closes the gain gate first so that setting the state does not output a gain - then the list sets the state of the exprs (their left inlets)., f 62;
 #X text 1280 160 left inlet: bang = compute all speakers. t b b opens the gate and starts pd loop (k = 0 .. \$3-1). Per k the big trigger fires right to left: 8 tabreads (position - normal - weight - reference distance of speaker k) into the cold inlets of the exprs - index k -> right outlet - then the exprs: distance - projection - focus window - delay -> middle outlet - gain -> spigot -> left outlet., f 62;
 #X text 1280 291 Outlet order (by x): left = gain (fires the update in the parent) - middle = delay - right = index k. Index and delay must arrive before the gain., f 62;

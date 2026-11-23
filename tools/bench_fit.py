@@ -51,13 +51,12 @@ def main():
                 (sm, tm), (ss, ts) = fits[k], fits[ks]
                 us, ut = (sm - ss) * 1e-9 * SR / F_UPD * 1e6, (tm - ts) * 1e-9 * SR / F_UPD * 1e6
                 print(f"   {ks:30s} us {us:6.1f} us  ut {ut:5.2f} us per update")
-    print("memory (MB above an empty Pd; hvcc: rss, code, context, minimal pool kB)")
+    print("memory (MB above an empty Pd)")
     for k in keys:
         if "moving" in k:
             continue
         print(f"   {k:30s} " + "  ".join(
-            f"{r['nsrc']}x{r['nspk']}:" + (f"{r[k][1] / 1024:.1f}" if len(r[k]) == 2 else
-                                           f"{r[k][2] / 1e6:.1f}/{r[k][3] / 1e3:.0f}k/{r[k][4]}")
+            f"{r['nsrc']}x{r['nspk']}:{r[k][1] / 1024:.1f}"
             for r in rows if k in r))
 
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""CPU time and memory over a grid of source and speaker counts, for all engines:
-wfs.mcsystem~ (multichannel), wfs.system~ (classic), and the hvcc-compiled core (native C++).
+"""CPU time and memory over a grid of source and speaker counts, for wfs.mcsystem~ and wfs.pdsystem~.
 
-    venv/bin/python tests/bench_scaling.py gen        hvcc: generate C code (needs hvcc, runs on the host)
     tests/docker/run.sh python3 tests/bench_scaling.py run [seconds]          (PDPATCH=fix: without the float fix)
     tests/docker/run.sh python3 tests/bench_scaling.py mixed [seconds]   (standard: toggle;
                                        env BENCH_M, BENCH_N, BENCH_ENGINES, BENCH_MODES, PD_TAG; needs only python3 + Pd)
@@ -14,7 +12,6 @@ subtracting an empty run) and peak RSS above the empty run; results go to build/
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 import resource
@@ -31,7 +28,6 @@ SR = 48000
 NSRC = (4, 8, 16)
 NSPK = (8, 16, 32)
 OUT = os.path.join(ROOT, "build", "test", "bench-scaling")
-HVCC = os.environ.get("HVCC") or os.path.join(ROOT, "venv", "bin", "hvcc")
 
 
 def setup(M):
@@ -150,65 +146,6 @@ def run_pd(path, PD):
                     "-path", os.environ.get("WFS_SCALABLE") or os.path.join(ROOT, "scalable"), path])
 
 
-TAG = os.environ.get("HV_TAG", "")  # e.g. "fork": a second hvcc version side by side
-
-
-def hv_dir(N, M):
-    return os.path.join(OUT, f"hv{TAG}-{N}x{M}")
-
-
-def hv_measure(N, M, T, noise):
-    """-> [cpu s per s, peak rss kB of a short run (no input file), code size in bytes] or None."""
-    hv = hv_dir(N, M)
-    srcs = glob.glob(os.path.join(hv, "hv", "c", "*.c")) + glob.glob(os.path.join(hv, "hv", "c", "*.cpp"))
-    if not srcs:
-        return None
-    exe = os.path.join(hv, "hvhost")
-    deps = srcs + [os.path.join(ROOT, "tests", "hvhost.cpp")]
-    if not os.path.exists(exe) or os.path.getmtime(exe) < max(map(os.path.getmtime, deps)):  # (16 x 32: ~30 min)
-        subprocess.run(["c++", "-O3", "-std=c++14", "-w", "-I", os.path.join(hv, "hv", "c"), "-o", exe,
-                        os.path.join(ROOT, "tests", "hvhost.cpp")] + srcs, check=True)
-    par = [f"src{i}_{k}={v}" for i in range(N) for k, v in zip("xy", wfsgen_pos(i, N))]
-    e2 = measure([exe, "/dev/null", "0.1", "1"] + par)  # startup + harness
-    ctx = subprocess.run([exe, "/dev/null", "0.1", "1"] + par, check=True, capture_output=True, text=True).stderr
-    ctxb = int(ctx.split("context bytes")[1].split()[0])
-    pool = 1  # smallest message pool (kB) that survives the initial positioning
-    while subprocess.run([exe, "/dev/null", "0.1", "1"] + par, capture_output=True,
-                         env=dict(os.environ, HV_POOL_KB=str(pool))).returncode:
-        pool *= 2
-    t = min(measure([exe, "/dev/null", str(T), "1", f"in={noise}"] + par)[0] for _ in range(2))
-    sz = subprocess.run(["size", exe], check=True, capture_output=True, text=True).stdout.split("\n")[1].split()
-    return [(t - e2[0]) / T, e2[1], int(sz[0]) + int(sz[1]), ctxb, pool]  # rss kB, text+data, context, pool kB
-
-
-def hvrun(T):
-    """measure only the hvcc build (HV_TAG) and merge it into results.json"""
-    res = load_results()
-    only = os.environ.get("BENCH_CFG", "").split()
-    noise = os.path.join(OUT, "noise.f32")
-    for row in res["rows"]:
-        if only and f"{row['nsrc']}x{row['nspk']}" not in only:
-            continue
-        v = hv_measure(row["nsrc"], row["nspk"], T, noise)
-        if v:
-            row[f"hvcc{' ' + TAG if TAG else ''}"] = v
-            save_results(res)
-            print(f"{row['nsrc']:3d} x {row['nspk']:3d}: hvcc{TAG} {v[0] * 100:6.2f} %  {v[1] / 1024:6.1f} MB  code {v[2] / 1024:.0f} kB")
-
-
-def gen():
-    for M in NSPK:
-        S = setup(M)
-        for N in NSRC:
-            out = hv_dir(N, M)
-            os.makedirs(out, exist_ok=True)
-            wfsgen.write_conf_pd(S, os.path.join(out, f"{S['name']}.conf.pd"))
-            wfsgen.write_core(S, out, N)
-            subprocess.run([HVCC, f"{S['name']}.main.pd", "-o", "hv", "-n", "wfs", "-p", os.path.join(ROOT, "lib"), "."],
-                           cwd=out, check=True, capture_output=True)
-            print(f"hvcc {N} x {M}: ok")
-
-
 def load_results():
     path = os.path.join(OUT, "results.json")
     if os.path.exists(path):
@@ -256,7 +193,7 @@ def run(T):
             if only and f"{N}x{M}" not in only:
                 continue
             row = get_row(res, N, M, S)
-            for eng in ("wfs.mcsystem~", "wfs.system~"):
+            for eng in os.environ.get("BENCH_ENGINES", "wfs.mcsystem~").split():
                 for moving in (False, True):
                     pth = os.path.join(OUT, f"b-{eng.split('.')[1].rstrip('~')}-{N}x{M}{'m' if moving else ''}.pd")
                     pd_patch(eng, S, N, T, moving, cfg, pth)
@@ -320,18 +257,8 @@ def mixed(T):
                 for md in modes), flush=True)
 
 
-def wfsgen_pos(i, N):
-    import math
-    a = math.radians(i * 360 / N)
-    return (-4 * math.sin(a), 4 * math.cos(a))
-
-
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["gen"]:
-        gen()
-    elif sys.argv[1:2] == ["mixed"]:
+    if sys.argv[1:2] == ["mixed"]:
         mixed(float(sys.argv[2]) if len(sys.argv) > 2 else 30.0)
-    elif sys.argv[1:2] == ["hvrun"]:
-        hvrun(float(sys.argv[2]) if len(sys.argv) > 2 else 30.0)
     else:
         run(float(sys.argv[2]) if len(sys.argv) > 2 else 30.0)

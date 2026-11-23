@@ -6,8 +6,7 @@
     python3 tests/bench_esp32.py run <host> [cfg...]  open each config, read the settled DSP load and RAM
     python3 tests/bench_esp32.py clean <host>         delete the project from the board
 
-Configs: c<N>x<M> = static core (wfsgen core: N sources x M speakers, the hvcc-compatible patch),
-m<N>x<M> = wfs.mcsystem~ (needs Pd >= 0.56 in libpd), empty = baseline.
+Configs: m<N>x<M> = wfs.mcsystem~ with N sources x M speakers (needs Pd >= 0.56 in libpd), empty = baseline.
 Each patch feeds noise~ into the sources and spreads them around the array at 4 m.
 
 The board's owner patch is replaced while this runs: note it first and reopen it afterwards
@@ -64,28 +63,16 @@ def pack():
     shutil.rmtree(dst, ignore_errors=True)
     shutil.copytree(os.path.join(ROOT, "lib"), os.path.join(dst, "lib"))
     shutil.copytree(os.path.join(ROOT, "scalable"), os.path.join(dst, "scalable"))
+    tm = os.path.join(dst, "ext", "tapmatrix")  # the tapmatrix~ fallback (declared by wfs.mcsystem~)
+    os.makedirs(tm)
+    for f in os.listdir(os.path.join(ROOT, "ext", "tapmatrix")):
+        if f.endswith(".pd") and "-help" not in f:
+            shutil.copy(os.path.join(ROOT, "ext", "tapmatrix", f), tm)
     os.makedirs(os.path.join(dst, "empty"))
     bench_main(os.path.join(dst, "empty", "main.pd"), 0, lambda p, d: None)
     for N, M in CFGS:
         S = setup(M)
         if True:
-            # static core
-            cd = os.path.join(dst, f"c{N}x{M}")
-            os.makedirs(cd)
-            wfsgen.write_conf_pd(S, os.path.join(cd, f"{S['name']}.conf.pd"))
-            wfsgen.write_core(S, cd, N)
-            os.remove(os.path.join(cd, f"{S['name']}.main.pd"))  # (adc~/dac~ mapping: not used here)
-
-            def core(p, d, N=N, S=S):
-                c = p.obj(10, 200, f"{S['name']}.core~ wfs")
-                nz = p.obj(10, 130, "noise~")
-                for i in range(N):
-                    p.connect(nz, 0, c, i)
-                m = p.msg(300, 100, ", ".join(f"{i} pos {x:.3f} {y:.3f} 0" for i, (x, y) in
-                                              ((i, pos(i, N)) for i in range(N))))
-                p.connect(d, 0, m, 0)
-                p.connect(m, 0, c, N)
-            bench_main(os.path.join(cd, "main.pd"), N, core)
             # multichannel engine
             md = os.path.join(dst, f"m{N}x{M}")
             os.makedirs(md)
@@ -130,7 +117,7 @@ def status(host):
 
 
 def run(host, cfgs):
-    cfgs = cfgs or ["empty"] + [f"{k}{N}x{M}" for k in "cm" for N, M in CFGS]
+    cfgs = cfgs or ["empty"] + [f"{k}{N}x{M}" for k in "m" for N, M in CFGS]
     res = {}
     stopped = set()
     for c in cfgs:
