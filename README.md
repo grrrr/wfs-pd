@@ -16,16 +16,17 @@ are the physical 2.5D/3D ones with **per-speaker spacing weights**. Irregular, g
 
 ## Quick start (scalable)
 
+Open `examples/demo_scalable.pd` (it loads `setups/ring16.wfs.txt`; change the `load` message to
+switch setups). With [pdlua](https://github.com/ben-wes/pd-lua) installed, the systems load the JSON setups
+directly (`load setups/modules8.json`); without it, convert them first:
+
 ```bash
 python3 tools/wfsgen.py config examples/setups/modules8.json -o examples/setups
 ```
 
-Then open `examples/demo_scalable.pd` (it loads `setups/ring16.wfs.txt`; change the `load` message to
-switch setups).
-
 ```
 [wfs.mcsystem~ wfs 4 16 400]  <- namespace nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
-[load setups/x.wfs.txt(       <- relative to your patch
+[load setups/x.wfs.txt(       <- relative to your patch (or setups/x.json, with pdlua)
 [src 0 pos 1 3 0(  [src 0 type 3(  [src 1 on 0(   ...  see doc/protocol.md
 [wfs.in~ wfs 0]       audio into source 0          [wfs.mcadc~ wfs 4 0 0]  audio inputs 1..4 -> sources 0..3
 [wfs.mcmon~ wfs]      all speaker signals (mc)     [wfs.mcdac~ wfs 0]      all speakers -> audio outputs 1..M
@@ -55,7 +56,7 @@ configured channels, and exposes `src<i>_x|y|z|gain|type` as hvcc parameters.
 | path | content |
 | --- | --- |
 | `lib/` | shared hvcc-safe abstractions: `wfs.config`, `wfs.src~`, `wfs.tap~`, `wfs.prefilter~` + `wfs.pfsection`, `wfs.dread~` |
-| `scalable/` | multichannel: `wfs.mcsystem~`, `wfs.mcvoice~`, `wfs.mcsig~`, `wfs.mcdelread4~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; classic: `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.mon~`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~` |
+| `scalable/` | multichannel: `wfs.mcsystem~`, `wfs.mcvoice~`, `wfs.mcsig~`, `wfs.mcdelread4~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; classic: `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.mon~`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `tools/wfsgen.py` | setup generator (JSON → config, SVG; `core` → N × M patches); stdlib only |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only) |
 | `tools/build_lib.py` | the generator `lib/`, `scalable/` and the demo came from (documentation; writes to `build/generated/`) |

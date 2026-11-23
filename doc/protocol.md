@@ -37,7 +37,7 @@ To the inlet of `wfs.mcsystem~`, `wfs.system~` or `wfs.pdsystem~`:
 
 | message | meaning |
 | --- | --- |
-| `load <file>` | read a setup (`.wfs.txt`, relative to the patch that contains the system); rebuilds if `nspk` changed |
+| `load <file>` | read a setup (`.wfs.txt`, or `.json` with pdlua: see [setup-format.md](setup-format.md); relative to the patch that contains the system); rebuilds if `nspk` changed |
 | `loadabs <path>` | the same with an absolute path (`wfs.mcsystem~`) |
 | `reload` | read the last setup again |
 | `spkrange <first> <count>` | use only the speakers first … first+count−1 of the setups (numbered from 0 in the engine); for splitting a large array over processes or machines (`wfs.mcsystem~`; default: all) |

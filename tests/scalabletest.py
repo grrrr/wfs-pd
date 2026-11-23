@@ -37,6 +37,10 @@ def main():
     os.makedirs(out, exist_ok=True)
     cfg = os.path.join(out, "setup.wfs.txt")
     wfsgen.write_txt(S, cfg)
+    # WFS_JSON=1: load the JSON setup itself ([wfs.setup], pdlua) instead of the .wfs.txt
+    use_json = bool(os.environ.get("WFS_JSON"))
+    with open(os.path.join(out, "setup.json"), "w") as f:
+        json.dump(spec, f)
     nspk = len(S["spk"])
     # WFS_SPKRANGE="first count" (mc engines): only these speakers of the setup (message spkrange)
     rng = [int(v) for v in os.environ.get("WFS_SPKRANGE", "").split()]
@@ -47,7 +51,8 @@ def main():
     procs = f" {os.environ['WFS_PD_PROCS']}" if pdm and os.environ.get("WFS_PD_PROCS") else ""  # processes
     sysm = p.obj(10, 100, f"{engine} sa 3 4 400{procs}")  # system under test; wrong nspk on purpose
     lb = p.obj(10, 10, "loadbang")
-    m = p.msg(10, 40, (f"spkrange {sp0} {nspk}, " if rng else "") + "load setup.wfs.txt")  # relative to this patch
+    m = p.msg(10, 40, (f"spkrange {sp0} {nspk}, " if rng else "")
+              + ("load setup.json" if use_json else "load setup.wfs.txt"))  # relative to this patch
     p.connect(lb, 0, m, 0)
     p.connect(m, 0, sysm, 0)
     # a second, independent system in the same Pd instance (other setup, other source) -- it must not
@@ -129,7 +134,7 @@ def main():
     blk = 64 / SR * 1000
     ok = (x.shape[1] == nspk and wg < 2e-3 and np.ptp(offs) < 0.05
           and abs(offs.mean() / blk - round(offs.mean() / blk)) < 0.05 and np.all(np.isfinite(x)))
-    print(f"{'PASS' if ok else 'FAIL'} scalable{tag} {setup}: {x.shape[1]} speakers after rebuild, max|dgain|={wg:.1e} (rel), "
+    print(f"{'PASS' if ok else 'FAIL'} scalable{tag}{' json' if use_json else ''} {setup}: {x.shape[1]} speakers after rebuild, max|dgain|={wg:.1e} (rel), "
           f"delay offset {offs.mean():.3f} ms (= {offs.mean() / blk:.2f} blocks, spread {np.ptp(offs):.4f} ms)")
     for ln in msgs[:15]:
         print("   pd:", ln)

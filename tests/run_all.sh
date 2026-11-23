@@ -13,5 +13,7 @@ for s in irregular modules8 dome3d; do $PY tests/scalabletest.py $s mc; $PY test
 WFS_SPKRANGE="6 20" $PY tests/scalabletest.py modules8 mc
 WFS_PD_PROCS=3 WFS_TEST_SRC=2 $PY tests/scalabletest.py modules8 pd
 $PY tests/iotest.py
+$PY tests/setuptest.py
+for s in ring16 modules8 dome3d; do WFS_JSON=1 $PY tests/scalabletest.py $s mc; done
 for s in ring16 irregular modules8 dome3d; do $PY tests/dyntest.py $s mc; $PY tests/dyntest.py $s; $PY tests/dyntest.py $s pd; done
 for s in ring16 irregular dome3d; do $PY tests/hvtest.py $s 2>&1 | grep -E "PASS|FAIL|rror"; done
