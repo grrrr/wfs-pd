@@ -94,7 +94,7 @@ instance. The examples use `wfs`.
 | `<ns>-g-<param>` | global parameters, forwarded by `wfs.config` |
 | `<ns>-<i>-tap` | source → voice: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin` |
 | `<ns>-<i>-tc` | source → voice: `ramp jumpthreshold xfade` |
-| `<ns>-<i>-d` | delay line of source i |
+
 | `<ns>-spk-load`, `<ns>-update` | broadcasts after a configuration |
 | `<ns>-built` | sent after every (re)build of the engine |
 | `<ns>-in-<i>` | source input (throw~/catch~) |

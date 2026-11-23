@@ -103,13 +103,13 @@ by sources over 2 processes 63 % / 163 %, over 4 processes 74 % / 239 %. Speaker
 ### Per source (`wfs.src~`)
 
 ```
-inlet~ -> wfs.prefilter~ -> lop~ (air damping) -> delwrite~ wfs-<i>-d <maxdelay>
+inlet~ -> wfs.prefilter~ -> lop~ (air damping) -> outlet~ (-> tapmatrix~ input i)
 control -> state [pack] (30 values) -> pass 1: hull distance, normal/focused decision (hysteresis)
-                                    -> pass 2: one list per update  [s wfs-<i>-tap]
+                                    -> pass 2: one list per update  [s <ns>-<i>-tap]
 ```
 
 All source-level math (distance law, focus direction, plane-wave direction, normalisation constant)
-happens once per update in `[expr]`s fed by the state list. The taps receive a single 14-element list.
+happens once per update in `[expr]`s fed by the state list. The voice receives a single 14-element list.
 
 ### Per source × speaker (`[pd calc]` in `wfs.mcvoice~`)
 
