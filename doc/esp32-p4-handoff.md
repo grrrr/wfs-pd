@@ -1,5 +1,11 @@
 # Handoff: WFS (Pd) on the ESP32-P4 pdesp board
 
+> **Partly outdated (2026-11-23).** The static core (`c<N>x<M>`), `wfs.tap~` and `wfs.dread~` are removed;
+> `tests/bench_esp32.py` now packs only `wfs.mcsystem~` configs (plus the `tapmatrix~` fallback). The
+> native loop engine suggested below exists as the q15/PIE engine of `tapmatrix~`. The firmware findings
+> (internal RAM, crash on load) still apply.
+
+
 Status 2026-11-21. Board: `esp32-pond-flax.local` (Waveshare P4-NANO rev1, ESP32-P4 v1.x, 360 MHz,
 32 MB PSRAM, libpd via pdesp firmware "version 1"). WFS repo: this repository (commit 9d61451 and later).
 

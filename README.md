@@ -1,23 +1,19 @@
 # WFS in Pure Data
 
-A Wave Field Synthesis renderer for Pd with two variants:
+A Wave Field Synthesis renderer for Pd (desktops, Raspberry Pi, embedded via libpd). Setups are loaded at
+run time and the engine rebuilds itself: `wfs.mcsystem~` (multichannel signals), or `wfs.pdsystem~` (the
+same engine on several cores, for large arrays). Pd ≥ 0.56 with the patches of `tests/docker/build_pd.sh`.
+The engine runs its delays and gains in `[tapmatrix~]`; it comes as the git submodule `ext/tapmatrix`
+(`git clone --recurse-submodules`, or `git submodule update --init`). Build or install the external for
+3–20× less CPU (`make -C ext/tapmatrix PDINCLUDEDIR=…`); otherwise its abstraction fallback with the same
+interface is used.
 
-* **Core**: fixed source and speaker counts, vanilla objects only, compiles with **hvcc** (embedded,
-  plugins, web). Generated as an explicit N × M patch.
-* **Scalable**: for desktops and Raspberry Pi; setups are loaded at run time and the engine rebuilds
-  itself. `wfs.mcsystem~` (multichannel signals, the default), `wfs.system~` (classic) or
-  `wfs.pdsystem~` (the multichannel engine on several cores, for large arrays). Pd ≥ 0.56 with the patches
-  of `tests/docker/build_pd.sh`. The multichannel engine runs its delays and gains in `[tapmatrix~]`;
-  it comes as the git submodule `ext/tapmatrix` (`git clone --recurse-submodules`, or
-  `git submodule update --init`). Build or install the external for 3–20× less CPU
-  (`make -C ext/tapmatrix PDINCLUDEDIR=…`); otherwise its abstraction fallback with the same interface is used.
+The feature set covers point, focused and plane-wave sources, and the target is WFSCollider parity (see
+[doc/architecture.md](doc/architecture.md)). The driving functions are the physical 2.5D/3D ones with
+**per-speaker spacing weights**. Irregular, gapped, piecewise-linear (module) and stacked layouts, as well
+as 3D surfaces, are handled by the same code.
 
-Both share the abstractions in `lib/`. The feature set covers point, focused and plane-wave sources, and
-the target is WFSCollider parity (see [doc/architecture.md](doc/architecture.md)). The driving functions
-are the physical 2.5D/3D ones with **per-speaker spacing weights**. Irregular, gapped, piecewise-linear
-(module) and stacked layouts, as well as 3D surfaces, are handled by the same code.
-
-## Quick start (scalable)
+## Quick start
 
 Open `examples/demo_scalable.pd` (it loads `setups/ring16.wfs.txt`; change the `load` message to
 switch setups). With [pdlua](https://github.com/ben-wes/pd-lua) installed, the systems load the JSON setups
@@ -40,42 +36,24 @@ The engines have no `adc~`/`dac~`: audio goes in and out through the namespace's
 `wfs.mcadc~`/`wfs.mcdac~` connect them to the sound card with a channel offset (and the setup's `out`
 mapping).
 
-## Quick start (core / hvcc)
-
-```bash
-python3 tools/wfsgen.py core examples/setups/ring16.json --sources 4
-```
-
-```bash
-cd build/ring16 && ../../venv/bin/hvcc ring16.main.pd -o hv -n wfs -p ../../lib .
-```
-
-`ring16.main.pd` also runs in Pd. All send/receive names live in a namespace (first argument of every
-abstraction; `--namespace`, default `wfs`), so several systems can run in one Pd instance. It maps `adc~ 1..N` to the sources and the speakers to `dac~` at the
-configured channels, and exposes `src<i>_x|y|z|gain|type` as hvcc parameters.
-
 ## Layout
 
 | path | content |
 | --- | --- |
-| `lib/` | shared hvcc-safe abstractions: `wfs.config`, `wfs.src~`, `wfs.tap~`, `wfs.prefilter~` + `wfs.pfsection`, `wfs.dread~` |
-| `scalable/` | multichannel: `wfs.mcsystem~`, `wfs.mcvoice~`, `wfs.mcsig~`, `wfs.mcdelread4~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; classic: `wfs.system~`, `wfs.voice~`, `wfs.tapo~`, `wfs.out~`, `wfs.mon~`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
+| `lib/` | per-source abstractions: `wfs.config` (configuration store), `wfs.src~` (source state, prefilter, air damping), `wfs.prefilter~` + `wfs.pfsection` |
+| `scalable/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
-| `tools/wfsgen.py` | setup generator (JSON → config, SVG; `core` → N × M patches); stdlib only |
+| `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`, SVG), the reference for `wfs.setup`; stdlib only |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only) |
-| `tools/build_lib.py` | the generator `lib/`, `scalable/` and the demo came from (documentation; writes to `build/generated/`) |
-| `tools/pdedit.py` | small structural editor for the hand-made patches (delete/add boxes, renumber connections) |
+| `tools/pdpatch.py`, `tools/pdedit.py` | patch writer for the tests; small structural editor for the hand-made patches |
 | `examples/setups/` | ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
-| `tests/` | Pd batch tests vs. the model, scalable rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, hvcc native build test |
+| `tests/` | Pd batch tests vs. the model (all source types), engine rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, JSON loader test, benchmarks |
 | `doc/` | [architecture](doc/architecture.md), [protocol](doc/protocol.md), [setup format](doc/setup-format.md), [CPU and memory estimator](doc/performance.md) |
 
 The patches in `lib/`, `scalable/` and `examples/demo_scalable.pd` are maintained by hand. They are
-structurally static: all setup-dependent data arrives at run time, and the scalable engines rebuild their
-DSP by dynamic patching. `tools/build_lib.py` is the generator they came from; it now writes only into
-`build/generated/` for comparison. In the multichannel patches, the messages that build `[pd $0-dsp]`
-refer to object numbers inside the created subpatch: the outer layout is free, the created structure
-must stay consistent with them. Only the per-setup patches of `tools/wfsgen.py core` are generated
-(`tests/layouttest.py` checks them for overlapping boxes).
+structurally static: all setup-dependent data arrives at run time, and the engines rebuild their DSP by
+dynamic patching. The messages that build `[pd $0-dsp]` refer to object numbers inside the created
+subpatch: the outer layout is free, the created structure must stay consistent with them.
 
 The earlier prototype patches (`main_*.pd`, `wfs_*.pd`, …) are kept locally in `prototype/`; they are not
 part of the repository.
@@ -94,7 +72,7 @@ tests/docker/run.sh python3 tests/pdtest.py
 ```
 
 ```bash
-PDVER=0.57-0 tests/docker/run.sh python3 tests/scalabletest.py modules8 mc
+PDVER=0.57-0 tests/docker/run.sh python3 tests/scalabletest.py modules8
 ```
 
 The image builds Pd from source once (`tests/docker/build_pd.sh`): by default 0.56-5 with two patches
@@ -105,21 +83,19 @@ release, `PDPATCH=fix` (`catch~` fix only) or `none` the patch set.
 CPU and memory over source and speaker counts: `tests/bench_scaling.py`, fitted by
 `tools/bench_fit.py`; results and an estimator in [doc/performance.md](doc/performance.md).
 
-This needs Pd ≥ 0.56 (with the `catch~` fix for the multichannel engine) and numpy; the hvcc part also needs hvcc and a C++ compiler. The environment
-variables `PY`, `PD` and `HVCC` override the defaults. For every source type and setup, each tap's delay
-and gain in Pd (and in the hvcc build) matches `tools/wfsmodel.py` to about 1e-5.
-`tests/pd_vs_hvcc.py` compares native Pd and the hvcc build (results in
-[doc/architecture.md](doc/architecture.md#native-pd-vs-hvcc)).
+This needs Pd ≥ 0.56 (with the `catch~` fix), pdlua for the JSON tests, and numpy. The environment
+variables `PY` and `PD` override the defaults. For every source type and setup, each tap's delay and gain
+matches `tools/wfsmodel.py` to about 1e-5.
 
 ### GitLab CI
 
-`.gitlab-ci.yml` runs on `debian:trixie-slim` (Pd 0.56-5 + patches built from source with
-`tests/docker/build_pd.sh`, hvcc from PyPI) with these jobs:
+`.gitlab-ci.yml` runs on `debian:trixie-slim` (Pd 0.56-5 + patches and pdlua, built from source with
+`tests/docker/build_pd.sh` and `build_pdlua.sh`) with these jobs:
 
-* `generated-files`: the example configs must match the generator; generated cores must not have
-  overlapping boxes (the hand-made patches are only reported).
-* `pd-tests`: model, prefilter, scalable (multichannel and classic) and moving-source tests.
-* `hvcc-tests`: compile with hvcc, build and run natively, compare with the model.
-* `pd-vs-hvcc` (manual): the comparison report as an artifact.
+* `generated-files`: the example setups must match the generator; overlapping boxes in the patches are
+  reported.
+* `pd-tests`: model (all source types), prefilter, engine rebuild (single and multi-core), JSON loader,
+  I/O mapping and moving-source tests.
 
-Set the CI variable `HVCC_SPEC` to install your own hvcc fork instead of PyPI's.
+The submodule `ext/tapmatrix` is checked out by the CI (`GIT_SUBMODULE_STRATEGY: normal`); if that project
+is private, allow this project's CI job token in its settings.

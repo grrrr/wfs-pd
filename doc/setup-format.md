@@ -1,7 +1,7 @@
 # Setup description (JSON)
 
-A setup is read either by `tools/wfsgen.py` (writes `.wfs.txt`, `.conf.pd` for the hvcc core, `.svg`) or,
-in Pd, directly: `load setup.json` on `wfs.mcsystem~`, `wfs.system~` or `wfs.pdsystem~` uses `[wfs.setup]`,
+A setup is read either by `tools/wfsgen.py` (writes `.wfs.txt` and `.svg`) or, in Pd, directly:
+`load setup.json` on `wfs.mcsystem~` or `wfs.pdsystem~` uses `[wfs.setup]`,
 a pdlua object (Pd ≥ 0.56: [github.com/ben-wes/pd-lua](https://github.com/ben-wes/pd-lua), also on deken)
 with a port of the generator's geometry. Both give the same configuration (`tests/setuptest.py`); the
 `.wfs.txt` files round to 6 digits, `[wfs.setup]` sends full precision. Without pdlua only `.wfs.txt`
