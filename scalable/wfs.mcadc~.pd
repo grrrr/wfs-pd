@@ -8,13 +8,13 @@
 #X obj 10 159 + 1, f 4;
 #X obj 10 204 list prepend \$2;
 #X msg 10 249 set \$1 \$2;
-#X obj 10 339 wfs.mcin~ \$1 \$2 \$4;
+#X obj 31 342 wfs.mcin~ \$1 \$2 \$4;
 #X obj 10 384 outlet~;
+#X connect 1 0 9 0;
+#X connect 1 0 10 0;
 #X connect 2 0 5 0;
 #X connect 3 0 5 0;
 #X connect 5 0 6 0;
 #X connect 6 0 7 0;
 #X connect 7 0 8 0;
 #X connect 8 0 1 0;
-#X connect 1 0 9 0;
-#X connect 1 0 10 0;
