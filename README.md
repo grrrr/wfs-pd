@@ -23,6 +23,10 @@ directly (`load setups/modules8.json`); without it, convert them first:
 python3 tools/wfsgen.py config examples/setups/modules8.json -o examples/setups
 ```
 
+To look at a setup, open `tools/viewer/index.html` in a browser (works from `file://`, no server) and
+pick or drop one or more JSON setups: top view, front/side/3D views for setups with height, hover info
+per speaker (position, weights, taper, output channel).
+
 ```
 [wfs.mcsystem~ wfs 4 16 400]  <- namespace nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
 [load setups/x.wfs.txt(       <- relative to your patch (or setups/x.json, with pdlua)
@@ -43,7 +47,8 @@ mapping).
 | `lib/` | per-source abstractions: `wfs.config` (configuration store), `wfs.src~` (source state, prefilter, air damping), `wfs.prefilter~` + `wfs.pfsection` |
 | `scalable/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
-| `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`, SVG), the reference for `wfs.setup`; stdlib only |
+| `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`), the reference for `wfs.setup`; stdlib only |
+| `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js` |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only) |
 | `tools/pdpatch.py`, `tools/pdedit.py` | patch writer for the tests; small structural editor for the hand-made patches |
 | `examples/setups/` | ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
@@ -92,8 +97,8 @@ matches `tools/wfsmodel.py` to about 1e-5.
 `.gitlab-ci.yml` runs on `debian:trixie-slim` (Pd 0.56-5 + patches and pdlua, built from source with
 `tests/docker/build_pd.sh` and `build_pdlua.sh`) with these jobs:
 
-* `generated-files`: the example setups must match the generator; overlapping boxes in the patches are
-  reported.
+* `generated-files`: the example setups must match the generator and the viewer's JS port of it
+  (`node tools/viewer/geomtest.js`); overlapping boxes in the patches are reported.
 * `pd-tests`: model (all source types), prefilter, engine rebuild (single and multi-core), JSON loader,
   I/O mapping and moving-source tests.
 

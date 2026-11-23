@@ -1,6 +1,6 @@
 # Setup description (JSON)
 
-A setup is read either by `tools/wfsgen.py` (writes `.wfs.txt` and `.svg`) or, in Pd, directly:
+A setup is read either by `tools/wfsgen.py` (writes `.wfs.txt`) or, in Pd, directly:
 `load setup.json` on `wfs.mcsystem~` or `wfs.pdsystem~` uses `[wfs.setup]`,
 a pdlua object (Pd ≥ 0.56: [github.com/ben-wes/pd-lua](https://github.com/ben-wes/pd-lua), also on deken)
 with a port of the generator's geometry. Both give the same configuration (`tests/setuptest.py`); the
@@ -68,5 +68,8 @@ half the weight per driver and twice the aliasing frequency.
 * **Hull**: one plane per distinct speaker plane (n·x ≥ n·x0). The listening area is the region in front of
   every speaker; for non-convex layouts this is their convex intersection.
 
-The generator also writes `<name>.svg`, a top view showing circle size = weight, fill = taper, red = normal,
-grey lines = hull.
+`tools/viewer/index.html` shows a setup in the browser: open it (from `file://` as well) and pick or drop
+the JSON file. It computes the geometry with `tools/viewer/wfsgeom.js`, a port of the generator
+(`node tools/viewer/geomtest.js` checks it against the `.wfs.txt` files). Circle size = weight, fill = taper,
+colour = array, red = normal, shaded area = listening area (hull); hover a speaker for its values. Arrays
+may carry a `name` or `label`, which the viewer shows.

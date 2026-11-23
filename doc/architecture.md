@@ -3,7 +3,7 @@
 ## Layers
 
 ```
-  setup.json ──> [wfs.setup] (pdlua, in Pd)        tools/wfsgen.py (reference; offline: .wfs.txt, .svg)
+  setup.json ──> [wfs.setup] (pdlua, in Pd)        tools/wfsgen.py (reference; offline: .wfs.txt)
                        \                                /
                         configuration messages (doc/protocol.md)
                                      |

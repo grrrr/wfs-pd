@@ -3,7 +3,7 @@
 
 Turns a JSON description of the loudspeaker arrays into
   * <name>.wfs.txt   -- Pd message file, loaded at run time by the scalable system
-  * <name>.svg       -- top view of the layout (positions, normals, weights, taper)
+(tools/viewer/index.html shows the layout in a browser)
 
     python3 tools/wfsgen.py config examples/setups/rect64.json
 
@@ -366,41 +366,6 @@ def write_txt(S, path):
             f.write(line + ";\n")
 
 
-def write_svg(S, path, scale=80):
-    xs = [sp.pos[0] for sp in S["spk"]] + [S["ref"][0]]
-    ys = [sp.pos[1] for sp in S["spk"]] + [S["ref"][1]]
-    x0, x1, y0, y1 = min(xs) - 1, max(xs) + 1, min(ys) - 1, max(ys) + 1
-    W, H = (x1 - x0) * scale, (y1 - y0) * scale
-
-    def X(x): return (x - x0) * scale
-    def Y(y): return (y1 - y) * scale
-    wmax = max(sp.weight for sp in S["spk"])
-    el = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.0f}" height="{H:.0f}" '
-          f'font-family="sans-serif" font-size="9">',
-          f'<rect width="100%" height="100%" fill="white"/>']
-    for n, d in S["planes"]:  # hull lines (2D)
-        t = [-n[1], n[0]]
-        px, py = n[0] * d, n[1] * d
-        L = 50
-        el.append(f'<line x1="{X(px - t[0] * L):.1f}" y1="{Y(py - t[1] * L):.1f}" x2="{X(px + t[0] * L):.1f}" '
-                  f'y2="{Y(py + t[1] * L):.1f}" stroke="#ddd" stroke-width="0.5"/>')
-    for i, sp in enumerate(S["spk"]):
-        x, y = X(sp.pos[0]), Y(sp.pos[1])
-        r = 2 + 4 * sp.weight / wmax
-        shade = int(255 * (1 - sp.taper))
-        el.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="rgb({shade},{shade},255)" stroke="#225"/>')
-        el.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x + sp.normal[0] * 12:.1f}" y2="{y - sp.normal[1] * 12:.1f}" stroke="#c33"/>')
-        el.append(f'<text x="{x + 5:.1f}" y="{y - 5:.1f}" fill="#666">{i}</text>')
-    rx, ry = X(S["ref"][0]), Y(S["ref"][1])
-    el.append(f'<path d="M{rx - 5},{ry} L{rx + 5},{ry} M{rx},{ry - 5} L{rx},{ry + 5}" stroke="black"/>')
-    el.append(f'<text x="4" y="12">{S["name"]}: {len(S["spk"])} spk, {len(S["planes"])} hull planes, '
-              f'latency {S["d0"]:g} ms, rmin {S["rmin"]:g} m, prefilter {S["pf"]} '
-              f'(circle size = weight, fill = taper, red = normal)</text>')
-    el.append("</svg>")
-    with open(path, "w") as f:
-        f.write("\n".join(el))
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", choices=["config"])
@@ -413,7 +378,6 @@ def main(argv=None):
     out = a.outdir or os.path.join(ROOT, "build", S["name"])
     os.makedirs(out, exist_ok=True)
     write_txt(S, os.path.join(out, f"{S['name']}.wfs.txt"))
-    write_svg(S, os.path.join(out, f"{S['name']}.svg"))
     print(f"{S['name']}: {len(S['spk'])} speakers, {len(S['contours'])} contours, {len(S['planes'])} hull planes, "
           f"spacing {S['spacing']:.3f} m, latency {S['d0']:g} ms, rmin {S['rmin']:g} m, "
           f"prefilter {S['pf']}, maxdelay {S['maxdelay']} ms -> {out}")

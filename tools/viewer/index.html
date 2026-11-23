@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WFS setup viewer</title>
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<header>
+  <h1>WFS setup viewer</h1>
+  <label class="button">Open JSON…<input id="file" type="file" accept=".json,application/json" multiple hidden></label>
+  <nav id="tabs"></nav>
+  <span class="spacer"></span>
+  <label><input id="labels" type="checkbox" checked> labels</label>
+  <label><input id="showch" type="checkbox"> channels</label>
+  <label><input id="hull" type="checkbox" checked> hull</label>
+</header>
+<main>
+  <section id="views">
+    <div id="empty">
+      <p>Open a JSON setup (<code>examples/setups/*.json</code>) or drop one or more here.</p>
+      <p>The geometry is computed in the page (<code>wfsgeom.js</code>, a port of <code>tools/wfsgen.py</code>).</p>
+    </div>
+  </section>
+  <aside id="side"></aside>
+</main>
+<div id="tip" hidden></div>
+<div id="drop" hidden>drop JSON setups</div>
+<script src="wfsgeom.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

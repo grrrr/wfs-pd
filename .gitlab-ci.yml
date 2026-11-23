@@ -22,7 +22,7 @@ stages: [check, test]
 .py: &py
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends git python3 python3-numpy > /dev/null
+    - apt-get install -y -qq --no-install-recommends git python3 python3-numpy nodejs > /dev/null
 
 .pd: &pd
   before_script:
@@ -37,6 +37,7 @@ generated-files:
   <<: *py
   script:
     - for s in examples/setups/*.json; do python3 tools/wfsgen.py config "$s" -o examples/setups; done
+    - node tools/viewer/geomtest.js  # the viewer's JS port of the geometry
     - python3 tests/layouttest.py || true  # hand-made patches: report only
     - git status --porcelain -- examples/setups
     - git diff --exit-code -- examples/setups
