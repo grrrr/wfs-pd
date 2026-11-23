@@ -68,11 +68,18 @@ resizing at run time, `[snake~ sum/pick/split]`, `[receive]` with a variable nam
 **Pd bug in multichannel `catch~`** (up to at least 0.56-2): `catch~` allocates its initial buffer for
 one channel only, but `sigcatch_fixbuf()` grows it with `resizebytes()` as if it held all channels, so
 part of the buffer stays uninitialised. The first block after a `catch~` with more than one channel is
-created can therefore carry garbage (values around 1e13). In the multichannel engine this happens after
-every (re)build, on the speaker bus. It depends on the memory layout (in the tests it showed up when two
-systems run side by side). Fix: grrrr/pure-data, branch `fix/catch-uninit-buffer` (commit `816c18b`,
-[pure-data/pure-data#3062](https://github.com/pure-data/pure-data/pull/3062)). It is not in 0.57-0 yet; the
-tests and the CI apply it (`tests/docker/build_pd.sh`). Mono `catch~` is not affected.
+created can therefore carry garbage (values around 1e13) in channel 0. In the multichannel engine this
+happens after every (re)build, on the speaker bus; how much depends on the memory layout (in the tests:
+with two systems side by side, and always in `wfs.pdsystem~`). Fix: grrrr/pure-data, branch
+`fix/catch-uninit-buffer` (commit `816c18b`,
+[pure-data/pure-data#3062](https://github.com/pure-data/pure-data/pull/3062)); it is not in 0.57-0 yet.
+Mono `catch~` is not affected.
+
+`wfs.mcsystem~` works around it, so a stock Pd is fine: `[pd generate]` creates `catch~ <ns>-mcout` and
+`send~ <ns>-spk` without the cord between them, and `[pd catchfix]` connects them after two DSP blocks
+(`[bang~]`), when `catch~` has output and cleared its first buffer. The speaker bus is silent for these
+two blocks after a rebuild. The CI still builds Pd with the fix (`tests/docker/build_pd.sh`) and passes
+without it as well (`PDPATCH=none`).
 
 ### Audio in and out
 

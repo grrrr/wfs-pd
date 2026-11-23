@@ -88,7 +88,7 @@ release, `PDPATCH=fix` (`catch~` fix only) or `none` the patch set.
 CPU and memory over source and speaker counts: `tests/bench_scaling.py`, fitted by
 `tools/bench_fit.py`; results and an estimator in [doc/performance.md](doc/performance.md).
 
-This needs Pd ≥ 0.56 (with the `catch~` fix), pdlua for the JSON tests, and numpy. The environment
+This needs Pd ≥ 0.56 (a stock release is fine), pdlua for the JSON tests, and numpy. The environment
 variables `PY` and `PD` override the defaults. For every source type and setup, each tap's delay and gain
 matches `tools/wfsmodel.py` to about 1e-5.
 
