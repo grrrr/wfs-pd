@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Checks the JS port (wfsgeom.js) against the .wfs.txt files that tools/wfsgen.py writes:
-//   node tools/viewer/geomtest.js [examples/setups/*.json]
+//   node tools/viewer/geomtest.js [setups/*.json]
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const G = require("./wfsgeom.js");
 
-const dir = path.join(__dirname, "..", "..", "examples", "setups");
+const dir = path.join(__dirname, "..", "..", "setups");
 const files = process.argv.length > 2 ? process.argv.slice(2)
   : fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => path.join(dir, f));
 let fail = 0;

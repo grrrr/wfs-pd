@@ -14,8 +14,11 @@
      -> send~ <ns>-spk                M-channel speaker bus -> wfs.mcdac~ / wfs.mcmon~
 ```
 
-* **lib/** holds the per-source parts (`wfs.config`, `wfs.src~`, `wfs.prefilter~`, `wfs.pfsection`),
-  **scalable/** the engine, I/O and setup loading.
+* **`wfs~`** (top folder) is the object to use: at load it creates `wfs.mcsystem~` (argument `processes`
+  0 or missing) or `wfs.pdsystem~` (processes > 0) by dynamic patching, forwards its inlet to it and
+  sends it a loadbang. A relative `load` path is made absolute against the patch that contains
+  `[wfs~]` (`loadabs`). **lib/** holds all the abstractions: the engines, the per-source parts
+  (`wfs.config`, `wfs.src~`, `wfs.prefilter~`, `wfs.pfsection`), I/O and setup loading.
 * The engine (`wfs.mcsystem~`, Pd ≥ 0.56): one `[clone]` of `wfs.mcvoice~` per source for the control
   part and one `[tapmatrix~]` for all delays, gains and sums, with a fixed number of objects independent of
   the speaker count (see below). Speaker outputs go to one multichannel bus. The engine builds its
@@ -61,7 +64,7 @@ The target is **Pd 0.56** (multichannel `sig~` arguments, multichannel `delread4
 two patches from grrrr/pure-data: the `catch~` buffer fix below and `fix/float_interpolation`
 (single-precision 4-point interpolation, see [performance.md](performance.md)). The tests and the CI build
 0.56-5 with both (`tests/docker/build_pd.sh`). Pd 0.55 is no longer supported. Pd 0.57-0 behaves the
-same in all tests and benchmarks (±1 %); it adds objects that would simplify `scalable/` (`[clone]`
+same in all tests and benchmarks (±1 %); it adds objects that would simplify `lib/` (`[clone]`
 resizing at run time, `[snake~ sum/pick/split]`, `[receive]` with a variable name, `[list foreach]`,
 `[siginfo~]`), but none of them is needed.
 

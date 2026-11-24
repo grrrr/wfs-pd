@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that no boxes overlap in the top-level canvas of Pd patches.
 
-    python3 tests/layouttest.py [files...]   (default: lib/, scalable/ and examples/)
+    python3 tests/layouttest.py [files...]   (default: the patches in the top folder and lib/)
 
 Box sizes are estimated with Pd's metrics for font size 12 (tools/pdpatch.py);
 GUI objects (sliders, toggles, bangs, number boxes) use their stored sizes.
@@ -83,8 +83,7 @@ def check(path):
 
 
 def main():
-    files = sys.argv[1:] or sorted(glob.glob(os.path.join(ROOT, "lib", "*.pd")) + glob.glob(os.path.join(ROOT, "scalable", "*.pd"))
-                                   + glob.glob(os.path.join(ROOT, "examples", "*.pd")))
+    files = sys.argv[1:] or sorted(glob.glob(os.path.join(ROOT, "lib", "*.pd")) + glob.glob(os.path.join(ROOT, "*.pd")))
     bad = [f for f in files if not check(f)]
     print(f"{'PASS' if not bad else 'FAIL'} layout: {len(files) - len(bad)}/{len(files)} patches without overlapping boxes")
     sys.exit(1 if bad else 0)

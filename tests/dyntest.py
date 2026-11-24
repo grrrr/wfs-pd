@@ -36,7 +36,7 @@ def main():
     act = 2 if pdm else 0
     # control: wfs.pdsystem~ only takes "src <i> ..." on its inlet ([r dyn-sys]); the others listen to <ns>-<i>-ctl
     ctl = f"dyn-sys src {act}" if pdm else "wfs-0-ctl"
-    with open(os.path.join(ROOT, "examples", "setups", f"{setup}.json")) as f:
+    with open(os.path.join(ROOT, "setups", f"{setup}.json")) as f:
         S = wfsgen.build_setup(json.load(f))
     out = os.path.join(ROOT, "build", "test", f"dyn{tag.strip() and '-' + tag.strip()}-{setup}")
     os.makedirs(out, exist_ok=True)
@@ -89,9 +89,9 @@ def main():
     p.connect(dq, 0, q, 0)
     patch = os.path.join(out, "dyn.pd")
     p.save(patch)
-    scal = os.environ.get("WFS_SCALABLE") or os.path.join(ROOT, "scalable")
+    lib = os.environ.get("WFS_LIB") or os.path.join(ROOT, "lib")
     subprocess.run([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-stderr", "-path",
-                    os.path.join(ROOT, "lib"), "-path", scal, "-path", out, patch],
+                    lib, "-path", out, patch],
                    capture_output=True, text=True, timeout=300)
     x = read_wav_float(os.path.join(out, "dyn.wav")).astype(float)[int(0.15 * SR):]  # skip osc~ onset
     finite = bool(np.all(np.isfinite(x)))

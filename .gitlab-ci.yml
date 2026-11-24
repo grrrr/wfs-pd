@@ -1,5 +1,5 @@
 # GitLab CI for the Pd WFS system
-#   check: generated example configs are up to date; overlapping boxes in the patches (report only)
+#   check: every setup generates its .wfs.txt; overlapping boxes in the patches (report only)
 #   test:  Pd batch tests (Pd 0.56-5 + patches and pdlua, built from source)
 
 image: debian:trixie-slim
@@ -36,12 +36,10 @@ generated-files:
   stage: check
   <<: *py
   script:
-    - for s in examples/setups/*.json; do python3 tools/wfsgen.py config "$s" -o examples/setups; done
+    - python3 tools/wfsgen.py config setups/*.json -o build/setups     # every setup must generate
     - node tools/viewer/geomtest.js  # the viewer's JS port of the geometry
     - node tools/viewer/fieldtest.js  # ... and of the driving functions (tools/wfsmodel.py)
     - python3 tests/layouttest.py || true  # hand-made patches: report only
-    - git status --porcelain -- examples/setups
-    - git diff --exit-code -- examples/setups
 
 pd-tests:
   stage: test
@@ -52,6 +50,7 @@ pd-tests:
     - for s in irregular modules8 dome3d; do python3 tests/scalabletest.py $s; python3 tests/scalabletest.py $s pd; done
     - WFS_SPKRANGE="6 20" python3 tests/scalabletest.py modules8
     - WFS_PD_PROCS=3 WFS_TEST_SRC=2 python3 tests/scalabletest.py modules8 pd
+    - python3 tests/scalabletest.py modules8 wfs; python3 tests/scalabletest.py modules8 wfs pd
     - python3 tests/iotest.py
     - python3 tests/setuptest.py
     - for s in ring16 modules8 dome3d; do WFS_JSON=1 python3 tests/scalabletest.py $s; done

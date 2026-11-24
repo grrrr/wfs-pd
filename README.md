@@ -1,8 +1,9 @@
 # WFS in Pure Data
 
-A Wave Field Synthesis renderer for Pd (desktops, Raspberry Pi, embedded via libpd). Setups are loaded at
-run time and the engine rebuilds itself: `wfs.mcsystem~` (multichannel signals), or `wfs.pdsystem~` (the
-same engine on several cores, for large arrays). Pd ≥ 0.56 with the patches of `tests/docker/build_pd.sh`.
+A Wave Field Synthesis renderer for Pd (desktops, Raspberry Pi, embedded via libpd). The object is
+`[wfs~]` (this folder, help: `wfs~-help.pd`). Setups are loaded at run time and the engine rebuilds itself:
+`wfs.mcsystem~` (multichannel signals), or with a `processes` argument `wfs.pdsystem~` (the same engine on
+several cores, for large arrays). Pd ≥ 0.56 with the patches of `tests/docker/build_pd.sh`.
 The engine runs its delays and gains in `[tapmatrix~]`; it comes as the git submodule `ext/tapmatrix`
 (`git clone --recurse-submodules`, or `git submodule update --init`). Build or install the external for
 3–20× less CPU (`make -C ext/tapmatrix PDINCLUDEDIR=…`); otherwise its abstraction fallback with the same
@@ -15,12 +16,13 @@ as 3D surfaces, are handled by the same code.
 
 ## Quick start
 
-Open `examples/demo_scalable.pd` (it loads `setups/ring16.wfs.txt`; change the `load` message to
-switch setups). With [pdlua](https://github.com/ben-wes/pd-lua) installed, the systems load the JSON setups
-directly (`load setups/modules8.json`); without it, convert them first:
+Add this folder to Pd's search path (or `[declare -path <this folder>]`) and open `wfs~-help.pd`: it
+loads `setups/ring16.json`; change the `load` message to switch setups. JSON setups need
+[pdlua](https://github.com/ben-wes/pd-lua); without it, generate the `.wfs.txt` files (not in the
+repository) and load those:
 
 ```bash
-python3 tools/wfsgen.py config examples/setups/modules8.json -o examples/setups
+python3 tools/wfsgen.py config setups/*.json
 ```
 
 To look at a setup, open `tools/viewer/index.html` in a browser (works from `file://`, no server) and
@@ -29,12 +31,12 @@ per speaker (position, weights, taper, output channel). With WebGL2 it also simu
 of one source (pressure, level or error against the wanted field; drag the source, pick type and frequency).
 
 ```
-[wfs.mcsystem~ wfs 4 16 400]  <- namespace nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
-[load setups/x.wfs.txt(       <- relative to your patch (or setups/x.json, with pdlua)
+[wfs~ wfs 4 16 400]           <- namespace nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
+[load setups/x.json(          <- relative to your patch (or setups/x.wfs.txt, without pdlua)
 [src 0 pos 1 3 0(  [src 0 type 3(  [src 1 on 0(   ...  see doc/protocol.md
 [wfs.in~ wfs 0]       audio into source 0          [wfs.mcadc~ wfs 4 0 0]  audio inputs 1..4 -> sources 0..3
 [wfs.mcmon~ wfs]      all speaker signals (mc)     [wfs.mcdac~ wfs 0]      all speakers -> audio outputs 1..M
-[wfs.pdsystem~ wfs 32 256 400 4]  <- the same on 4 sub-processes (speakers split; + 8 blocks latency)
+[wfs~ wfs 32 256 400 4]       <- the same on 4 sub-processes (wfs.pdsystem~: speakers split; + 8 blocks latency)
 ```
 
 The engines have no `adc~`/`dac~`: audio goes in and out through the namespace's buses, and
@@ -45,18 +47,18 @@ mapping).
 
 | path | content |
 | --- | --- |
-| `lib/` | per-source abstractions: `wfs.config` (configuration store), `wfs.src~` (source state, prefilter, air damping), `wfs.prefilter~` + `wfs.pfsection` |
-| `scalable/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
+| `wfs~.pd`, `wfs~-help.pd` | the object: creates `wfs.mcsystem~` (processes 0, default) or `wfs.pdsystem~` (processes > 0); its help patch |
+| `lib/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; per source: `wfs.config` (configuration store), `wfs.src~` (source state, prefilter, air damping), `wfs.prefilter~` + `wfs.pfsection`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
 | `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`), the reference for `wfs.setup`; stdlib only |
 | `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js`; `wfsfield.js` ports the driving functions of `wfsmodel.py` (sound-field view), checked by `fieldtest.js` |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only) |
 | `tools/pdpatch.py`, `tools/pdedit.py` | patch writer for the tests; small structural editor for the hand-made patches |
-| `examples/setups/` | ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
+| `setups/` | JSON setups (the `.wfs.txt` are generated, not in git): ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
 | `tests/` | Pd batch tests vs. the model (all source types), engine rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, JSON loader test, benchmarks |
 | `doc/` | [architecture](doc/architecture.md), [protocol](doc/protocol.md), [setup format](doc/setup-format.md), [CPU and memory estimator](doc/performance.md) |
 
-The patches in `lib/`, `scalable/` and `examples/demo_scalable.pd` are maintained by hand. They are
+The patches `wfs~.pd`, `wfs~-help.pd` and those in `lib/` are maintained by hand. They are
 structurally static: all setup-dependent data arrives at run time, and the engines rebuild their DSP by
 dynamic patching. The messages that build `[pd $0-dsp]` refer to object numbers inside the created
 subpatch: the outer layout is free, the created structure must stay consistent with them.
@@ -75,6 +77,12 @@ mounted:
 
 ```bash
 tests/docker/run.sh python3 tests/pdtest.py
+```
+
+The whole suite in Docker:
+
+```bash
+tests/docker/run.sh sh -c 'PY=python3 PD=/usr/local/bin/pd sh tests/run_all.sh'
 ```
 
 ```bash
@@ -98,7 +106,7 @@ matches `tools/wfsmodel.py` to about 1e-5.
 `.gitlab-ci.yml` runs on `debian:trixie-slim` (Pd 0.56-5 + patches and pdlua, built from source with
 `tests/docker/build_pd.sh` and `build_pdlua.sh`) with these jobs:
 
-* `generated-files`: the example setups must match the generator and the viewer's JS port of it
+* `generated-files`: every setup must generate its `.wfs.txt`, the setups must match the viewer's JS port of the generator
   (`node tools/viewer/geomtest.js`), the viewer's driving functions must match `tools/wfsmodel.py`
   (`node tools/viewer/fieldtest.js`); overlapping boxes in the patches are reported.
 * `pd-tests`: model (all source types), prefilter, engine rebuild (single and multi-core), JSON loader,

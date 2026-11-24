@@ -27,7 +27,7 @@ NOUT = 12
 
 def sub_patch(path):
     p = Patch()
-    p.obj(0, 0, f"declare -path {os.path.join(ROOT, 'lib')} -path {os.path.join(ROOT, 'scalable')}")
+    p.obj(0, 0, f"declare -path {os.path.join(ROOT, 'lib')}")
     p.obj(0, 0, "wfs.config io 8 1")
     sg = p.obj(0, 0, "sig~ 1 2 3 4 5 6 7 8")
     sd = p.obj(0, 0, "send~ io-spk 8")

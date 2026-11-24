@@ -142,8 +142,8 @@ def pd_patch(engine, S, N, T, moving, cfg, path):
 
 
 def run_pd(path, PD):
-    return measure([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-path", os.path.join(ROOT, "lib"),
-                    "-path", os.environ.get("WFS_SCALABLE") or os.path.join(ROOT, "scalable"), path])
+    return measure([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR),
+                    "-path", os.environ.get("WFS_LIB") or os.path.join(ROOT, "lib"), path])
 
 
 def load_results():
@@ -243,7 +243,7 @@ def mixed(T):
                 # [cpu (all processes) per second, rss, wall-clock per second, busiest process per second]
                 if os.path.isdir("/proc") and eng == "wfs.pdsystem~":
                     per = measure_procs([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-path", os.path.join(ROOT, "lib"),
-                                         "-path", os.path.join(ROOT, "scalable"), pth])
+                                         pth])
                     t = sum(per.values()) + e_t
                     busiest = max(per.values()) / T
                 else:

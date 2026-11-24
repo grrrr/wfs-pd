@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the JS port of the driving functions (wfsfield.js) against tools/wfsmodel.py:
 // taps of point, focused, plane and auto sources, and the synthesised field at a few points.
-//   node tools/viewer/fieldtest.js [examples/setups/*.json]     (python: $PY, default python3)
+//   node tools/viewer/fieldtest.js [setups/*.json]     (python: $PY, default python3)
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -10,7 +10,7 @@ const G = require("./wfsgeom.js");
 const F = require("./wfsfield.js");
 
 const root = path.join(__dirname, "..", "..");
-const dir = path.join(root, "examples", "setups");
+const dir = path.join(root, "setups");
 const files = process.argv.length > 2 ? process.argv.slice(2)
   : fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => path.join(dir, f));
 const SOURCES = [
