@@ -72,4 +72,6 @@ half the weight per driver and twice the aliasing frequency.
 the JSON file. It computes the geometry with `tools/viewer/wfsgeom.js`, a port of the generator
 (`node tools/viewer/geomtest.js` checks it against the `.wfs.txt` files). Circle size = weight, fill = taper,
 colour = array, red = normal, shaded area = listening area (hull); hover a speaker for its values. Arrays
-may carry a `name` or `label`, which the viewer shows.
+may carry a `name` or `label`, which the viewer shows. The sound-field view (WebGL2) shows the monochromatic
+field of one source in the horizontal plane through `ref`, with the driving functions of `tools/wfsmodel.py`
+(ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`).

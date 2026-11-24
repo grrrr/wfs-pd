@@ -1,4 +1,5 @@
-// WFS setup viewer: JSON setups -> top view, front/side/3D views, hover info. Needs wfsgeom.js.
+// WFS setup viewer: JSON setups -> top view, front/side/3D views, hover info, simulated sound field.
+// Needs wfsgeom.js and wfsfield.js (the sound field needs WebGL2).
 // API for other pages or scripts: WFSViewer.load(spec, filename) shows a parsed JSON setup.
 (function () {
   "use strict";
@@ -11,6 +12,8 @@
   const files = []; // {name, spec, S, error}
   let cur = -1, hover = -1, hoverArray = -1;
   let orbit = { az: -30, el: 25 };
+  // sound field: shared settings, and one canvas + WebGL renderer reused across renders
+  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, canvas: null, gl: null, err: null, view: null };
 
   // ---------------------------------------------------------------- loading
   function load(spec, filename) {
@@ -96,6 +99,9 @@
     const zs = S.spk.map((s) => s.pos[2]);
     const hasZ = Math.max(...zs) - Math.min(...zs) > 1e-6 || S.dim === 1;
     const v = [{ id: "top", title: "top view (x → , y ↑)", map: (p) => [p[0], p[1]], ax: ["x", "y"] }];
+    if ($("field").checked)
+      v.push({ id: "field", title: `sound field at z = ${+S.ref[2].toFixed(3)} m (drag the source)`, field: true,
+        map: (p) => [p[0], p[1]], ax: ["x", "y"] });
     if (hasZ) {
       v.push({ id: "orbit", title: "3D (drag to rotate)", orbit: true, map: orbitMap });
       v.push({ id: "front", title: "front view (x → , z ↑)", map: (p) => [p[0], p[2]], ax: ["x", "z"] });
@@ -113,6 +119,7 @@
   function render() {
     const views = $("views");
     views.textContent = "";
+    fld.view = null;
     const f = files[cur];
     renderSide(f);
     if (!f || f.error) {
@@ -128,7 +135,7 @@
     // create all boxes first, so that they have their final size when drawn
     const boxes = defs.map((v) => {
       const box = document.createElement("div");
-      box.className = "view" + (v.orbit ? " orbit" : "");
+      box.className = "view" + (v.orbit ? " orbit" : "") + (v.field ? " field" + (defs.length > 2 ? " tall" : "") : "");
       box.dataset.id = v.id;
       const h = document.createElement("h2");
       h.textContent = v.title;
@@ -155,12 +162,17 @@
       const m = pts.map(v.map);
       [u0, u1] = [Math.min(...m.map((p) => p[0])), Math.max(...m.map((p) => p[0]))];
       [v0, v1] = [Math.min(...m.map((p) => p[1])), Math.max(...m.map((p) => p[1]))];
+      if (v.field) { // room around the array for the source
+        const e = 0.25 * Math.max(u1 - u0, v1 - v0, 1);
+        [u0, u1, v0, v1] = [u0 - e, u1 + e, v0 - e, v1 + e];
+      }
     }
     const pad = 36, mU = Math.max(u1 - u0, 0.5), mV = Math.max(v1 - v0, 0.5);
     const sc = Math.min((W - 2 * pad) / mU, (H - 2 * pad - 14) / mV);
     const cu = 0.5 * (u0 + u1), cv = 0.5 * (v0 + v1);
     const X = (u) => W / 2 + (u - cu) * sc, Y = (vv) => H / 2 + 7 - (vv - cv) * sc;
     const P = (p) => { const m = v.map(p); return [X(m[0]), Y(m[1]), m[2] || 0]; };
+    if (v.field) fieldCanvas(box, svg, f, { W, H, sc, cu, cv });
 
     // grid (1 m, or 0.5 m for small setups) and axes
     const ga = el("g", {}, svg);
@@ -246,6 +258,7 @@
       if (showLabels && (i % lstep === 0 || i === hover)) txt(showCh ? `${s.channel}` : `${i}`, x + 5, y - 5, "", gs);
     }
 
+    if (v.field) fieldOverlay(box, svg, f, X, Y);
     if (v.orbit) {
       let drag = null;
       svg.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, orbit.az, orbit.el]; svg.setPointerCapture(e.pointerId); });
@@ -269,6 +282,129 @@
     box.appendChild(box.querySelector("h2"));
   }
 
+  // ---------------------------------------------------------------- sound field
+  function defaultSource(S) {
+    const xs = S.spk.map((s) => s.pos[0]), ys = S.spk.map((s) => s.pos[1]);
+    const ext = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1);
+    // behind the front (largest y) of the array, a bit off the centre line
+    return WFSField.source({ pos: [S.ref[0] + 0.1 * ext, Math.max(...ys) + 0.2 * ext, S.ref[2]] });
+  }
+
+  function cssColor(name) {
+    const c = document.createElement("canvas").getContext("2d");
+    c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#fff";
+    const h = c.fillStyle; // #rrggbb
+    return [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255);
+  }
+
+  // the canvas behind the svg of the field view, sized to the box; m: mapping of drawView
+  function fieldCanvas(box, svg, f, m) {
+    if (!f.src) { // first view of a setup: start below the aliasing frequency
+      f.src = defaultSource(f.S);
+      f.freq = Math.max(50, Math.min(1000, Math.round(0.6 * f.S.c / (2 * f.S.spacing) / 10) * 10));
+    }
+    fld.f = f.freq;
+    if (!fld.canvas && !fld.err) {
+      fld.canvas = document.createElement("canvas");
+      try { fld.gl = WFSField.Renderer(fld.canvas); } catch (e) { fld.err = String(e.message || e); }
+    }
+    fld.view = { box, svg, f, m };
+    if (fld.err) {
+      const d = document.createElement("div");
+      d.className = "fieldinfo";
+      d.textContent = "no sound field: " + fld.err;
+      box.appendChild(d);
+      return;
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    fld.canvas.width = Math.round(m.W * dpr);
+    fld.canvas.height = Math.round(m.H * dpr);
+    box.insertBefore(fld.canvas, svg);
+  }
+
+  function fieldUpdate() {
+    const V = fld.view;
+    if (!V || fld.err || !V.box.isConnected) return;
+    const { f, m } = V, S = f.S;
+    // world rectangle of the box (inverse of X/Y in drawView)
+    const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
+    const params = WFSField.sourceParams(S, f.src);
+    fld.gl.set({ S, params, f: fld.f, rect, z: S.ref[2], mode: fld.mode, mid: cssColor("--bg") });
+    fld.gl.draw(fld.phase || 0);
+    const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
+    const fal = S.c / (2 * S.spacing);
+    V.info.textContent = `source ${f.src.pos.slice(0, 2).map((v) => fx(v, 2)).join(", ")} m: ${sig} · ` +
+      `aliasing ≳ ${Math.round(fal)} Hz` + (V.probe ? " · " + V.probe : "");
+  }
+
+  function fieldAnimate(t) {
+    fld.raf = 0;
+    if (!fld.view || !fld.view.box.isConnected || fld.err || !fld.anim || fld.mode !== 0) return;
+    fld.phase = (t / 1000) * 2 * Math.PI * 0.5; // half a cycle per second, whatever the frequency
+    fld.gl.draw(fld.phase);
+    fld.raf = requestAnimationFrame(fieldAnimate);
+  }
+  function fieldStart() {
+    fieldUpdate();
+    if (!fld.raf && fld.anim && fld.mode === 0) fld.raf = requestAnimationFrame(fieldAnimate);
+  }
+
+  // source marker, controls, readout and dragging of the field view
+  function fieldOverlay(box, svg, f, X, Y) {
+    if (fld.err) return;
+    const V = fld.view, m = V.m, S = f.S;
+    const world = (e) => {
+      const r = svg.getBoundingClientRect();
+      return [m.cu + (e.clientX - r.left - m.W / 2) / m.sc, m.cv + (m.H / 2 + 7 - (e.clientY - r.top)) / m.sc, S.ref[2]];
+    };
+    const mk = el("g", {}, svg);
+    const place = () => {
+      mk.textContent = "";
+      const [x, y] = [X(f.src.pos[0]), Y(f.src.pos[1])];
+      if (fld.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
+        const dx = X(S.ref[0]) - x, dy = Y(S.ref[1]) - y, l = Math.hypot(dx, dy) || 1;
+        el("path", { d: `M${x},${y}l${(dx / l) * 30},${(dy / l) * 30}`, class: "srcdir" }, mk);
+      }
+      el("circle", { cx: x, cy: y, r: 6, class: "src" }, mk);
+    };
+    place();
+    const ctl = document.createElement("div");
+    ctl.className = "fieldctl";
+    const opt = (list, cur) => list.map((n, k) => `<option value="${k}"${k === cur ? " selected" : ""}>${n}</option>`).join("");
+    ctl.innerHTML = `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
+      `<input data-k="f" type="range" min="0" max="1000" title="frequency" value="${Math.round(1000 * Math.log(fld.f / 50) / Math.log(100))}">` +
+      `<span class="fval">${Math.round(fld.f)} Hz</span>` +
+      `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error"], fld.mode)}</select>` +
+      `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>`;
+    box.appendChild(ctl);
+    ctl.addEventListener("input", (e) => {
+      const k = e.target.dataset.k;
+      if (k === "f") { fld.f = f.freq = 50 * 100 ** (e.target.value / 1000); ctl.querySelector(".fval").textContent = `${Math.round(fld.f)} Hz`; }
+      else if (k === "anim") fld.anim = e.target.checked;
+      else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
+      fieldStart();
+    });
+    V.info = document.createElement("div");
+    V.info.className = "fieldinfo";
+    box.appendChild(V.info);
+    f.src.type = fld.type;
+    let drag = false;
+    svg.addEventListener("pointerdown", (e) => {
+      drag = true; svg.setPointerCapture(e.pointerId);
+      f.src.pos = world(e); place(); fieldUpdate();
+    });
+    svg.addEventListener("pointermove", (e) => {
+      const x = world(e);
+      if (drag) { f.src.pos = x; place(); }
+      const q = fld.gl.probe(x);
+      V.probe = q && `at ${fx(x[0], 2)}, ${fx(x[1], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB`;
+      fieldUpdate();
+    });
+    svg.addEventListener("pointerup", () => { drag = false; });
+    svg.addEventListener("pointerleave", () => { V.probe = null; });
+    fieldStart();
+  }
+
   // ---------------------------------------------------------------- hover
   function setHover(i, e) {
     hover = i;
@@ -289,6 +425,10 @@
       ["to ref", `${fx(dref)} m`],
     ];
     if (s.contour !== undefined) rows.splice(1, 0, ["contour", String(s.contour)]);
+    if (fld.view && f.src) {
+      const [d, g] = WFSField.tap(WFSField.sourceParams(f.S, f.src), WFSField.speakers(f.S)[i]);
+      rows.push(["source tap", g ? `${fx(d - f.S.d0, 3)} ms re d0, gain ${fx(g, 4)}` : "off"]);
+    }
     tip.innerHTML = `<b>speaker ${i}</b><table>` + rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("") + "</table>";
     tip.hidden = false;
     if (e) moveTip(e);
@@ -346,6 +486,12 @@
     h += '<h3>legend</h3><p class="legend">circle size = spacing weight, fill = taper (faint = tapered), ' +
       "colour = array, red = normal, + = reference point, shaded area = listening area (hull) at the height of ref, " +
       "dashed = hull lines (2.5D). Hover a speaker for details, an array row to highlight it.</p>";
+    if ($("field").checked)
+      h += '<p class="legend">sound field: monochromatic field of one source, synthesised by monopoles with the ' +
+        "driving functions of tools/wfsmodel.py (port: wfsfield.js), in the horizontal plane through ref. " +
+        "pressure = real part, ±1.5 × the value at ref (red/blue); level = dB re ref (−30…+10); error = dB of the " +
+        "difference to the wanted field, both normalised at ref (−40…0; focused sources: wanted only beyond the focus). " +
+        "Aliasing starts around c / (2 · spacing). The prefilter is left out (the same factor everywhere).</p>";
     h += `<p class="legend">file: ${esc(f.name)}</p>`;
     side.innerHTML = h;
     side.querySelectorAll(".arr").forEach((r) => {
@@ -361,7 +507,7 @@
   document.body.appendChild(tpl);
 
   $("file").addEventListener("change", (e) => { loadFiles(e.target.files); e.target.value = ""; });
-  ["labels", "showch", "hull"].forEach((id) => $(id).addEventListener("change", render));
+  ["labels", "showch", "hull", "field"].forEach((id) => $(id).addEventListener("change", render));
   let dragDepth = 0;
   addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("drop").hidden = false; });
   addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });

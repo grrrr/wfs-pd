@@ -38,6 +38,7 @@ generated-files:
   script:
     - for s in examples/setups/*.json; do python3 tools/wfsgen.py config "$s" -o examples/setups; done
     - node tools/viewer/geomtest.js  # the viewer's JS port of the geometry
+    - node tools/viewer/fieldtest.js  # ... and of the driving functions (tools/wfsmodel.py)
     - python3 tests/layouttest.py || true  # hand-made patches: report only
     - git status --porcelain -- examples/setups
     - git diff --exit-code -- examples/setups

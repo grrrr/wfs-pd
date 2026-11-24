@@ -25,7 +25,8 @@ python3 tools/wfsgen.py config examples/setups/modules8.json -o examples/setups
 
 To look at a setup, open `tools/viewer/index.html` in a browser (works from `file://`, no server) and
 pick or drop one or more JSON setups: top view, front/side/3D views for setups with height, hover info
-per speaker (position, weights, taper, output channel).
+per speaker (position, weights, taper, output channel). With WebGL2 it also simulates the sound field
+of one source (pressure, level or error against the wanted field; drag the source, pick type and frequency).
 
 ```
 [wfs.mcsystem~ wfs 4 16 400]  <- namespace nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)
@@ -48,7 +49,7 @@ mapping).
 | `scalable/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
 | `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`), the reference for `wfs.setup`; stdlib only |
-| `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js` |
+| `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js`; `wfsfield.js` ports the driving functions of `wfsmodel.py` (sound-field view), checked by `fieldtest.js` |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only) |
 | `tools/pdpatch.py`, `tools/pdedit.py` | patch writer for the tests; small structural editor for the hand-made patches |
 | `examples/setups/` | ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
@@ -98,7 +99,8 @@ matches `tools/wfsmodel.py` to about 1e-5.
 `tests/docker/build_pd.sh` and `build_pdlua.sh`) with these jobs:
 
 * `generated-files`: the example setups must match the generator and the viewer's JS port of it
-  (`node tools/viewer/geomtest.js`); overlapping boxes in the patches are reported.
+  (`node tools/viewer/geomtest.js`), the viewer's driving functions must match `tools/wfsmodel.py`
+  (`node tools/viewer/fieldtest.js`); overlapping boxes in the patches are reported.
 * `pd-tests`: model (all source types), prefilter, engine rebuild (single and multi-core), JSON loader,
   I/O mapping and moving-source tests.
 
