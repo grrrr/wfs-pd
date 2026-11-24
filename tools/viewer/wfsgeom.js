@@ -1,6 +1,6 @@
 // WFS setup geometry: JSON setup -> speakers, weights, normals, hull, global values.
 // A port of build_setup() in tools/wfsgen.py (the reference; see doc/setup-format.md).
-// tools/viewer/geomtest.js checks it against the .wfs.txt files that wfsgen.py writes.
+// tools/viewer/geomtest.js checks it against the .wfs.txt files that wfsgen.py writes (it runs wfsgen.py).
 //
 // Plain script, no dependencies: in a browser it defines the global `WFSGeom`, in node it is a module.
 //   const S = WFSGeom.buildSetup(spec);   // spec = parsed JSON setup
