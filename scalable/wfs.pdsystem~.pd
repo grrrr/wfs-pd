@@ -1,4 +1,4 @@
-#N canvas -228 -904 1352 815 12;
+#N canvas -225 -1150 1811 1077 12;
 #X text 14 13 wfs.pdsystem~ <namespace> <nsrc> <nspk> <maxdelay-ms> [processes] [fifo] -- wfs.mcsystem~ on several cores: the speakers are split into groups \, each group runs in its own Pd sub-process ([pd~] with wfs.pdsub.pd \, all sources \, 'spkrange' of the setup). Same messages and buses as wfs.mcsystem~ (wfs.in~ / wfs.mcadc~ in \, wfs.mcmon~ / wfs.mcdac~ out). processes: default 2 [pd~] adds fifo + 3 blocks of latency (fifo default 5: 8 blocks = 10.7 ms at 48 kHz)., f 76;
 #X text 10 133 messages: load <file.wfs.txt> \, reload \, build <nsrc> <nspk> <maxdelay> \, src <i> <message...>, f 72;
 #X obj 10 176 inlet;
@@ -6,11 +6,11 @@
 #X obj 629 53 wfs.mcsystem~ \$1 0 \$3 \$4;
 #X text 36 419 0 sources: configuration (arrays \, <ns>-built \, <ns>-spk-load) and the output bus (catch~ <ns>-mcout -> send~ <ns>-spk), f 35;
 #X obj 190 332 f \$2;
-#X obj 232 333 f \$4;
-#X obj 1200 526 f 1, f 4;
-#X text 1448 572 sources / max. delay / speakers per group;
+#X obj 271 342 f \$4;
+#X obj 1184 506 f 1, f 4;
+#X text 1463 708 sources / max. delay / speakers per group;
 #X obj 486 438 symbol;
-#X text 1528 544 absolute path of the setup;
+#X text 496 421 absolute path of the setup;
 #X obj 10 613 s \$0-all;
 #X text 8 635 to all groups;
 #X obj 107 265 t a a, f 6;
@@ -53,9 +53,9 @@
 #X obj 1288 292 f \$5;
 #X obj 1290 315 moses 1;
 #X msg 1291 339 2, f 2;
-#X obj 1292 401 expr ceil(max($f2 \, 1)/$f1) \; ceil(max($f2 \, 1)/ceil(max($f2 \, 1)/$f1)), f 41;
+#X obj 1291 403 expr ceil(max($f2 \, 1)/$f1) \; ceil(max($f2 \, 1)/ceil(max($f2 \, 1)/$f1)), f 41;
 #X obj 1255 546 f, f 4;
-#X text 1525 514 number of groups;
+#X text 1490 727 number of groups;
 #X obj 1114 235 t b b b, f 8;
 #X obj 993 929 f \$6;
 #X text 1035 929 fifo [blocks] (default 5);
@@ -212,6 +212,10 @@
 #X obj 629 27 r \$0-mcsys;
 #X obj 537 326 s \$0-mcsys;
 #X obj 32 480 s \$0-mcsys;
+#X text 1217 505 ???;
+#X text 1287 546 ???;
+#X text 223 335 ???;
+#X text 303 343 ???;
 #X connect 2 0 3 0;
 #X connect 3 0 36 0;
 #X connect 3 1 14 0;
