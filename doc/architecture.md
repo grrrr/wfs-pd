@@ -3,34 +3,30 @@
 ## Layers
 
 ```
-            tools/wfsgen.py  (JSON setup -> weights, normals, taper, hull, latency, prefilter)
-                 |                                   |
-        <name>.conf.pd (msg box)            <name>.wfs.txt (run-time file)
-                 |                                   |
-  CORE (hvcc-safe, fixed N x M)            SCALABLE (vanilla Pd, rpi / desktop)
-  <name>.main.pd -> <name>.core~           wfs.system~ <nsrc> <nspk> <maxdel>
-     N x <name>.voice~ (generated)            [clone wfs.voice~]  + dynamic re-patching
-         wfs.src~ + M x wfs.tap~                  wfs.src~ + [clone wfs.tapo~] (tap + throw~)
-                                              [clone wfs.out~] (catch~ -> dac~, s~ monitor)
-                 \                                  /
-                  shared library lib/ (hvcc-safe vanilla only)
-                  wfs.config  wfs.src~  wfs.tap~  wfs.prefilter~  wfs.dread~
+  setup.json ──> [wfs.setup] (pdlua, in Pd)        tools/wfsgen.py (reference; offline: .wfs.txt)
+                       \                                /
+                        configuration messages (doc/protocol.md)
+                                     |
+  wfs.mcsystem~ <ns> <nsrc> <nspk> <maxdel>     (wfs.pdsystem~: K copies in [pd~], speakers split)
+     wfs.config                       configuration store (speakers, hull, globals)
+     [clone wfs.mcvoice~]             per source: wfs.src~ (state, prefilter, air damping) + [pd calc]
+     [tapmatrix~ N M maxdel ramp]     all delays, gains and sums (external or abstraction fallback)
+     -> send~ <ns>-spk                M-channel speaker bus -> wfs.mcdac~ / wfs.mcmon~
 ```
 
-* **lib/** contains only objects heavy supports: no `[list]`, `[clone]`, `[vline~]`, `[value]`, `[text]`,
-  `[switch~]` or dynamic patching. Both variants use these abstractions unchanged.
-* **Core**: `wfsgen.py core` writes an explicit N × M patch with `adc~` inputs, `dac~` outputs at the
-  configured channels, and `@hv_param` receivers `src<i>_x|y|z|gain|type`. It is tested in Pd and
-  compiled with hvcc (C++ build run natively against the reference model).
-* **Scalable, multichannel** (`wfs.mcsystem~`, target Pd ≥ 0.56): one `[clone]` of `wfs.mcvoice~` per
-  source for the control part and one `[tapmatrix~]` (external, or an abstraction fallback) for all
-  delays, gains and sums, with a fixed number of objects independent of the speaker count (see below).
-  Speaker outputs go to one multichannel bus.
-* **Scalable, classic** (`wfs.system~`, Pd ≥ 0.51): one tap abstraction per source and speaker; for older
-  Pd versions. Both engines build their `[clone]`s by dynamic patching and rebuild when a loaded setup
-  has a different speaker count. A voice switched off with `on 0` stops its DSP (`[switch~]`).
-  Loadbang doesn't reach dynamically created clones, so the engine broadcasts `wfs-built` after every
-  build: voices switch on, outputs set their `dac~` channel, and `wfs.in~`/`wfs.mon~` re-bind.
+* **lib/** holds the per-source parts (`wfs.config`, `wfs.src~`, `wfs.prefilter~`, `wfs.pfsection`),
+  **scalable/** the engine, I/O and setup loading.
+* The engine (`wfs.mcsystem~`, Pd ≥ 0.56): one `[clone]` of `wfs.mcvoice~` per source for the control
+  part and one `[tapmatrix~]` for all delays, gains and sums, with a fixed number of objects independent of
+  the speaker count (see below). Speaker outputs go to one multichannel bus. The engine builds its
+  `[clone]` by dynamic patching and rebuilds when a loaded setup has a different speaker count. A voice
+  switched off with `on 0` stops its DSP (`[switch~]`). Loadbang doesn't reach dynamically created clones,
+  so the engine broadcasts `wfs-built` after every build: voices switch on, and the I/O objects re-bind.
+* Until 2026-11 there were also a fixed-size core for hvcc (generated N × M patches) and a classic engine
+  with one tap abstraction per source and speaker (`wfs.system~`, for Pd < 0.56). Both were removed:
+  hvcc was not faster than Pd (see [performance.md](performance.md#findings)), its code grows with N · M,
+  and embedded targets and plugins are covered by libpd; the classic engine is superseded by
+  `tapmatrix~` and its fallback.
 
 ### Multichannel voice (`wfs.mcvoice~`) and the tap matrix (`tapmatrix~`)
 
@@ -40,8 +36,8 @@ outputs. The source signals come as one N-channel signal from the voices (`wfs.m
 prefiltered, air-damped signal of `wfs.src~` to its `outlet~`; `[clone -do]` stacks them), the outputs go
 to `throw~ <ns>-mcout`.
 
-The voice does only the control part. On every source update, a loop over the speakers evaluates the same
-exprs as `wfs.tap~`, stores the targets in the arrays `$0-dT`/`$0-gT` and sends one message to
+The voice does only the control part. On every source update, a loop over the speakers (`[pd calc]`, the
+formulas of `tap()` in `tools/wfsmodel.py`) evaluates the delay and gain of every speaker, stores the targets in the arrays `$0-dT`/`$0-gT` and sends one message to
 `<ns>-tm`:
 
 * `row <src> <ramp> <delay-array> <gain-array>`: all M taps of the source ramp linearly to the targets
@@ -51,14 +47,15 @@ exprs as `wfs.tap~`, stores the targets in the arrays `$0-dT`/`$0-gT` and sends 
   crossfades whole panners too). Updates arriving during a jump only replace the pending targets.
 * `get <src> <delay-array> <gain-array>`: reads back the current (ramping) values, used by the jump test.
 
-`tapmatrix~` is an external (repository `tapmatrix`; NEON paths and an optional q15 engine). If it is not
-installed, `scalable/tapmatrix~.pd` takes its place: an abstraction with the same arguments and messages
-(`wfs.tmin~` = delay lines, `wfs.tmout~` = one output, `wfs.tmtap~` = one tap with `line~` ramps and the
-dip-and-jump). It matches the external within float rounding, with identical latency (tapmatrix'
-`tests/msgtest.py` runs on both). `wfs.mcsystem~` declares `-stdlib tapmatrix~`: Pd looks for binaries
-and abstractions per search path, so without it the abstraction next to the patch would win over the
-binary in `extra/`. The external is 3–20× faster (see [performance.md](performance.md)); the tests and
-the CI use the fallback.
+`tapmatrix~` is an external (repository `tapmatrix`, the git submodule `ext/tapmatrix`; NEON paths, an
+optional q15 engine, float or double). The repository also holds its abstraction fallback
+`tapmatrix~.pd` with the same arguments and messages (`tapmatrix.in~` = delay lines, `tapmatrix.out~` =
+one output, `tapmatrix.tap~` = one tap with `line~` ramps and the dip-and-jump). It matches the external
+within float rounding, with identical latency (tapmatrix' `tests/msgtest.py` runs on both).
+`wfs.mcsystem~` declares `-stdlib tapmatrix~ -path ../ext/tapmatrix`: an installed binary first, then the
+submodule's folder, where a binary built there wins over the abstraction (Pd tries binaries before
+abstractions within one folder, but goes folder by folder). The external is 3–20× faster (see
+[performance.md](performance.md)); the tests and the CI use the fallback.
 
 The target is **Pd 0.56** (multichannel `sig~` arguments, multichannel `delread4~` and `tabread~`), with
 two patches from grrrr/pure-data: the `catch~` buffer fix below and `fix/float_interpolation`
@@ -66,23 +63,28 @@ two patches from grrrr/pure-data: the `catch~` buffer fix below and `fix/float_i
 0.56-5 with both (`tests/docker/build_pd.sh`). Pd 0.55 is no longer supported. Pd 0.57-0 behaves the
 same in all tests and benchmarks (±1 %); it adds objects that would simplify `scalable/` (`[clone]`
 resizing at run time, `[snake~ sum/pick/split]`, `[receive]` with a variable name, `[list foreach]`,
-`[siginfo~]`), but none of them is needed. `wfs.mcsig~` and `wfs.mcdelread4~` are thin wrappers
-around the native objects.
+`[siginfo~]`), but none of them is needed.
 
 **Pd bug in multichannel `catch~`** (up to at least 0.56-2): `catch~` allocates its initial buffer for
 one channel only, but `sigcatch_fixbuf()` grows it with `resizebytes()` as if it held all channels, so
 part of the buffer stays uninitialised. The first block after a `catch~` with more than one channel is
-created can therefore carry garbage (values around 1e13). In the multichannel engine this happens after
-every (re)build, on the speaker bus. It depends on the memory layout (in the tests it showed up when two
-systems run side by side). Fix: grrrr/pure-data, branch `fix/catch-uninit-buffer` (commit `816c18b`,
-[pure-data/pure-data#3062](https://github.com/pure-data/pure-data/pull/3062)). It is not in 0.57-0 yet; the
-tests and the CI apply it (`tests/docker/build_pd.sh`). Mono `catch~` (classic engine) is not affected.
+created can therefore carry garbage (values around 1e13) in channel 0. In the multichannel engine this
+happens after every (re)build, on the speaker bus; how much depends on the memory layout (in the tests:
+with two systems side by side, and always in `wfs.pdsystem~`). Fix: grrrr/pure-data, branch
+`fix/catch-uninit-buffer` (commit `816c18b`,
+[pure-data/pure-data#3062](https://github.com/pure-data/pure-data/pull/3062)); it is not in 0.57-0 yet.
+Mono `catch~` is not affected.
+
+`wfs.mcsystem~` works around it, so a stock Pd is fine: `[pd generate]` creates `catch~ <ns>-mcout` and
+`send~ <ns>-spk` without the cord between them, and `[pd catchfix]` connects them after two DSP blocks
+(`[bang~]`), when `catch~` has output and cleared its first buffer. The speaker bus is silent for these
+two blocks after a rebuild. The CI still builds Pd with the fix (`tests/docker/build_pd.sh`) and passes
+without it as well (`PDPATCH=none`).
 
 ### Audio in and out
 
 The scalable engines contain no `adc~`/`dac~`. Sources are fed through `throw~ <ns>-in-<i>` (`wfs.in~`,
-`wfs.mcin~`), and all engines send the M speaker signals as one multichannel signal `send~ <ns>-spk`
-(the classic engine via `clone -do wfs.out~`). `wfs.mcadc~ <ns> <n> [offset] [first]` and
+`wfs.mcin~`), and the engine sends the M speaker signals as one multichannel signal `send~ <ns>-spk`. `wfs.mcadc~ <ns> <n> [offset] [first]` and
 `wfs.mcdac~ <ns> [offset]` connect these buses to the sound card; `wfs.mcdac~` applies the setup's
 `out j ch` mapping plus the offset (it rebuilds its `dac~` after every engine build and setup load). The
 same engine can therefore run inside a `[pd~]` sub-process, on another machine behind a network bridge,
@@ -108,37 +110,34 @@ by sources over 2 processes 63 % / 163 %, over 4 processes 74 % / 239 %. Speaker
 ### Per source (`wfs.src~`)
 
 ```
-inlet~ -> wfs.prefilter~ -> lop~ (air damping) -> delwrite~ wfs-<i>-d <maxdelay>
+inlet~ -> wfs.prefilter~ -> lop~ (air damping) -> outlet~ (-> tapmatrix~ input i)
 control -> state [pack] (30 values) -> pass 1: hull distance, normal/focused decision (hysteresis)
-                                    -> pass 2: one list per update  [s wfs-<i>-tap]
+                                    -> pass 2: one list per update  [s <ns>-<i>-tap]
 ```
 
 All source-level math (distance law, focus direction, plane-wave direction, normalisation constant)
-happens once per update in `[expr]`s fed by the state list. The taps receive a single 14-element list.
+happens once per update in `[expr]`s fed by the state list. The voice receives a single 14-element list.
 
-### Per source × speaker (`wfs.tap~`)
+### Per source × speaker (`[pd calc]` in `wfs.mcvoice~`)
 
-The speaker geometry sits in the cold inlets of six `[expr]`s, loaded from tables on `wfs-spk-load`. Each
-source update runs these exprs (r, ⟨x0−xs, n0⟩, focus window, delay, sigma, gain), then:
+The speaker geometry comes from the configuration tables. Each source update evaluates, per speaker, r,
+⟨x0−xs, n0⟩, the focus window, delay, sigma and gain, and then decides for the whole source:
 
-* small changes: `line~` ramps of delay and gain over `ramp` ms (Doppler);
-* large jumps (|Δdelay| > ramp·maxdoppler, `doppler 0`, or a normal↔focused switch): **dip-and-jump**.
-  The gain fades to 0 over `xfade`, the delay jumps, and the gain fades in. Updates arriving during a dip
-  only update the targets. (Implemented with `[del]` and `line~`, because hvcc has no `vline~`.)
-* the signal path is `wfs.dread~` (delay-line reader: Pd `delread4~` = 4-point; hvcc = linear) → `*~`.
-
-Each expr of `wfs.tap~` lives in its own subpatch (`distance`, `projection`, `focus-window`, `delay`,
-`gain`, `sigma`, `update-mode`), which documents its inputs and formula.
+* small changes: `row`, `tapmatrix~` ramps delays and gains over `ramp` ms (Doppler);
+* large jumps (|Δdelay| > ramp·maxdoppler, `doppler 0`, or a normal↔focused switch): `jump`,
+  **dip-and-jump**: the gains fade to 0 over `xfade`, the delays jump, and the gains fade in. Updates
+  arriving during a dip only update the targets.
+* the signal path is `tapmatrix~`: 4-point interpolation as `delread4~`, × gain, summed per speaker.
 
 ### Prefilter (`wfs.prefilter~`)
 
 Four `biquad~` sections in series. `[wfs.pfsection b]` computes the coefficients of section b: corner
 frequencies, z-plane positions by matched z, then g and the five coefficients, normalised to 0 dB at DC.
 `tests/prefiltertest.py` checks the response against `wfsmodel.prefilter_sections()` (±0.01 dB).
-Until 2026-11-21 the 2.5D prefilter did nothing in Pd and hvcc: the exponent `(4b+k)/16` was an
+Until 2026-11-21 the 2.5D prefilter did nothing: the exponent `(4b+k)/16` was an
 integer division in `expr`, so all corners collapsed onto flo. Use `16.0` in such exprs.
 
-The reader is isolated in `wfs.dread~` so that a better interpolation scheme can replace it in one place.
+
 
 ## Driving functions
 
@@ -166,31 +165,11 @@ These are implemented identically in `tools/wfsmodel.py` (the reference) and the
 * **Focused sources**: the active speakers lie behind the source, as seen along the focus direction F
   (default: towards xref). The window is clip((⟨xs − x0, F⟩/r − cos(width/2)) / fsoft, 0, 1).
 
-## Native Pd vs. hvcc
-
-Measured with `tests/pd_vs_hvcc.py` (generated core with the prefilter on, identical input: an impulse plus
-white noise; Pd 0.56 float32 vs. the hvcc 0.15 build with `-O3`; Apple Silicon):
-
-| | ring16, 2 sources (32 taps) | modules8, 4 sources (256 taps) |
-| --- | --- | --- |
-| error relative to signal, 50–500 Hz | −75 dB | −75 dB |
-| 0.5–2 kHz / 2–8 kHz / 8–20 kHz | −51 / −28 / −18 dB | −50 / −28 / −17 dB |
-| SNR per speaker: near-integer delay / fractional ≈ 0.5 | 38 / 16 dB | 32 / 17 dB |
-| render speed (× real time) hvcc / Pd | 90 / 61 | 18 / 14 |
-| hvcc + c++ build time | 5 s + 8 s | 42 s + 46 s |
-
-* The control math, prefilter and gains agree to about 1e-6 (see also `tests/hvtest.py`). The only
-  audible difference is the **delay interpolation**: Pd's `delread4~` is 4-point, hvcc's is linear. The
-  error rises with frequency and depends on the fractional delay, so it is a different HF comb per
-  speaker. A better fractional delay in `wfs.dread~` (roadmap item 1) matters most for the hvcc builds.
-* CPU: hvcc is only about 1.25–1.5× faster than Pd. Per-tap cost is similar; the gain from hvcc is the
-  targets it reaches, not speed. For the Pi, the scalable variant with switched-off voices matters more.
-* Pd32 is the target (as is hvcc's float32); Pd64 gives no relevant benefit here.
-
-## Pd DSP performance: SIMD, multichannel signals
+## Pd DSP performance: SIMD, multichannel signals (the case for `tapmatrix~`)
 
 Scaling over source and speaker counts, platforms and an estimator: [performance.md](performance.md).
 
+These measurements led to `tapmatrix~`; "the classic tap" is the removed one-abstraction-per-tap engine.
 Measured with `tests/bench_objects.py` (Pd 0.56 on Apple Silicon, 1024 instances or channels, block 64) and
 `tests/bench/delread_bench.c`. Disassembly was checked for the shipped macOS binary and for Debian
 trixie's arm64 build.
@@ -201,7 +180,7 @@ trixie's arm64 build.
 | `[line~]` (ramping) | 0.65 |
 | `[delread4~]` | 2.40 |
 | one `[delread4~]` with 1024 channels | 2.71 |
-| **tap as built today** (2 × `line~`, `delread4~`, `*~`, `throw~`) | **5.00** |
+| **classic tap** (2 × `line~`, `delread4~`, `*~`, `throw~`) | **5.00** |
 | **multichannel tap, shared ramp** (delays/gains = A + (B−A)·r, one `line~` per source) | **3.57** |
 
 * **Per-object overhead is negligible** in Pd. 1024 separate `*~` cost 0.08 ns per sample, so
@@ -220,11 +199,11 @@ trixie's arm64 build.
   (linear ramps; integer index jumps at most a few times per block), so a dedicated multichannel reader
   can work on runs of consecutive reads, with SIMD-computed coefficients per sample. A realistic estimate
   is 4–6× faster than `delread4~`; that would be a small external or engine.
-* **Engines** (`tests/bench_engines.py`, Pd 0.56 in Docker on Apple Silicon, modules8 = 64 speakers, static
-  sources): 4 sources: classic 5.4, multichannel 4.7 ns per tap and sample; 8 sources: 6.2 vs 4.9.
+* **Engines** (Pd 0.56 in Docker on Apple Silicon, modules8 = 64 speakers, static sources, before
+  `tapmatrix~`): 4 sources: classic 5.4, multichannel 4.7 ns per tap and sample; 8 sources: 6.2 vs 4.9.
   With moving sources the classic `line~` ramp all the time, and the advantage grows towards the 1.5×
   of the object benchmark.
-* For 32 sources × 256 speakers (8192 taps, 393 M tap-samples/s): today ≈ 2.0 cores, multichannel with
+* For 32 sources × 256 speakers (8192 taps, 393 M tap-samples/s): classic ≈ 2.0 cores, multichannel with
   shared ramps ≈ 1.4, with the `1.f` fix ≈ 1.2, with a SIMD reader object ≈ 0.65 (the other multichannel
   objects still cost ≈ 1.2 ns per tap). A fused native engine (read, gain and sum in one loop) would get to
   an estimated 0.2–0.3. That engine is now `tapmatrix~` (measured in [performance.md](performance.md)).
@@ -245,7 +224,7 @@ trixie's arm64 build.
 | array tapering | static taper at open contour ends (`taper`, gaps) | ✅ |
 | corner handling between arrays | contour joining, hull from all speakers | ✅ (no per-array crossfade needed) |
 | latencyComp / preDelay | global `d0` (always compensated) | ✅ (no "latencyComp 0" mode yet) |
-| interpolation N / L / C | Pd 4-point, hvcc linear (`wfs.dread~`) | ◐ selectable/better schemes planned |
+| interpolation N / L / C | 4-point as `delread4~` (`tapmatrix~`) | ◐ selectable/better schemes planned |
 | speaker conf: arrays by n/dist/angle/offset/spWidth | `line`, `polygon`, `circle`, `module*`, `points` | ✅ plus irregular, stacked rows and 3D |
 | array gain, output offset | per-array `gain`, `channels` | ✅ |
 | dual crossfade (separate normal+focused panners) | single tap + dip | ◐ planned as optional 2-reader tap |
@@ -258,13 +237,13 @@ trixie's arm64 build.
 
 ## Roadmap / open points
 
-1. Better fractional delay (e.g. windowed-sinc / Thiran allpass / oversampled Lagrange) in `wfs.dread~`.
+1. Better fractional delay (e.g. windowed-sinc / Thiran allpass / oversampled Lagrange) in `tapmatrix~`.
 2. Optional dual-reader tap for true normal↔focused and static crossfades (desktop).
 3. Subwoofer management (crossover in `wfs.src~` or per output, sub sends). The 4FE32 modules are
    LF-limited.
 4. Per-segment automatic pausing in the scalable variant (skip taps with zero gain).
 5. Elevation for 2.5D multi-row setups (vertical panning between rows), alongside the full 3D mode.
-6. OSC front end and a GUI (positions, meters via `wfs.mon~`).
+6. OSC front end and a GUI (positions, meters via `wfs.mcmon~`), a browser view of the setups.
 7. Multi-machine split: each machine renders a subset of the speakers from the same source stream.
 8. **Sweet-spot-limited secondary-source selection** (local WFS / local sound field synthesis): use only
    the speakers whose contribution reaches a restricted target area. Inside that area the effective
@@ -272,35 +251,21 @@ trixie's arm64 build.
    gain expr (target centre and radius as globals or per source), next to the focus window. The prefilter's
    upper corner would then follow the reduced effective spacing.
 9. **VBAP** as an alternative panner on the same speaker configuration. The generator precomputes the
-   triangulation (pairs in 2D, triplets in 3D) and its inverse matrices into tables. The source finds the
-   active triangle with an hvcc-safe loop, as with the hull test. The taps receive gains only (plus optional
+   triangulation (pairs in 2D, triplets in 3D) and its inverse matrices into tables. The source finds the active triangle with a loop, as with the hull test. The taps receive gains only (plus optional
    distance-compensation delays).
 10. **Ambisonics** (encoder per source, decoder per speaker): the generator computes the decoder (e.g. AllRAD
-   or EPAD for irregular layouts) into a table, so a tap becomes one row of the decoding matrix. hvcc-safe
-   up to a fixed order.
+   or EPAD for irregular layouts) into a table, so a tap becomes one row of the decoding matrix.
    Per-source panner selection (WFS / VBAP / Ambisonics) would share sources, configuration and output
    buses.
 11. **Signal-level conformance with the reference model.** The tests compare per-speaker delay and gain
-   derived from impulse responses; a real signal comparison exists only between Pd and hvcc
-   (`tests/pd_vs_hvcc.py`). Planned: `wfsmodel.py` renders the full output (prefilter biquads, 4-point
+   derived from impulse responses; there is no signal comparison yet. Planned: `wfsmodel.py` renders the full output (prefilter biquads, 4-point
    fractional delay with Pd's formula, gains, later also ramps and dips), and the tests compare
    sample by sample with Pd (float precision for static sources). Not yet covered against the model at
    all: air damping (`damp`) and the time course of moving sources (ramps, hysteresis switching, dip
    timing). The prefilter is covered by `tests/prefiltertest.py`. `tests/dyntest.py` only checks for discontinuities.
-12. **Fixed-point engine for ESP32 (S3/P4).** These chips have integer SIMD (PIE: 128 bit, e.g. 8 × int16
-   MAC) but only a scalar float FPU; hvcc emits float code only, so this would be a small C engine of its
-   own with the same control math, configuration format and tests against `wfsmodel.py`.
-   * Control (driving functions, hull test, ramp targets) in scalar float, as in today's exprs.
-   * Audio in Q15 (samples, gains, interpolation coefficients) with Q31 accumulators per speaker for
-     headroom (≈ 90 dB dynamic range).
-   * Fractional delay as a per-block 4-tap FIR with fixed coefficients and consecutive reads (WFS delays
-     change slowly; ≈ 9× faster than `delread4~` in `tests/bench/delread_bench.c`), which maps to PIE.
-   * Prefilter biquads (poles near the unit circle at ~100 Hz) in float or Q31 with extended feedback,
-     not Q15; only a few per source.
-   * int16 delay lines (≈ 9.6 KB per source for 100 ms at 48 kHz) in internal SRAM, not PSRAM (scattered
-     reads); this bounds sources × maximum delay.
-   * Natural deployment: **one node per 8-driver module** rendering only its own speakers for all sources
-     (16 sources → 128 taps), outputs via I2S/TDM. Open: distributing the source signals and keeping the
-     nodes synchronous (network audio, PTP). This is a finer-grained form of item 7.
-   * First step: a kernel benchmark on an ESP32-S3 board (Q15 taps per channel and sample), plus an accuracy
-     check against the model.
+12. **ESP32 (S3/P4).** The audio part exists: `tapmatrix~` has a q15 engine with PIE kernels (int16 delay
+   lines in internal SRAM, Q15 gains and interpolation, wide accumulators); the control part runs in Pd
+   (libpd, pdesp firmware). Open: the natural deployment, **one node per 8-driver module** rendering only
+   its own speakers for all sources (16 sources → 128 taps, outputs via I2S/TDM), with the source signals
+   distributed over the network and the nodes kept synchronous (network audio, PTP). This is a
+   finer-grained form of item 7.

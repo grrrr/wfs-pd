@@ -1,7 +1,0 @@
-#N canvas 50 50 538 274 12;
-#X text 10 10 wfs.out~ <speaker> <namespace> (clone instance in wfs.system~) -- speaker bus: to the monitor s~ <namespace>-spk-<speaker> and to the outlet~ (clone -do makes one multichannel signal of all speakers \, sent as <namespace>-spk), f 72;
-#X obj 10 53 catch~ \$2-out-\$1;
-#X obj 10 98 s~ \$2-spk-\$1;
-#X obj 10 143 outlet~;
-#X connect 1 0 2 0;
-#X connect 1 0 3 0;

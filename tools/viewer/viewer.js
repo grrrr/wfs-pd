@@ -1,0 +1,524 @@
+// WFS setup viewer: JSON setups -> top view, front/side/3D views, hover info, simulated sound field.
+// Needs wfsgeom.js and wfsfield.js (the sound field needs WebGL2).
+// API for other pages or scripts: WFSViewer.load(spec, filename) shows a parsed JSON setup.
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const COLORS = ["#2a6fdb", "#e07b00", "#2a9d55", "#b03fb5", "#c8332f", "#0f9fb0", "#8a6d1f", "#6b6bd6"];
+  const fx = (v, n = 3) => (Math.abs(v) < 5e-12 ? 0 : v).toFixed(n);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  const files = []; // {name, spec, S, error}
+  let cur = -1, hover = -1, hoverArray = -1;
+  let orbit = { az: -30, el: 25 };
+  // sound field: shared settings, and one canvas + WebGL renderer reused across renders
+  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, canvas: null, gl: null, err: null, view: null };
+
+  // ---------------------------------------------------------------- loading
+  function load(spec, filename) {
+    let entry;
+    try {
+      entry = { name: filename || spec.name || "setup", spec, S: WFSGeom.buildSetup(spec) };
+    } catch (e) {
+      entry = { name: filename || "setup", spec, error: String(e && e.message || e) };
+    }
+    const k = files.findIndex((f) => f.name === entry.name);
+    if (k >= 0) files[k] = entry; else files.push(entry);
+    select(k >= 0 ? k : files.length - 1);
+  }
+
+  function loadFiles(list) {
+    for (const f of list) {
+      f.text().then((t) => {
+        let spec;
+        try { spec = JSON.parse(t); } catch (e) {
+          files.push({ name: f.name, error: "not valid JSON: " + e.message });
+          select(files.length - 1);
+          return;
+        }
+        load(spec, f.name);
+      });
+    }
+  }
+
+  function select(k) {
+    cur = k; hover = -1; hoverArray = -1;
+    $("tip").hidden = true;
+    renderTabs(); render();
+  }
+
+  function renderTabs() {
+    const nav = $("tabs");
+    nav.textContent = "";
+    files.forEach((f, k) => {
+      const b = document.createElement("button");
+      b.textContent = f.name;
+      if (k === cur) b.className = "on";
+      b.onclick = () => select(k);
+      nav.appendChild(b);
+    });
+  }
+
+  // ---------------------------------------------------------------- svg helpers
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function txt(s, x, y, cls, parent, anchor) {
+    const t = el("text", { x, y, class: cls || "", "text-anchor": anchor || "start" }, parent);
+    t.textContent = s;
+    return t;
+  }
+
+  // convex polygon of {p : a·p >= b} for half-planes [a(2), b], clipped from a large box
+  function halfPlanePolygon(hp, big) {
+    let poly = [[-big, -big], [big, -big], [big, big], [-big, big]];
+    for (const [a, b] of hp) {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length];
+        const fp = a[0] * p[0] + a[1] * p[1] - b, fq = a[0] * q[0] + a[1] * q[1] - b;
+        if (fp >= 0) out.push(p);
+        if ((fp >= 0) !== (fq >= 0)) {
+          const t = fp / (fp - fq);
+          out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+        }
+      }
+      poly = out;
+      if (!poly.length) break;
+    }
+    return poly;
+  }
+
+  // ---------------------------------------------------------------- views
+  // A view maps 3D points to 2D (u right, v up); "orbit" also returns a depth for sorting.
+  function viewDefs(S) {
+    const zs = S.spk.map((s) => s.pos[2]);
+    const hasZ = Math.max(...zs) - Math.min(...zs) > 1e-6 || S.dim === 1;
+    const v = [{ id: "top", title: "top view (x → , y ↑)", map: (p) => [p[0], p[1]], ax: ["x", "y"] }];
+    if ($("field").checked)
+      v.push({ id: "field", title: `sound field at z = ${+S.ref[2].toFixed(3)} m (drag the source)`, field: true,
+        map: (p) => [p[0], p[1]], ax: ["x", "y"] });
+    if (hasZ) {
+      v.push({ id: "orbit", title: "3D (drag to rotate)", orbit: true, map: orbitMap });
+      v.push({ id: "front", title: "front view (x → , z ↑)", map: (p) => [p[0], p[2]], ax: ["x", "z"] });
+      v.push({ id: "side", title: "side view (y → , z ↑)", map: (p) => [p[1], p[2]], ax: ["y", "z"] });
+    }
+    return v;
+  }
+  function orbitMap(p) {
+    const a = (orbit.az * Math.PI) / 180, e = (orbit.el * Math.PI) / 180;
+    const x = p[0] * Math.cos(a) + p[1] * Math.sin(a);
+    const y = -p[0] * Math.sin(a) + p[1] * Math.cos(a);
+    return [x, p[2] * Math.cos(e) + y * Math.sin(e), -y * Math.cos(e) + p[2] * Math.sin(e)];
+  }
+
+  function render() {
+    const views = $("views");
+    views.textContent = "";
+    fld.view = null;
+    const f = files[cur];
+    renderSide(f);
+    if (!f || f.error) {
+      const d = document.createElement("div");
+      d.id = "empty";
+      d.innerHTML = f ? `<p class="err">${esc(f.name)}: ${esc(f.error)}</p>` : $("empty-tpl").innerHTML;
+      views.className = "single";
+      views.appendChild(d);
+      return;
+    }
+    const defs = viewDefs(f.S);
+    views.className = defs.length === 1 ? "single" : "";
+    // create all boxes first, so that they have their final size when drawn
+    const boxes = defs.map((v) => {
+      const box = document.createElement("div");
+      box.className = "view" + (v.orbit ? " orbit" : "") + (v.field ? " field" + (defs.length > 2 ? " tall" : "") : "");
+      box.dataset.id = v.id;
+      const h = document.createElement("h2");
+      h.textContent = v.title;
+      box.appendChild(h);
+      views.appendChild(box);
+      return box;
+    });
+    defs.forEach((v, k) => { drawView(boxes[k], v, f); boxes[k].appendChild(boxes[k].querySelector("h2")); });
+  }
+
+  function drawView(box, v, f) {
+    const S = f.S, spec = f.spec;
+    const W = box.clientWidth, H = box.clientHeight;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
+    // bounds: speakers and ref (orbit: a sphere around them, so rotating doesn't rescale)
+    const pts = S.spk.map((s) => s.pos).concat([S.ref]);
+    let u0, u1, v0, v1;
+    if (v.orbit) {
+      const c = [0, 1, 2].map((k) => 0.5 * (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))));
+      const r = Math.max(...pts.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]))) || 1;
+      const m = v.map(c);
+      [u0, u1, v0, v1] = [m[0] - r, m[0] + r, m[1] - r, m[1] + r];
+    } else {
+      const m = pts.map(v.map);
+      [u0, u1] = [Math.min(...m.map((p) => p[0])), Math.max(...m.map((p) => p[0]))];
+      [v0, v1] = [Math.min(...m.map((p) => p[1])), Math.max(...m.map((p) => p[1]))];
+      if (v.field) { // room around the array for the source
+        const e = 0.25 * Math.max(u1 - u0, v1 - v0, 1);
+        [u0, u1, v0, v1] = [u0 - e, u1 + e, v0 - e, v1 + e];
+      }
+    }
+    const pad = 36, mU = Math.max(u1 - u0, 0.5), mV = Math.max(v1 - v0, 0.5);
+    const sc = Math.min((W - 2 * pad) / mU, (H - 2 * pad - 14) / mV);
+    const cu = 0.5 * (u0 + u1), cv = 0.5 * (v0 + v1);
+    const X = (u) => W / 2 + (u - cu) * sc, Y = (vv) => H / 2 + 7 - (vv - cv) * sc;
+    const P = (p) => { const m = v.map(p); return [X(m[0]), Y(m[1]), m[2] || 0]; };
+    if (v.field) fieldCanvas(box, svg, f, { W, H, sc, cu, cv });
+
+    // grid (1 m, or 0.5 m for small setups) and axes
+    const ga = el("g", {}, svg);
+    if (!v.orbit) {
+      const step = mU < 3 && mV < 3 ? 0.5 : 1;
+      const uA = cu - W / 2 / sc, uB = cu + W / 2 / sc, vA = cv - H / 2 / sc, vB = cv + H / 2 / sc;
+      for (let g = Math.ceil(uA / step) * step; g <= uB; g += step) {
+        el("line", { x1: X(g), y1: 0, x2: X(g), y2: H, class: Math.abs(g) < 1e-9 ? "axisl" : "grid" }, ga);
+        txt(`${+g.toFixed(2)}`, X(g) + 2, H - 4, "axis", ga);
+      }
+      for (let g = Math.ceil(vA / step) * step; g <= vB; g += step) {
+        el("line", { x1: 0, y1: Y(g), x2: W, y2: Y(g), class: Math.abs(g) < 1e-9 ? "axisl" : "grid" }, ga);
+        txt(`${+g.toFixed(2)}`, 4, Y(g) - 2, "axis", ga);
+      }
+      txt(`${v.ax[0]} [m]`, W - 6, H - 4, "axis", ga, "end");
+      txt(`${v.ax[1]} [m]`, 4, 30, "axis", ga);
+    } else {
+      // floor circle grid at z = 0 and the axes
+      const r = Math.ceil(Math.max(mU, mV) / 2);
+      for (let k = 1; k <= r; k++) {
+        const d = [];
+        for (let i = 0; i <= 64; i++) {
+          const a = (i / 64) * 2 * Math.PI;
+          const q = P([k * Math.cos(a), k * Math.sin(a), 0]);
+          d.push((i ? "L" : "M") + q[0].toFixed(1) + "," + q[1].toFixed(1));
+        }
+        el("path", { d: d.join(""), class: "grid", fill: "none" }, ga);
+      }
+      const o = P([0, 0, 0]);
+      [["x", [1, 0, 0]], ["y", [0, 1, 0]], ["z", [0, 0, 1]]].forEach(([n, a]) => {
+        const q = P(a);
+        el("line", { x1: o[0], y1: o[1], x2: q[0], y2: q[1], class: "axisl" }, ga);
+        txt(n, q[0] + 3, q[1] - 3, "axis", ga);
+      });
+    }
+
+    // hull: listening area in the plane z = ref z (top view) and the hull lines (2.5D)
+    if ($("hull").checked && v.id === "top") {
+      const z0 = S.ref[2];
+      const hp = S.planes.filter(([n]) => Math.hypot(n[0], n[1]) > 1e-6).map(([n, d]) => [[n[0], n[1]], d - n[2] * z0]);
+      const poly = halfPlanePolygon(hp, 1e3);
+      if (poly.length > 2 && Math.max(...poly.map((p) => Math.abs(p[0]) + Math.abs(p[1]))) < 999)
+        el("path", { d: "M" + poly.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("L") + "Z", class: "area" }, ga);
+      if (S.dim === 0)
+        for (const [n, d] of S.planes) {
+          const t = [-n[1], n[0]], px = n[0] * d, py = n[1] * d, L = 50;
+          el("line", { x1: X(px - t[0] * L), y1: Y(py - t[1] * L), x2: X(px + t[0] * L), y2: Y(py + t[1] * L), class: "hull" }, ga);
+        }
+    }
+
+    // reference point
+    const r = P(S.ref);
+    el("path", { d: `M${r[0] - 6},${r[1]}h12M${r[0]},${r[1] - 6}v12`, class: "ref" }, svg);
+
+    // speakers (orbit: far ones first)
+    const wmax = Math.max(...S.spk.map((s) => s.weight));
+    const rmax = Math.max(3, Math.min(7, 0.6 * S.spacing * sc)); // circles of dense arrays stay apart
+    const order = S.spk.map((s, i) => i);
+    const proj = S.spk.map((s) => P(s.pos));
+    if (v.orbit) order.sort((a, b) => proj[a][2] - proj[b][2]);
+    const showLabels = $("labels").checked, showCh = $("showch").checked;
+    // thin out labels so they stay ~14 px apart
+    const lstep = Math.max(1, Math.ceil(14 / Math.max(S.spacing * sc, 1e-3)));
+    const gs = el("g", {}, svg);
+    for (const i of order) {
+      const s = S.spk[i], [x, y] = proj[i];
+      const n = P([s.pos[0] + s.normal[0], s.pos[1] + s.normal[1], s.pos[2] + s.normal[2]]);
+      const nl = Math.hypot(n[0] - x, n[1] - y);
+      if (nl > 1e-6) {
+        const k = Math.min(14, nl) / nl;
+        el("line", { x1: x, y1: y, x2: x + (n[0] - x) * k, y2: y + (n[1] - y) * k, class: "nrm" }, gs);
+      }
+      const col = COLORS[s.array % COLORS.length];
+      const c = el("circle", {
+        cx: x.toFixed(1), cy: y.toFixed(1), r: (1.5 + (rmax - 1.5) * s.weight / wmax).toFixed(1),
+        fill: col, "fill-opacity": (0.1 + 0.9 * s.taper).toFixed(2), stroke: col,
+        class: "spk" + (i === hover ? " hi" : hoverArray >= 0 && s.array !== hoverArray ? " dim" : ""),
+        "data-i": i,
+      }, gs);
+      c.addEventListener("mouseenter", (e) => setHover(i, e));
+      c.addEventListener("mousemove", moveTip);
+      c.addEventListener("mouseleave", () => setHover(-1));
+      if (showLabels && (i % lstep === 0 || i === hover)) txt(showCh ? `${s.channel}` : `${i}`, x + 5, y - 5, "", gs);
+    }
+
+    if (v.field) fieldOverlay(box, svg, f, X, Y);
+    if (v.orbit) {
+      let drag = null;
+      svg.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, orbit.az, orbit.el]; svg.setPointerCapture(e.pointerId); });
+      svg.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        orbit.az = drag[2] - (e.clientX - drag[0]) * 0.5;
+        orbit.el = Math.max(-90, Math.min(90, drag[3] + (e.clientY - drag[1]) * 0.5));
+        redrawView("orbit");
+      });
+      svg.addEventListener("pointerup", () => { drag = null; });
+    }
+  }
+
+  function redrawView(id) {
+    const f = files[cur];
+    const box = document.querySelector(`.view[data-id="${id}"]`);
+    if (!f || !box) return;
+    const v = viewDefs(f.S).find((d) => d.id === id);
+    box.querySelector("svg").remove();
+    drawView(box, v, f);
+    box.appendChild(box.querySelector("h2"));
+  }
+
+  // ---------------------------------------------------------------- sound field
+  function defaultSource(S) {
+    const xs = S.spk.map((s) => s.pos[0]), ys = S.spk.map((s) => s.pos[1]);
+    const ext = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1);
+    // behind the front (largest y) of the array, a bit off the centre line
+    return WFSField.source({ pos: [S.ref[0] + 0.1 * ext, Math.max(...ys) + 0.2 * ext, S.ref[2]] });
+  }
+
+  function cssColor(name) {
+    const c = document.createElement("canvas").getContext("2d");
+    c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#fff";
+    const h = c.fillStyle; // #rrggbb
+    return [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255);
+  }
+
+  // the canvas behind the svg of the field view, sized to the box; m: mapping of drawView
+  function fieldCanvas(box, svg, f, m) {
+    if (!f.src) { // first view of a setup: start below the aliasing frequency
+      f.src = defaultSource(f.S);
+      f.freq = Math.max(50, Math.min(1000, Math.round(0.6 * f.S.c / (2 * f.S.spacing) / 10) * 10));
+    }
+    fld.f = f.freq;
+    if (!fld.canvas && !fld.err) {
+      fld.canvas = document.createElement("canvas");
+      try { fld.gl = WFSField.Renderer(fld.canvas); } catch (e) { fld.err = String(e.message || e); }
+    }
+    fld.view = { box, svg, f, m };
+    if (fld.err) {
+      const d = document.createElement("div");
+      d.className = "fieldinfo";
+      d.textContent = "no sound field: " + fld.err;
+      box.appendChild(d);
+      return;
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    fld.canvas.width = Math.round(m.W * dpr);
+    fld.canvas.height = Math.round(m.H * dpr);
+    box.insertBefore(fld.canvas, svg);
+  }
+
+  function fieldUpdate() {
+    const V = fld.view;
+    if (!V || fld.err || !V.box.isConnected) return;
+    const { f, m } = V, S = f.S;
+    // world rectangle of the box (inverse of X/Y in drawView)
+    const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
+    const params = WFSField.sourceParams(S, f.src);
+    fld.gl.set({ S, params, f: fld.f, rect, z: S.ref[2], mode: fld.mode, mid: cssColor("--bg") });
+    fld.gl.draw(fld.phase || 0);
+    const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
+    const fal = S.c / (2 * S.spacing);
+    V.info.textContent = `source ${f.src.pos.slice(0, 2).map((v) => fx(v, 2)).join(", ")} m: ${sig} · ` +
+      `aliasing ≳ ${Math.round(fal)} Hz` + (V.probe ? " · " + V.probe : "");
+  }
+
+  function fieldAnimate(t) {
+    fld.raf = 0;
+    if (!fld.view || !fld.view.box.isConnected || fld.err || !fld.anim || fld.mode !== 0) return;
+    fld.phase = (t / 1000) * 2 * Math.PI * 0.5; // half a cycle per second, whatever the frequency
+    fld.gl.draw(fld.phase);
+    fld.raf = requestAnimationFrame(fieldAnimate);
+  }
+  function fieldStart() {
+    fieldUpdate();
+    if (!fld.raf && fld.anim && fld.mode === 0) fld.raf = requestAnimationFrame(fieldAnimate);
+  }
+
+  // source marker, controls, readout and dragging of the field view
+  function fieldOverlay(box, svg, f, X, Y) {
+    if (fld.err) return;
+    const V = fld.view, m = V.m, S = f.S;
+    const world = (e) => {
+      const r = svg.getBoundingClientRect();
+      return [m.cu + (e.clientX - r.left - m.W / 2) / m.sc, m.cv + (m.H / 2 + 7 - (e.clientY - r.top)) / m.sc, S.ref[2]];
+    };
+    const mk = el("g", {}, svg);
+    const place = () => {
+      mk.textContent = "";
+      const [x, y] = [X(f.src.pos[0]), Y(f.src.pos[1])];
+      if (fld.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
+        const dx = X(S.ref[0]) - x, dy = Y(S.ref[1]) - y, l = Math.hypot(dx, dy) || 1;
+        el("path", { d: `M${x},${y}l${(dx / l) * 30},${(dy / l) * 30}`, class: "srcdir" }, mk);
+      }
+      el("circle", { cx: x, cy: y, r: 6, class: "src" }, mk);
+    };
+    place();
+    const ctl = document.createElement("div");
+    ctl.className = "fieldctl";
+    const opt = (list, cur) => list.map((n, k) => `<option value="${k}"${k === cur ? " selected" : ""}>${n}</option>`).join("");
+    ctl.innerHTML = `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
+      `<input data-k="f" type="range" min="0" max="1000" title="frequency" value="${Math.round(1000 * Math.log(fld.f / 50) / Math.log(100))}">` +
+      `<span class="fval">${Math.round(fld.f)} Hz</span>` +
+      `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error"], fld.mode)}</select>` +
+      `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>`;
+    box.appendChild(ctl);
+    ctl.addEventListener("input", (e) => {
+      const k = e.target.dataset.k;
+      if (k === "f") { fld.f = f.freq = 50 * 100 ** (e.target.value / 1000); ctl.querySelector(".fval").textContent = `${Math.round(fld.f)} Hz`; }
+      else if (k === "anim") fld.anim = e.target.checked;
+      else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
+      fieldStart();
+    });
+    V.info = document.createElement("div");
+    V.info.className = "fieldinfo";
+    box.appendChild(V.info);
+    f.src.type = fld.type;
+    let drag = false;
+    svg.addEventListener("pointerdown", (e) => {
+      drag = true; svg.setPointerCapture(e.pointerId);
+      f.src.pos = world(e); place(); fieldUpdate();
+    });
+    svg.addEventListener("pointermove", (e) => {
+      const x = world(e);
+      if (drag) { f.src.pos = x; place(); }
+      const q = fld.gl.probe(x);
+      V.probe = q && `at ${fx(x[0], 2)}, ${fx(x[1], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB`;
+      fieldUpdate();
+    });
+    svg.addEventListener("pointerup", () => { drag = false; });
+    svg.addEventListener("pointerleave", () => { V.probe = null; });
+    fieldStart();
+  }
+
+  // ---------------------------------------------------------------- hover
+  function setHover(i, e) {
+    hover = i;
+    document.querySelectorAll("circle.spk").forEach((c) => c.classList.toggle("hi", +c.dataset.i === i));
+    const tip = $("tip");
+    if (i < 0) { tip.hidden = true; return; }
+    const f = files[cur], s = f.S.spk[i], a = f.spec.arrays[s.array];
+    const dref = Math.hypot(...s.pos.map((v, k) => v - f.S.ref[k]));
+    const rows = [
+      ["array", `${s.array}: ${arrayName(a, s.array)}`],
+      ["position", s.pos.map((v) => fx(v)).join(", ") + " m"],
+      ["normal", s.normal.map((v) => fx(v)).join(", ")],
+      ["spacing w", fx(s.weight, 4) + (f.S.dim ? " m²" : " m")],
+      ["taper", fx(s.taper, 3)],
+      ["gain", `${fx(s.gainDb, 1)} dB`],
+      ["weight", `${fx(s.w, 4)} (sent to Pd)`],
+      ["output", `channel ${s.channel}`],
+      ["to ref", `${fx(dref)} m`],
+    ];
+    if (s.contour !== undefined) rows.splice(1, 0, ["contour", String(s.contour)]);
+    if (fld.view && f.src) {
+      const [d, g] = WFSField.tap(WFSField.sourceParams(f.S, f.src), WFSField.speakers(f.S)[i]);
+      rows.push(["source tap", g ? `${fx(d - f.S.d0, 3)} ms re d0, gain ${fx(g, 4)}` : "off"]);
+    }
+    tip.innerHTML = `<b>speaker ${i}</b><table>` + rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("") + "</table>";
+    tip.hidden = false;
+    if (e) moveTip(e);
+  }
+  function moveTip(e) {
+    const tip = $("tip");
+    const x = e.clientX + 14, y = e.clientY + 14;
+    tip.style.left = Math.min(x, innerWidth - tip.offsetWidth - 8) + "px";
+    tip.style.top = Math.min(y, innerHeight - tip.offsetHeight - 8) + "px";
+  }
+  function setHoverArray(k) {
+    hoverArray = k;
+    const f = files[cur];
+    document.querySelectorAll("circle.spk").forEach((c) =>
+      c.classList.toggle("dim", k >= 0 && f.S.spk[+c.dataset.i].array !== k));
+  }
+
+  // ---------------------------------------------------------------- side panel
+  function arrayName(a, k) {
+    const label = a.name || a.label;
+    return label ? `${label} (${a.type || "points"})` : a.type || "points";
+  }
+
+  function renderSide(f) {
+    const side = $("side");
+    if (!f || f.error) { side.innerHTML = '<p class="legend">no setup loaded</p>'; return; }
+    const S = f.S, spec = f.spec;
+    const g = [
+      ["speakers", S.spk.length],
+      ["dim", S.dim ? "3D" : "2.5D"],
+      ["c", `${S.c} m/s`],
+      ["ref", S.ref.map((v) => +v.toFixed(4)).join(", ")],
+      ["latency d0", `${S.d0} ms`],
+      ["rmin", `${S.rmin} m`],
+      ["prefilter", `${["off", "2.5D", "3D"][S.pf[0]]}, ${S.pf[1]}–${S.pf[2]} Hz`],
+      ["hysteresis", `${S.hyst} m`],
+      ["focus softness", S.fsoft],
+      ["hull planes", S.planes.length],
+      ["contours", S.contours.length],
+      ["median spacing", `${fx(S.spacing, 4)} m`],
+      ["max delay", `${S.maxdelay} ms`],
+    ];
+    let h = `<h3>${esc(S.name)}</h3>`;
+    if (spec.comment) h += `<p>${esc(spec.comment)}</p>`;
+    h += "<table>" + g.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("") + "</table>";
+    h += "<h3>arrays</h3><table>";
+    spec.arrays.forEach((a, k) => {
+      const sp = S.spk.filter((s) => s.array === k);
+      const ch = sp.map((s) => s.channel);
+      const chs = ch.length ? `ch ${Math.min(...ch)}–${Math.max(...ch)}` : "";
+      h += `<tr class="arr" data-k="${k}"><td><span class="sw" style="background:${COLORS[k % COLORS.length]}"></span>${k}</td>` +
+        `<td>${esc(arrayName(a, k))}: ${sp.length} spk, ${chs}${a.gain ? `, ${a.gain} dB` : ""}</td></tr>`;
+    });
+    h += "</table>";
+    h += '<h3>legend</h3><p class="legend">circle size = spacing weight, fill = taper (faint = tapered), ' +
+      "colour = array, red = normal, + = reference point, shaded area = listening area (hull) at the height of ref, " +
+      "dashed = hull lines (2.5D). Hover a speaker for details, an array row to highlight it.</p>";
+    if ($("field").checked)
+      h += '<p class="legend">sound field: monochromatic field of one source, synthesised by monopoles with the ' +
+        "driving functions of tools/wfsmodel.py (port: wfsfield.js), in the horizontal plane through ref. " +
+        "pressure = real part, ±1.5 × the value at ref (red/blue); level = dB re ref (−30…+10); error = dB of the " +
+        "difference to the wanted field, both normalised at ref (−40…0; focused sources: wanted only beyond the focus). " +
+        "Aliasing starts around c / (2 · spacing). The prefilter is left out (the same factor everywhere).</p>";
+    h += `<p class="legend">file: ${esc(f.name)}</p>`;
+    side.innerHTML = h;
+    side.querySelectorAll(".arr").forEach((r) => {
+      r.addEventListener("mouseenter", () => setHoverArray(+r.dataset.k));
+      r.addEventListener("mouseleave", () => setHoverArray(-1));
+    });
+  }
+
+  // ---------------------------------------------------------------- wiring
+  const tpl = document.createElement("template");
+  tpl.id = "empty-tpl";
+  tpl.innerHTML = $("empty").innerHTML;
+  document.body.appendChild(tpl);
+
+  $("file").addEventListener("change", (e) => { loadFiles(e.target.files); e.target.value = ""; });
+  ["labels", "showch", "hull", "field"].forEach((id) => $(id).addEventListener("change", render));
+  let dragDepth = 0;
+  addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("drop").hidden = false; });
+  addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
+  addEventListener("dragover", (e) => e.preventDefault());
+  addEventListener("drop", (e) => {
+    e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
+    loadFiles([...e.dataTransfer.files].filter((f) => /\.json$/i.test(f.name) || f.type === "application/json"));
+  });
+  let rt;
+  addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 100); });
+  render();
+
+  window.WFSViewer = { load };
+})();

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Render impulses through the Pd abstractions (Pd batch mode) and compare every
-tap's delay and gain with the reference model tools/wfsmodel.py.
+"""Render impulses through wfs.mcsystem~ (Pd batch mode) and compare every tap's
+delay and gain with the reference model tools/wfsmodel.py, for all source types.
 
     venv/bin/python tests/pdtest.py            # all cases
     venv/bin/python tests/pdtest.py ring16     # cases of one setup
@@ -90,19 +90,22 @@ def recorder(p, nch, path, frames, name, start="rec-start", write="rec-write", x
     return tws
 
 
-def build_patch(S, setup_dir, msgs, path, wav):
+def build_patch(S, msgs, path, wav):
+    """[wfs.mcsystem~] with one source loads the setup; the speaker bus is recorded via [wfs.mcmon~]."""
     nspk = len(S["spk"])
     p = Patch(1200, 800)
-    p.obj(10, 10, f"declare -path {os.path.join(ROOT, 'lib')} -path {setup_dir}")
-    p.obj(10, 40, f"wfs.config {NS} {nspk} {max(len(S['planes']), 1)}")
-    p.obj(200, 40, f"{S['name']}.conf {NS}")
-    lb = p.obj(10, 80, "loadbang")
-    d = p.obj(10, 110, "del 1")
+    sysm = p.obj(10, 40, f"wfs.mcsystem~ {NS} 1 {nspk} {S['maxdelay']}")
+    lb = p.obj(10, 10, "loadbang")
+    ld = p.msg(100, 10, "load setup.wfs.txt")  # relative to this patch
+    p.connect(lb, 0, ld, 0)
+    p.connect(ld, 0, sysm, 0)
+    d = p.obj(300, 10, "del 5")
     p.connect(lb, 0, d, 0)
-    chunks = [list(range(a, min(a + 32, nspk))) for a in range(0, nspk, 32)]
-    ctl = "; ".join([f"{NS}-cfg pf 0 100 1000"] + [f"{NS}-0-ctl {m}" for m in msgs] + ["pd dsp 1", "rec-start bang"])
-    m = p.msg(10, 140, "; " + ctl)
+    m = p.msg(300, 40, ", ".join(f"src 0 {x}" for x in msgs))
     p.connect(d, 0, m, 0)
+    p.connect(m, 0, sysm, 0)
+    st = p.msg(500, 40, "; pd dsp 1; rec-start bang")
+    p.connect(d, 0, st, 0)
     di = p.obj(300, 110, f"del {T_IMP * 1000:g}")
     p.connect(lb, 0, di, 0)
     one = p.msg(300, 140, "1")
@@ -111,14 +114,17 @@ def build_patch(S, setup_dir, msgs, path, wav):
     p.connect(one, 0, sig, 0)
     rz = p.obj(300, 200, "rzero~ 1")
     p.connect(sig, 0, rz, 0)
-    src = p.obj(300, 240, f"wfs.src~ {NS} 0 {S['maxdelay']}")
+    src = p.obj(300, 240, f"wfs.in~ {NS} 0")
     p.connect(rz, 0, src, 0)
+    mon = p.obj(10, 240, f"wfs.mcmon~ {NS}")
+    sn = p.obj(10, 270, f"snake~ out {nspk}")
+    p.connect(mon, 0, sn, 0)
+    chunks = [list(range(a, min(a + 32, nspk))) for a in range(0, nspk, 32)]
     for c, ch in enumerate(chunks):
         tws = recorder(p, len(ch) + 1, f"{wav}.{c}.wav", (T_IMP + 0.45) * SR, f"rec{c}", x=10 + 1000 * c)
         p.connect(rz, 0, tws[-1], 0)
         for k, j in enumerate(ch):
-            t = p.obj(10 + 75 * (j % 14), 300 + 40 * (j // 14), f"wfs.tap~ {NS} {j} 0")
-            p.connect(t, 0, tws[k], 0)
+            p.connect(sn, j, tws[k], 0)
     dq = p.obj(600, 110, f"del {T_IMP * 1000 + 400:g}")
     p.connect(lb, 0, dq, 0)
     q = p.msg(600, 140, "; rec-write bang; pd quit")
@@ -142,28 +148,30 @@ def model(S, srckw):
 
 def run_case(setup, name, msgs, srckw, outdir):
     with open(os.path.join(ROOT, "examples", "setups", f"{setup}.json")) as f:
-        S = wfsgen.build_setup(json.load(f))
-    sdir = os.path.join(ROOT, "build", S["name"])
-    os.makedirs(sdir, exist_ok=True)
-    wfsgen.write_conf_pd(S, os.path.join(sdir, f"{S['name']}.conf.pd"))
-    patch = os.path.join(outdir, f"{setup}-{name}.pd")
-    wav = os.path.join(outdir, f"{setup}-{name}.wav")
+        spec = json.load(f)
+    spec["prefilter"] = {"type": "off"}  # the model's delay/gain only (prefilter: tests/prefiltertest.py)
+    S = wfsgen.build_setup(spec)
+    cdir = os.path.join(outdir, f"{setup}-{name}")
+    os.makedirs(cdir, exist_ok=True)
+    wfsgen.write_txt(S, os.path.join(cdir, "setup.wfs.txt"))
+    patch = os.path.join(cdir, "case.pd")
+    wav = os.path.join(cdir, "out")
     for old in glob.glob(wav + ".*.wav"):
         os.remove(old)
-    build_patch(S, sdir, msgs, patch, wav)
+    build_patch(S, msgs, patch, wav)
     r = subprocess.run([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-stderr",
-                        "-path", os.path.join(ROOT, "lib"), "-path", sdir, patch],
+                        "-path", os.path.join(ROOT, "lib"), "-path", os.path.join(ROOT, "scalable"), patch],
                        capture_output=True, text=True, timeout=120)
     errs = [ln for ln in (r.stdout + r.stderr).splitlines()
-            if ln.strip() and not any(k in ln for k in ("declare", "realloc called", "biggest amplitude", "pd-watchdog"))]
+            if ln.strip() and not any(k in ln for k in ("declare", "realloc called", "biggest amplitude", "pd-watchdog", "pdlua", "lua version"))]
     parts = [read_wav_float(f"{wav}.{c}.wav") for c in range((len(S["spk"]) + 31) // 32)]
     ref = parts[0][:, -1]
     nmin = min(len(q) for q in parts)
     x = np.concatenate([q[:nmin, :-1] for q in parts], axis=1)
     t0 = int(np.argmax(np.abs(ref)))
     params, exp = model(S, srckw)
-    worst_d, worst_g, rows = 0.0, 0.0, []
     gmax = max(max(abs(g) for _, g in exp), 1e-12)
+    meas = []
     for j, (de, ge) in enumerate(exp):
         y = x[:, j].astype(float)
         k = int(np.argmax(np.abs(y))) if np.max(np.abs(y)) > 0 else t0
@@ -171,13 +179,20 @@ def run_case(setup, name, msgs, srckw, outdir):
         seg = y[lo:hi]
         gm = seg.sum()
         dm = ((np.arange(lo, hi) * seg).sum() / gm - t0) / SR * 1000 if abs(gm) > 1e-9 else float("nan")
+        meas.append((dm, gm))
+    # the engine adds a whole number of blocks of latency: take it from the loudest taps
+    blk = 64 / SR * 1000
+    offs = [dm - de for (de, ge), (dm, _) in zip(exp, meas) if abs(ge) / gmax > 1e-3]
+    lat = round(float(np.median(offs)) / blk) * blk if offs else 0.0
+    worst_d, worst_g, rows = 0.0, 0.0, []
+    for j, ((de, ge), (dm, gm)) in enumerate(zip(exp, meas)):
         eg = abs(gm - ge) / gmax
-        ed = abs(dm - de) if abs(ge) / gmax > 1e-3 else 0.0
+        ed = abs(dm - lat - de) if abs(ge) / gmax > 1e-3 else 0.0
         worst_g, worst_d = max(worst_g, eg), max(worst_d, ed)
-        rows.append((j, de, dm, ge, gm))
+        rows.append((j, de, dm - lat, ge, gm))
     ok = worst_g < 2e-3 and worst_d < 0.05 and np.all(np.isfinite(x))
     print(f"{'PASS' if ok else 'FAIL'} {setup:10s} {name:15s} sigma={params[0]:+d} max|dgain|={worst_g:.1e} (rel) "
-          f"max|ddelay|={worst_d:.4f} ms")
+          f"max|ddelay|={worst_d:.4f} ms (latency {lat / blk:.0f} blocks)")
     if not ok:
         for j, de, dm, ge, gm in rows:
             print(f"   spk {j:3d}: delay model {de:8.3f} pd {dm:8.3f} | gain model {ge:9.5f} pd {gm:9.5f}")

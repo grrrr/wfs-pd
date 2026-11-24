@@ -1,0 +1,250 @@
+// WFS driving functions and a monochromatic sound-field simulation for the setup viewer.
+// The model part is a port of source_params(), tap() and field() in tools/wfsmodel.py (the reference);
+// tools/viewer/fieldtest.js checks it against that file. The renderer draws the field with WebGL2.
+//
+// Plain script, no dependencies: in a browser it defines the global `WFSField`, in node it is a module.
+//   const src = WFSField.source({pos: [0, 4, 0], type: 0});      // wfsmodel.Source fields, camelCase
+//   const p = WFSField.sourceParams(S, src);                      // S = WFSGeom.buildSetup(spec)
+//   WFSField.tap(p, WFSField.speakers(S)[i])                      // [delay_ms, gain]
+//   WFSField.field(S, p, [x, y, z], f)                            // [re, im], without the prefilter
+(function (root) {
+  "use strict";
+
+  const TWO_PI = 2 * Math.PI;
+  const DB_PER_DOUBLING = 20 * Math.log10(2);
+  const TYPE_AUTO = 0, TYPE_POINT = 1, TYPE_FOCUS = 2, TYPE_PLANE = 3;
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const norm = (a) => Math.sqrt(dot(a, a));
+  const unit = (a) => { const n = norm(a); return n > 1e-12 ? [a[0] / n, a[1] / n, a[2] / n] : [0, 1, 0]; };
+
+  // a source with the defaults of wfsmodel.Source; sigma is the auto type's state (hysteresis)
+  function source(o = {}) {
+    return Object.assign({ pos: [0, 2, 0], type: TYPE_AUTO, gainDb: 0, rolloffDb: -6.0206, maxamp: 1,
+      focusdir: null, focuswidth: 180, on: 1, sigma: 1 }, o);
+  }
+
+  // the speakers as the model sees them: unit normal, weight sent to Pd, distance to ref
+  function speakers(S) {
+    if (S._fieldSpk) return S._fieldSpk;
+    return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)) })));
+  }
+
+  function hullDistance(S, p) {
+    if (!S.planes.length) return -1e9;
+    return Math.min(...S.planes.map(([n, d]) => dot(n, p) - d));
+  }
+
+  function wfsConstant(S, flo = 100) {
+    const klo = (TWO_PI * flo) / S.c;
+    return S.dim ? 2 * klo : 2 * Math.sqrt(TWO_PI * klo);
+  }
+
+  // the 14-element list wfs.src~ sends to the voice (wfsmodel.source_params; flo = 100 Hz as in the tests)
+  function sourceParams(S, s) {
+    const K = 1000 / S.c, level = 10 ** (s.gainDb / 20) * (s.on ? 1 : 0), C = wfsConstant(S);
+    if (s.type === TYPE_PLANE) {
+      const v = sub(S.ref, s.pos), n = Math.max(norm(v), 1e-6), u = [v[0] / n, v[1] / n, v[2] / n];
+      return [0, u[0], u[1], u[2], C * level, 0, 0, 0, 0, S.fsoft, K, S.d0 - K * dot(u, S.ref), S.dim, S.rmin];
+    }
+    if (s.type === TYPE_POINT) s.sigma = 1;
+    else if (s.type === TYPE_FOCUS) s.sigma = -1;
+    else {
+      const hd = hullDistance(S, s.pos);
+      if (hd > S.hyst) s.sigma = -1;
+      else if (hd < -S.hyst) s.sigma = 1;
+    }
+    const R = norm(sub(s.pos, S.ref)), alpha = s.rolloffDb / DB_PER_DOUBLING, Rm = Math.max(s.maxamp, 0.01);
+    const G = C * level * Math.max(R, 0.1) * (Math.max(R, Rm) / Rm) ** alpha;
+    let F = s.focusdir;
+    if (!F) {
+      const v = sub(S.ref, s.pos), n = norm(v);
+      F = n > 1e-3 ? [v[0] / n, v[1] / n, v[2] / n] : [0, 1, 0];
+    }
+    const FC = Math.cos(((Math.min(Math.max(s.focuswidth, 0), 360) * Math.PI) / 180) / 2);
+    return [s.sigma, s.pos[0], s.pos[1], s.pos[2], G, F[0], F[1], F[2], FC, S.fsoft, K, S.d0, S.dim, S.rmin];
+  }
+
+  // [delay_ms, gain] of one tap (wfsmodel.tap, i.e. the [expr]s in [pd calc] of wfs.mcvoice~)
+  function tap(p, sp) {
+    const [sig, X, Y, Z, G, FX, FY, FZ, FC, FS, K, D0, dim, rmin] = p;
+    const [x0, y0, z0] = sp.pos, [nx, ny, nz] = sp.n, w = sp.w, r2 = sp.r2;
+    if (sig === 0) {
+      const c = Math.max(X * nx + Y * ny + Z * nz, 0);
+      return [D0 + K * (X * x0 + Y * y0 + Z * z0), G * w * c * (dim ? 1 : Math.sqrt(r2))];
+    }
+    const r = Math.hypot(x0 - X, y0 - Y, z0 - Z);
+    const pr = (x0 - X) * nx + (y0 - Y) * ny + (z0 - Z) * nz; // > 0: source behind the speaker
+    const delay = sig * pr >= 0 ? D0 + K * sig * r : D0 + K * sig * (2 * Math.sqrt(Math.max(r * r - pr * pr, 0)) - r);
+    const rc = Math.max(r, rmin);
+    const ceff = Math.max(sig * pr, rmin * Math.max(1 - r / (3 * rmin), 0)) / rc;
+    const phi = dim ? 1 / rc : Math.sqrt(r2 / (rc * Math.max(Math.abs(r2 + sig * rc), rmin)));
+    let wf = 1;
+    if (sig < 0) {
+      const cf = ((X - x0) * FX + (Y - y0) * FY + (Z - z0) * FZ) / Math.max(r, 1e-6);
+      wf = Math.min(Math.max((cf - FC) / FS, 0), 1);
+    }
+    return [delay, G * w * ceff * phi * wf];
+  }
+
+  // per speaker: position and the complex amplitude a * exp(-j w (delay - d0)) / (4 pi), for frequency f
+  function coefficients(S, p, f, Arr = Float32Array) {
+    const sp = speakers(S), out = new Arr(sp.length * 8);
+    sp.forEach((s, i) => {
+      const [d, a] = tap(p, s), ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI);
+      out.set([s.pos[0], s.pos[1], s.pos[2], 0], 4 * i);
+      out.set([A * Math.cos(ph), A * Math.sin(ph), 0, 0], 4 * (sp.length + i));
+    });
+    return out; // rows: positions, coefficients (the layout of the renderer's texture)
+  }
+
+  // monochromatic pressure at x synthesised by monopole speakers (wfsmodel.field without the prefilter,
+  // which is the same complex factor everywhere)
+  function field(S, p, x, f, coef) {
+    const k = (TWO_PI * f) / S.c, n = S.spk.length;
+    coef = coef || coefficients(S, p, f, Float64Array);
+    let re = 0, im = 0;
+    for (let i = 0; i < n; i++) {
+      const ar = coef[4 * (n + i)], ai = coef[4 * (n + i) + 1];
+      if (ar === 0 && ai === 0) continue;
+      const rr = Math.max(Math.hypot(x[0] - coef[4 * i], x[1] - coef[4 * i + 1], x[2] - coef[4 * i + 2]), 1e-6);
+      const c = Math.cos(-k * rr) / rr, s = Math.sin(-k * rr) / rr;
+      re += ar * c - ai * s; im += ar * s + ai * c;
+    }
+    return [re, im];
+  }
+
+  // the wanted field: a monopole at the source (point, focused: diverging beyond the focus) or a plane wave
+  function ideal(S, p, x, f) {
+    const k = (TWO_PI * f) / S.c;
+    if (p[0] === 0) { const ph = -k * (p[1] * x[0] + p[2] * x[1] + p[3] * x[2]); return [Math.cos(ph), Math.sin(ph)]; }
+    const r = Math.max(Math.hypot(x[0] - p[1], x[1] - p[2], x[2] - p[3]), 1e-6);
+    return [Math.cos(-k * r) / r, Math.sin(-k * r) / r];
+  }
+
+  const cdiv = (a, b) => { const d = b[0] * b[0] + b[1] * b[1] || 1e-30; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
+
+  // ---------------------------------------------------------------- WebGL2 renderer
+  const VS = `#version 300 es
+in vec2 aPos; out vec2 vUV;
+void main() { vUV = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+  const FS = `#version 300 es
+precision highp float;
+in vec2 vUV; out vec4 outColor;
+uniform sampler2D uSpk;      // row 0: positions, row 1: complex coefficients
+uniform int uN;
+uniform vec4 uRect;          // world x at left/right, y at bottom/top
+uniform float uZ, uK;
+uniform vec2 uNorm;          // 1 / p(ref) (complex)
+uniform vec2 uINorm;         // 1 / ideal(ref)
+uniform vec4 uIdeal;         // sigma, then source position (sigma != 0) or propagation direction
+uniform vec2 uPhase;         // exp(j w t) for the animation
+uniform int uMode;           // 0 pressure, 1 level, 2 error
+uniform vec3 uMid;           // background colour (middle of the pressure scale)
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec3 seq(float t) {          // perceptual sequential map (viridis-like)
+  t = clamp(t, 0.0, 1.0);
+  const vec3 c0 = vec3(0.2777, 0.0054, 0.3341), c1 = vec3(0.1051, 1.4046, 1.3846), c2 = vec3(-0.3309, 0.2148, 0.0951),
+    c3 = vec3(-4.6342, -5.7991, -19.3324), c4 = vec3(6.2283, 14.1799, 56.6906), c5 = vec3(4.7764, -13.7451, -65.353),
+    c6 = vec3(-5.4355, 4.6459, 26.3124);
+  return c0 + t * (c1 + t * (c2 + t * (c3 + t * (c4 + t * (c5 + t * c6)))));
+}
+void main() {
+  vec3 x = vec3(mix(uRect.x, uRect.y, vUV.x), mix(uRect.z, uRect.w, vUV.y), uZ);
+  vec2 p = vec2(0.0);
+  for (int i = 0; i < uN; i++) {
+    vec3 s = texelFetch(uSpk, ivec2(i, 0), 0).xyz;
+    vec2 a = texelFetch(uSpk, ivec2(i, 1), 0).xy;
+    float r = max(distance(x, s), 1e-3);
+    float ph = -uK * r;
+    p += cmul(a, vec2(cos(ph), sin(ph))) / r;
+  }
+  p = cmul(p, uNorm);
+  vec3 col;
+  if (uMode == 0) {
+    float v = clamp(dot(p, uPhase) / 1.5, -1.0, 1.0);   // Re(p exp(jwt)), +-1.5 x |p(ref)|
+    vec3 pos = vec3(0.80, 0.16, 0.13), neg = vec3(0.13, 0.38, 0.80);
+    col = mix(uMid, v > 0.0 ? pos : neg, pow(abs(v), 0.8));
+  } else if (uMode == 1) {
+    float db = 20.0 * log(max(length(p), 1e-6)) / log(10.0);   // -30 .. +10 dB re ref
+    col = seq((db + 30.0) / 40.0);
+  } else {
+    float r, ph;
+    vec2 q;
+    if (uIdeal.x == 0.0) { ph = -uK * dot(uIdeal.yzw, x); q = vec2(cos(ph), sin(ph)); }
+    else { r = max(distance(x, uIdeal.yzw), 1e-3); ph = -uK * r; q = vec2(cos(ph), sin(ph)) / r; }
+    float db = 20.0 * log(max(length(p - cmul(q, uINorm)), 1e-6)) / log(10.0);   // -40 .. 0 dB
+    col = seq((db + 40.0) / 40.0);
+  }
+  outColor = vec4(col, 1.0);
+}`;
+
+  function Renderer(canvas) {
+    const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error("WebGL2 is not available");
+    const sh = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    const U = {};
+    for (const n of ["uSpk", "uN", "uRect", "uZ", "uK", "uNorm", "uINorm", "uIdeal", "uPhase", "uMode", "uMid"])
+      U[n] = gl.getUniformLocation(prog, n);
+    gl.uniform1i(U.uSpk, 0);
+    let ctx = null;
+
+    // o: {S, params, f, rect: [x0, x1, y0, y1], z, mode: 0|1|2, mid: [r, g, b]}
+    function set(o) {
+      const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 2, 0, gl.RGBA, gl.FLOAT, coef);
+      const xr = S.ref, pr = field(S, o.params, xr, o.f, coef), qr = ideal(S, o.params, xr, o.f);
+      ctx = Object.assign({}, o, { coef, norm: cdiv([1, 0], pr), inorm: cdiv([1, 0], qr), k: (TWO_PI * o.f) / S.c });
+      gl.uniform1i(U.uN, n);
+      gl.uniform4f(U.uRect, ...o.rect);
+      gl.uniform1f(U.uZ, o.z);
+      gl.uniform1f(U.uK, ctx.k);
+      gl.uniform2f(U.uNorm, ...ctx.norm);
+      gl.uniform2f(U.uINorm, ...ctx.inorm);
+      gl.uniform4f(U.uIdeal, o.params[0], o.params[1], o.params[2], o.params[3]);
+      gl.uniform1i(U.uMode, o.mode);
+      gl.uniform3f(U.uMid, ...o.mid);
+    }
+    // phase: w t of the animation (pressure mode)
+    function draw(phase = 0) {
+      if (!ctx) return;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform2f(U.uPhase, Math.cos(phase), -Math.sin(phase));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    // level re p(ref) [dB] and error re the wanted field [dB] at x (CPU, for the readout)
+    function probe(x) {
+      if (!ctx) return null;
+      const p = cdiv(field(ctx.S, ctx.params, x, ctx.f, ctx.coef), cdiv([1, 0], ctx.norm));
+      const q = ideal(ctx.S, ctx.params, x, ctx.f);
+      const qn = [q[0] * ctx.inorm[0] - q[1] * ctx.inorm[1], q[0] * ctx.inorm[1] + q[1] * ctx.inorm[0]];
+      const db = (v) => 20 * Math.log10(Math.max(Math.hypot(v[0], v[1]), 1e-6));
+      return { level: db(p), error: db([p[0] - qn[0], p[1] - qn[1]]) };
+    }
+    return { set, draw, probe };
+  }
+
+  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, source, speakers, sourceParams, tap, coefficients, field, ideal, Renderer };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.WFSField = api;
+})(this);

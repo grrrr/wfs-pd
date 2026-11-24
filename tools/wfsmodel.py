@@ -1,8 +1,9 @@
 """Reference model of the WFS driving functions used by the Pd abstractions.
 
 This module is the *canonical* description of the math.  The [expr] objects in
-lib/wfs.src~.pd and lib/wfs.tap~.pd implement exactly the same formulas; the
-test suite (tests/) renders impulses through Pd and compares against this file.
+lib/wfs.src~.pd and in [pd calc] of scalable/wfs.mcvoice~.pd implement exactly the
+same formulas; the test suite (tests/) renders impulses through Pd and compares
+against this file.
 
 Pure python (stdlib only) so it runs anywhere, including on a Raspberry Pi.
 
@@ -122,7 +123,7 @@ def wfs_constant(g: Globals) -> float:
 
 
 def source_params(g: Globals, s: Source) -> list:
-    """The 14-element list wfs.src~ sends to its taps ([s wfs-<i>-tap])."""
+    """The 14-element list wfs.src~ sends to the voice ([s <ns>-<i>-tap])."""
     K = 1000.0 / g.c
     level = (10.0 ** (s.gain_db / 20.0)) * (1 if s.on else 0)
     C = wfs_constant(g)
@@ -160,7 +161,7 @@ def source_params(g: Globals, s: Source) -> list:
 
 
 def tap(p: list, sp: Speaker) -> tuple:
-    """(delay_ms, gain) for one tap, mirroring the [expr]s in wfs.tap~."""
+    """(delay_ms, gain) for one tap, mirroring the [expr]s in [pd calc] of wfs.mcvoice~."""
     sig, X, Y, Z, G, FX, FY, FZ, FC, FS, K, D0, dim, rmin = p
     x0, y0, z0, nx, ny, nz, w, r2 = sp.x, sp.y, sp.z, sp.nx, sp.ny, sp.nz, sp.w, sp.r2
     if sig == 0:  # plane wave: X,Y,Z = propagation direction

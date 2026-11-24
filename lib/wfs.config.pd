@@ -1,5 +1,5 @@
 #N canvas 10 69 1058 355 12;
-#X text 10 10 wfs.config <namespace> <max-speakers> <max-hull-planes> -- WFS configuration store (hvcc-safe), f 72;
+#X text 10 10 wfs.config <namespace> <max-speakers> <max-hull-planes> -- WFS configuration store, f 72;
 #X text 8 48 send configuration messages to [s <namespace>-cfg] -- see doc/protocol.md, f 72;
 #X obj 152 99 table \$1-sx \$2;
 #X obj 152 128 table \$1-sy \$2;

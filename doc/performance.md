@@ -4,6 +4,13 @@ How CPU load and memory grow with the number of sources N and speakers M (N × M
 engines and platforms we target. Measured with `tests/bench_scaling.py` and fitted with
 `tools/bench_fit.py`; the ESP32-P4 board run uses `tests/bench_esp32.py`.
 
+> **Status.** Most tables below were measured before `tapmatrix~`, with the old multichannel engine
+> (`sig~` lists, shared `line~`, `delread4~`), and include two variants removed in 2026-11: the classic
+> engine (`wfs.system~`, one tap abstraction per source and speaker) and the hvcc-compiled static core.
+> They are kept for comparison; their scripts (`tests/bench_engines.py`, `tests/hvhost.cpp`, `wfsgen core`)
+> are in the git history. The current engine is measured in [The tap matrix](#the-tap-matrix-tapmatrix);
+> with the external it is 3–20× cheaper than the "Pd mc" columns.
+
 ## Method
 
 * Setup: M speakers on a circle (r = 2 m), 2.5D, prefilter on; N sources spread around it at 4 m,
@@ -16,11 +23,11 @@ engines and platforms we target. Measured with `tests/bench_scaling.py` and fitt
   `catch~` buffer fix and `fix/float_interpolation` ("056opt"; today's default image,
   `PDPATCH=opt`). "056fix" is the same build without the float fix (`PDPATCH=fix`). Re-measured with
   0.56-5 and 0.57-0 (same patches): identical within ±1 %.
-* hvcc: the generated static core (`wfsgen core`), compiled with `c++ -O3` and run by
+* hvcc (removed): the generated static core (`wfsgen core`), compiled with `c++ -O3` and run by
   `tests/hvhost.cpp`. *PyPI* is hvcc 0.17.3 with linear delay interpolation. *Fork* is
   `wfs/hvcc-fixes`, with the SIMD fixes and Pd's 4-point interpolation. NEON is on in both.
 * Mac: Apple M1 Pro, one performance core (Docker's Linux VM, arm64).
-* RPi4 factor: `tests/bench_engines.py modules8 16` (1024 taps, static) on a Pi 4 at 1.5 GHz (Debian 12,
+* RPi4 factor: `tests/bench_engines.py modules8 16` (1024 taps, static; script removed) on a Pi 4 at 1.5 GHz (Debian 12,
   gcc 12, Pd 0.57 master + `catch~` fix, release flags) vs. the same source on the M1 in Docker:
   `wfs.mcsystem~` 34.9 vs. 4.1 ns per tap (`-O2`), 33.4 vs. 3.8 (`-O3`); `wfs.system~` 42.9 vs. 6.4.
 
@@ -202,7 +209,7 @@ best of 2, % of the core:
 ## The tap matrix (`tapmatrix~`)
 
 Since 2026-11-23 the mc engine runs its taps in one `[tapmatrix~]` (external) or in the abstraction
-fallback `scalable/tapmatrix~.pd` (see [architecture.md](architecture.md)). Measured with
+fallback `ext/tapmatrix/tapmatrix~.pd` (see [architecture.md](architecture.md)). Measured with
 `tests/bench_scaling.py` in one pass (M1 Pro, Docker, Pd 0.56-5 + patches, 16 sources; `WFS_SCALABLE`
 points the benchmark at another copy of `scalable/` for the old engine). "toggle" = all sources move,
 "static" = no updates. % of one core:
@@ -254,10 +261,10 @@ core); "all" is the CPU of all processes together.
 * **Moving sources** cost about 2.1 µs per tap and update in Pd mc, which is +65 % at 50 Hz. Lowering
   f_upd (e.g. a self-stopping 50 → 20 Hz with an adaptive ramp) cuts this directly.
 * **The classic engine with moving sources grows superlinearly** (16 × 32: 41 % vs. 17 % for mc).
-  Each tap recomputes its exprs per update; above 8 × 16 use the mc engine.
+  Each tap recomputes its exprs per update (one reason it was removed).
 * **Float fix** (`fix/float_interpolation`): 5–15 % less per tap in the full engine (−22 % for the
   bare `delread4~`). On the ESP32-P4, where `double` is emulated, it should matter much more.
-* **hvcc is not faster than Pd here.** PyPI hvcc is 1.1–1.7× faster than Pd mc, but only because its
+* The next three findings are why the hvcc core was removed. **hvcc is not faster than Pd here.** PyPI hvcc is 1.1–1.7× faster than Pd mc, but only because its
   delay interpolation is linear. With 4-point interpolation (fork) it is 0–55 % *slower* than Pd: the
   4-point read is scalar per sample. A vectorised reader (constant fractional part within runs) would
   help both.
