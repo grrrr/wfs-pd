@@ -1,13 +1,14 @@
-#N canvas 50 50 646 536 12;
+#N canvas 50 50 562 541 12;
 #X text 10 10 wfs.mcin~ <namespace> <n> [first] -- n-channel signal -> the inputs of the sources first .. first+n-1 of the system <namespace> (like n x wfs.in~), f 72;
 #X obj 10 69 inlet~;
 #X obj 9 93 send~ \$0-in \$2;
 #X obj 10 127 loadbang;
 #X obj 88 127 r \$1-built;
-#X text 172 127 (re)bind after every rebuild of the engine (its catch~ are new), f 63;
+#X text 174 117 (re)bind after every rebuild of the engine (its catch~ are new), f 44;
 #X obj 10 159 t b b b b, f 35;
 #X obj 11 492 s pd-\$0-sub;
-#X obj 111 492 pd \$0-sub;
+#N canvas 266 301 450 300 \$0-sub 0;
+#X restore 111 492 pd \$0-sub;
 #X msg 251 348 clear;
 #X obj 171 255 symbol \$0-in;
 #X msg 172 280 obj 10 10 receive~ \$1;

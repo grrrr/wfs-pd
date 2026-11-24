@@ -1,4 +1,4 @@
-#N canvas -174 -1158 934 991 12;
+#N canvas 5 40 1352 815 12;
 #X text 10 10 wfs.mcvoice~ <source> <namespace> <nspk> <maxdelay-ms> (clone instance) -- source with all taps as multichannel signals (Pd >= 0.54). taps share one ramp: v = A + D * r. audio from [throw~ <namespace>-in-<source>], f 72;
 #X obj 707 370 array define \$0-dC \$3;
 #X obj 707 394 array define \$0-gC \$3;
