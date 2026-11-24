@@ -2,7 +2,7 @@
 #X text 9 13 wfs.mcdac~ <namespace> [offset] -- all speaker signals of the system <namespace> (bus <namespace>-spk) to the audio outputs. Speaker j goes to output channel offset + ch_j: ch_j from the setup ('out j ch') or j+1 by default, f 72;
 #X obj 628 26 array define \$0-out;
 #X obj 197 155 r \$1-built;
-#X text 193 137 after a (re)build: default channels 1..M \, then rebuild;
+#X text 193 137 after a (re)build (no loadbang): channels 1..M \, then rebuild, f 64;
 #X obj 696 343 t f f, f 6;
 #X obj 819 479 array size \$0-out;
 #X obj 696 401 t f f, f 6;
@@ -70,8 +70,8 @@
 #X obj 696 320 array size;
 #X obj 695 292 t b b;
 #X obj 763 292 symbol \$1-sx;
-#X obj 41 218 t b b b b b b, f 41;
-#X connect 2 0 36 0;
+#X obj 41 218 t b b b b b, f 41;
+#X obj 197 185 t b b, f 25;
 #X connect 4 0 31 0;
 #X connect 4 1 5 0;
 #X connect 6 0 8 0;
@@ -107,4 +107,6 @@
 #X connect 36 2 24 0;
 #X connect 36 3 22 0;
 #X connect 36 4 21 0;
-#X connect 36 5 34 0;
+#X connect 2 0 37 0;
+#X connect 37 1 34 0;
+#X connect 37 0 36 0;

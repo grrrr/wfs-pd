@@ -7,6 +7,11 @@ A sub-process ([pd~], used here as the sound card) runs
   * [wfs.mcadc~ io 3 1 2]: audio inputs 2..4 -> sources 2..4 (read back from catch~ io-in-<i>).
 The parent feeds 10, 20, 30, 40 into the inputs 1..4 and reads the 12 outputs.
 
+The steps are driven by the sub-process, not by fixed delays (it may need longer to start than a
+delay allows, e.g. on a busy CI runner): it sends "ready" once its patch is loaded; then the parent
+sends "go" (the setup's out mapping), measures 200 ms later and quits after another 100 ms. A
+watchdog quits after 10 s (logical time) if "ready" never comes.
+
     tests/docker/run.sh python3 tests/iotest.py
 """
 
@@ -39,6 +44,11 @@ def sub_patch(path):
     p.connect(r, 0, m, 0)
     rr = p.obj(0, 0, "r report")
     so = p.obj(0, 0, "stdout")
+    # loaded (the abstractions' loadbangs come before this one): tell the parent
+    lb = p.obj(0, 0, "loadbang")
+    rd = p.msg(0, 0, "ready")
+    p.connect(lb, 0, rd, 0)
+    p.connect(rd, 0, so, 0)
     for i in (2, 3, 4):  # (one line per value: no fan-out order to rely on)
         c = p.obj(0, 0, f"catch~ io-in-{i}")
         s = p.obj(0, 0, "snapshot~")
@@ -62,18 +72,27 @@ def parent_patch(path, sub):
     for k, v in enumerate((10, 20, 30, 40)):
         s = p.obj(0, 0, f"sig~ {v}")
         p.connect(s, 0, pdt, k)
-    d1 = p.obj(0, 0, "del 100")
-    p.connect(lb, 0, d1, 0)
+    # the sub-process says "ready" (outlet 0 of pd~): go, measure, quit
+    rt = p.obj(0, 0, "route ready")
+    p.connect(pdt, 0, rt, 0)
     go = p.msg(0, 0, "go bang")
-    p.connect(d1, 0, go, 0)
+    p.connect(rt, 0, go, 0)
     p.connect(go, 0, pdt, 0)
-    d2 = p.obj(0, 0, "del 300")
-    p.connect(lb, 0, d2, 0)
+    d2 = p.obj(0, 0, "del 200")
+    p.connect(rt, 0, d2, 0)
     rep = p.msg(0, 0, "report bang")
     p.connect(d2, 0, rep, 0)
     p.connect(rep, 0, pdt, 0)
+    d3 = p.obj(0, 0, "del 300")
+    p.connect(rt, 0, d3, 0)
+    q = p.msg(0, 0, "; pd quit")
+    p.connect(d3, 0, q, 0)
+    wd = p.obj(0, 0, "del 10000")   # watchdog: no "ready"
+    p.connect(lb, 0, wd, 0)
+    wq = p.msg(0, 0, "; pd quit")
+    p.connect(wd, 0, wq, 0)
     pr = p.obj(0, 0, "print SUB")
-    p.connect(pdt, 0, pr, 0)
+    p.connect(rt, 1, pr, 0)
     pd = p.obj(0, 0, "print DAC")
     for j in range(NOUT):
         s = p.obj(0, 0, "snapshot~")
@@ -82,10 +101,6 @@ def parent_patch(path, sub):
         lp = p.obj(0, 0, f"list prepend {j + 1}")
         p.connect(s, 0, lp, 0)
         p.connect(lp, 0, pd, 0)
-    d3 = p.obj(0, 0, "del 400")
-    p.connect(lb, 0, d3, 0)
-    q = p.msg(0, 0, "; pd quit")
-    p.connect(d3, 0, q, 0)
     p.save(path)
 
 
@@ -96,7 +111,9 @@ def main():
     sub_patch(sub)
     par = os.path.join(out, "parent.pd")
     parent_patch(par, sub)
-    r = subprocess.run([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-stderr", par],
+    cmdline = [PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-stderr", par]
+    print(cmdline, file=sys.stderr)
+    r = subprocess.run(cmdline,
                        capture_output=True, text=True, timeout=60)
     txt = r.stdout + r.stderr
     dacd, adcd = {}, {}
