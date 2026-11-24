@@ -23,7 +23,8 @@
 #X text 42 95 setup loaded (also without a rebuild): rebuild with the channels from the setup, f 72;
 #X obj 41 218 t b b b b b, f 41;
 #X obj 293 474 s pd-\$0-dac;
-#X obj 388 473 pd \$0-dac;
+#N canvas 63 98 450 300 \$0-dac 0;
+#X restore 388 473 pd \$0-dac;
 #X msg 583 384 clear;
 #X obj 408 361 symbol \$1-spk;
 #X msg 409 385 obj 10 10 receive~ \$1;
