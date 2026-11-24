@@ -11,12 +11,7 @@
 #X obj 138 119 list \$2 \$3 \$4;
 #X obj 96 254 unpack f f f;
 #X obj 253 544 t b b a a, f 28;
-#N canvas 84 138 346 250 \$0-engine 0;
-#X obj 100 10 r 1098-ctl;
-#X obj 100 40 f;
-#X obj 30 70 catch~ 0-mcout 0;
-#X obj 30 100 send~ 0-spk 0;
-#X restore 663 639 pd \$0-engine;
+#X obj 663 639 pd \$0-engine;
 #X obj 358 588 unpack f f f;
 #X msg 353 668 \; \$2-sx resize \$1 \; \$2-sy resize \$1 \; \$2-sz resize \$1 \; \$2-snx resize \$1 \; \$2-sny resize \$1 \; \$2-snz resize \$1 \; \$2-sw resize \$1 \; \$2-sr resize \$1, f 18;
 #X obj 353 639 list append \$1;
