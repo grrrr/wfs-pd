@@ -2,10 +2,10 @@
 """WFS setup generator (stdlib only, runs on a Raspberry Pi as well).
 
 Turns a JSON description of the loudspeaker arrays into
-  * <name>.wfs.txt   -- Pd message file, loaded at run time by the scalable system
+  * <name>.wfs.txt   -- Pd message file, loaded at run time by [wfs~] (load <file>)
 (tools/viewer/index.html shows the layout in a browser)
 
-    python3 tools/wfsgen.py config examples/setups/rect64.json
+    python3 tools/wfsgen.py config setups/*.json     (writes setups/<name>.wfs.txt)
 
 See doc/setup-format.md for the JSON format.
 """
@@ -369,19 +369,19 @@ def write_txt(S, path):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", choices=["config"])
-    ap.add_argument("spec", help="setup description (JSON)")
-    ap.add_argument("-o", "--outdir", help="output directory (default: build/<name>)")
+    ap.add_argument("spec", nargs="+", help="setup descriptions (JSON)")
+    ap.add_argument("-o", "--outdir", help="output directory (default: next to each JSON file)")
     a = ap.parse_args(argv)
-    with open(a.spec) as f:
-        spec = json.load(f)
-    S = build_setup(spec)
-    out = a.outdir or os.path.join(ROOT, "build", S["name"])
-    os.makedirs(out, exist_ok=True)
-    write_txt(S, os.path.join(out, f"{S['name']}.wfs.txt"))
-    print(f"{S['name']}: {len(S['spk'])} speakers, {len(S['contours'])} contours, {len(S['planes'])} hull planes, "
-          f"spacing {S['spacing']:.3f} m, latency {S['d0']:g} ms, rmin {S['rmin']:g} m, "
-          f"prefilter {S['pf']}, maxdelay {S['maxdelay']} ms -> {out}")
-
+    for spec_path in a.spec:
+        with open(spec_path) as f:
+            spec = json.load(f)
+        S = build_setup(spec)
+        out = a.outdir or os.path.dirname(os.path.abspath(spec_path))
+        os.makedirs(out, exist_ok=True)
+        write_txt(S, os.path.join(out, f"{S['name']}.wfs.txt"))
+        print(f"{S['name']}: {len(S['spk'])} speakers, {len(S['contours'])} contours, {len(S['planes'])} hull planes, "
+              f"spacing {S['spacing']:.3f} m, latency {S['d0']:g} ms, rmin {S['rmin']:g} m, "
+              f"prefilter {S['pf']}, maxdelay {S['maxdelay']} ms -> {out}")
 
 if __name__ == "__main__":
     main()

@@ -33,12 +33,12 @@ sub-processes).
 
 ## System messages
 
-To the inlet of `wfs.mcsystem~` or `wfs.pdsystem~`:
+To the inlet of `[wfs~]` (or of `wfs.mcsystem~` / `wfs.pdsystem~` directly):
 
 | message | meaning |
 | --- | --- |
-| `load <file>` | read a setup (`.wfs.txt`, or `.json` with pdlua: see [setup-format.md](setup-format.md); relative to the patch that contains the system); rebuilds if `nspk` changed |
-| `loadabs <path>` | the same with an absolute path (`wfs.mcsystem~`) |
+| `load <file>` | read a setup (`.wfs.txt`, or `.json` with pdlua: see [setup-format.md](setup-format.md); relative to the patch that contains `[wfs~]`, or the system); rebuilds if `nspk` changed |
+| `loadabs <path>` | the same with an absolute path |
 | `reload` | read the last setup again |
 | `spkrange <first> <count>` | use only the speakers first … first+count−1 of the setups (numbered from 0 in the engine); for splitting a large array over processes or machines (`wfs.mcsystem~`; default: all) |
 | `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |

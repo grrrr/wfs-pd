@@ -32,7 +32,7 @@ def lua_messages(path, out):
                 "#X obj 10 100 print CFG;\n"
                 "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n")
     r = subprocess.run([PD, "-nogui", "-noaudio", "-batch", "-stderr", "-lib", "pdlua",
-                        "-path", os.path.join(ROOT, "scalable"), "-send", "pd quit", p],
+                        "-path", os.path.join(ROOT, "lib"), "-send", "pd quit", p],
                        capture_output=True, text=True, timeout=60)
     lines = [ln[len("CFG: "):] for ln in (r.stdout + r.stderr).splitlines() if ln.startswith("CFG: ")]
     errs = [ln for ln in (r.stdout + r.stderr).splitlines() if "error" in ln and "sys_trytoopenone" not in ln]
@@ -80,7 +80,7 @@ def main():
         extra.append(os.path.join(out, f"{name}.json"))
         with open(extra[-1], "w") as f:
             json.dump(spec, f)
-    for js in sorted(glob.glob(os.path.join(ROOT, "examples", "setups", "*.json"))) + extra:
+    for js in sorted(glob.glob(os.path.join(ROOT, "setups", "*.json"))) + extra:
         with open(js) as f:
             want = wfsgen.config_messages(wfsgen.build_setup(json.load(f)))
         got, errs = lua_messages(js, out)

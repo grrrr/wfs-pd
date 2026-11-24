@@ -1,7 +1,7 @@
 """Reference model of the WFS driving functions used by the Pd abstractions.
 
 This module is the *canonical* description of the math.  The [expr] objects in
-lib/wfs.src~.pd and in [pd calc] of scalable/wfs.mcvoice~.pd implement exactly the
+lib/wfs.src~.pd and in [pd calc] of lib/wfs.mcvoice~.pd implement exactly the
 same formulas; the test suite (tests/) renders impulses through Pd and compares
 against this file.
 

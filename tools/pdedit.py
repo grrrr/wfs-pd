@@ -3,7 +3,7 @@
 connections, keep everything else (positions, comments, record text) exactly as it is.
 
     from pdedit import PdFile
-    f = PdFile("scalable/wfs.mcsystem~.pd")
+    f = PdFile("lib/wfs.mcsystem~.pd")
     c = f.canvas("generate")          # a subpatch by name (path "a/b" for nested ones), f.top for the file
     c.delete(6, 7, 8)                 # boxes by index; connections are renumbered, dangling ones dropped
     c.set(21, "obj 120 40 t a a b b") # replace a box record (without "#X " and ";")

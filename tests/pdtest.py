@@ -147,7 +147,7 @@ def model(S, srckw):
 
 
 def run_case(setup, name, msgs, srckw, outdir):
-    with open(os.path.join(ROOT, "examples", "setups", f"{setup}.json")) as f:
+    with open(os.path.join(ROOT, "setups", f"{setup}.json")) as f:
         spec = json.load(f)
     spec["prefilter"] = {"type": "off"}  # the model's delay/gain only (prefilter: tests/prefiltertest.py)
     S = wfsgen.build_setup(spec)
@@ -160,7 +160,7 @@ def run_case(setup, name, msgs, srckw, outdir):
         os.remove(old)
     build_patch(S, msgs, patch, wav)
     r = subprocess.run([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-stderr",
-                        "-path", os.path.join(ROOT, "lib"), "-path", os.path.join(ROOT, "scalable"), patch],
+                        "-path", os.path.join(ROOT, "lib"), patch],
                        capture_output=True, text=True, timeout=120)
     errs = [ln for ln in (r.stdout + r.stderr).splitlines()
             if ln.strip() and not any(k in ln for k in ("declare", "realloc called", "biggest amplitude", "pd-watchdog", "pdlua", "lua version"))]

@@ -50,7 +50,7 @@ def pos(i, N):
 
 def bench_main(path, N, body):
     p = Patch()
-    p.obj(10, 10, "declare -path ../lib -path ../scalable")
+    p.obj(10, 10, "declare -path ../lib")
     lb = p.obj(10, 40, "loadbang")
     d = p.obj(10, 70, "del 100")
     p.connect(lb, 0, d, 0)
@@ -62,7 +62,6 @@ def pack():
     dst = os.path.join(OUT, PROJ)
     shutil.rmtree(dst, ignore_errors=True)
     shutil.copytree(os.path.join(ROOT, "lib"), os.path.join(dst, "lib"))
-    shutil.copytree(os.path.join(ROOT, "scalable"), os.path.join(dst, "scalable"))
     tm = os.path.join(dst, "ext", "tapmatrix")  # the tapmatrix~ fallback (declared by wfs.mcsystem~)
     os.makedirs(tm)
     for f in os.listdir(os.path.join(ROOT, "ext", "tapmatrix")):

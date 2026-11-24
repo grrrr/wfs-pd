@@ -1,10 +1,10 @@
 #N canvas 59 75 1043 682 12;
-#X declare -path ../lib -path ../scalable;
-#X text 33 12 WFS demo (scalable multichannel engine \, Pd >= 0.56): 4 sources \, setup loaded at run time, f 53;
-#X obj 698 22 declare -path ../lib -path ../scalable;
+#X declare -path lib;
+#X text 33 12 [wfs~] - Wave Field Synthesis (Pd >= 0.56): 4 sources \, the setup loaded at run time, f 53;
+#X obj 698 22 declare -path lib;
 #X obj 545 85 loadbang;
-#X msg 548 132 load setups/ring16.wfs.txt;
-#X text 747 130 <- also try rect64 / modules8 / irregular / stacked / dome3d, f 31;
+#X msg 548 132 load setups/ring16.json;
+#X text 747 130 <- also rect64 / modules8 / irregular / stacked / dome3d (.json: pdlua \, else .wfs.txt), f 31;
 #X obj 34 100 noise~;
 #X text 35 72 source 0: noise pulses;
 #X obj 93 127 expr~ $v1 < 0.15;
@@ -109,8 +109,8 @@
 #A width 2;
 #X coords 0 3 64 0 384 100 1 0 0;
 #X restore 421 694 graph;
-#X text 34 764 several cores: replace wfs.mcsystem~ by [wfs.pdsystem~ wfs 4 16 400 2] - same messages and buses \, the speakers split over 2 Pd sub-processes ([pd~]) \, + 8 blocks latency. Worth it for large setups (see doc/performance.md) \, not for ring16., f 48;
-#X obj 553 450 wfs.mcsystem~ wfs 4 16 400;
+#X text 34 764 several cores: a 5th argument \, [wfs~ wfs 4 16 400 2] - same messages and buses \, the speakers split over 2 Pd sub-processes ([pd~]) \, + 8 blocks latency. Worth it for large setups (see doc/performance.md) \, not for ring16., f 48;
+#X obj 553 450 wfs~ wfs 4 16 400;
 #X obj 384 131 expr~ $v1 < 0.15;
 #X obj 301 159 *~;
 #X text 299 75 source 1: 1000 Hz sine pulses;

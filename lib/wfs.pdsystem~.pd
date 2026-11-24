@@ -1,8 +1,8 @@
 #N canvas -225 -1150 1454 681 12;
 #X text 14 13 wfs.pdsystem~ <namespace> <nsrc> <nspk> <maxdelay-ms> [processes] [fifo] -- wfs.mcsystem~ on several cores: the speakers are split into groups \, each group runs in its own Pd sub-process ([pd~] with wfs.pdsub.pd \, all sources \, 'spkrange' of the setup). Same messages and buses as wfs.mcsystem~ (wfs.in~ / wfs.mcadc~ in \, wfs.mcmon~ / wfs.mcdac~ out). processes: default 2 [pd~] adds fifo + 3 blocks of latency (fifo default 5: 8 blocks = 10.7 ms at 48 kHz)., f 76;
-#X text 14 123 messages: load <file.wfs.txt> \, reload \, build <nsrc> <nspk> <maxdelay> \, src <i> <message...>, f 72;
+#X text 14 123 messages: load <file.wfs.txt|.json> \, loadabs <absolute path> \, reload \, build <nsrc> <nspk> <maxdelay> \, src <i> <message...>, f 72;
 #X obj 10 176 inlet;
-#X obj 10 221 route src build load reload, f 97;
+#X obj 10 221 route src build load reload loadabs, f 118;
 #X obj 629 53 wfs.mcsystem~ \$1 0 \$3 \$4;
 #X text 36 419 0 sources: configuration (arrays \, <ns>-built \, <ns>-spk-load) and the output bus (catch~ <ns>-mcout -> send~ <ns>-spk), f 35;
 #X obj 472 469 symbol;
@@ -415,6 +415,9 @@
 #X obj 855 85 t b b;
 #X obj 855 208 spigot 1;
 #X obj 1045 43 t b;
+#X obj 668 254 t b a b, f 8;
+#X text 760 254 loadabs: no dir lookup, f 12;
+#X obj 694 284 symbol;
 #X connect 2 0 3 0;
 #X connect 3 0 31 0;
 #X connect 3 1 10 0;
@@ -502,3 +505,8 @@
 #X connect 84 0 60 0;
 #X connect 84 0 61 0;
 #X connect 84 0 72 0;
+#X connect 3 4 85 0;
+#X connect 85 0 16 0;
+#X connect 85 2 18 0;
+#X connect 85 1 87 0;
+#X connect 87 0 70 0;

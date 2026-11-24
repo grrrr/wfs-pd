@@ -3,8 +3,9 @@
 .wfs.txt (which must trigger a rebuild), plays two sources (one switched off)
 and the speaker buses are compared with the reference model.
 
-    venv/bin/python tests/scalabletest.py [setup] [pd]   (default: irregular, wfs.mcsystem~;
-                                                         pd = wfs.pdsystem~ on 2 processes)
+    venv/bin/python tests/scalabletest.py [setup] [pd] [wfs]   (default: irregular, wfs.mcsystem~;
+                                                         pd = wfs.pdsystem~ on 2 processes;
+                                                         wfs = the same through [wfs~])
 """
 
 from __future__ import annotations
@@ -27,12 +28,13 @@ from pdtest import PD, SR, model, read_wav_float, recorder  # noqa: E402
 def main():
     setup = sys.argv[1] if len(sys.argv) > 1 else "irregular"
     pdm = "pd" in sys.argv[2:]
-    tag = " pd" if pdm else " mc"
-    with open(os.path.join(ROOT, "examples", "setups", f"{setup}.json")) as f:
+    top = "wfs" in sys.argv[2:]     # through [wfs~] (processes 0 -> wfs.mcsystem~, > 0 -> wfs.pdsystem~)
+    tag = (" wfs~" if top else "") + (" pd" if pdm else " mc")
+    with open(os.path.join(ROOT, "setups", f"{setup}.json")) as f:
         spec = json.load(f)
     spec["prefilter"] = {"type": "off"}
     S = wfsgen.build_setup(spec)
-    out = os.path.join(ROOT, "build", "test", f"scalable{tag.strip() and '-' + tag.strip()}-{setup}")
+    out = os.path.join(ROOT, "build", "test", f"scalable-{tag.strip().replace(' ', '-').replace('~', '')}-{setup}")
     os.makedirs(out, exist_ok=True)
     cfg = os.path.join(out, "setup.wfs.txt")
     wfsgen.write_txt(S, cfg)
@@ -46,8 +48,10 @@ def main():
     sp0, nspk = (rng[0], min(rng[1], nspk - rng[0])) if rng else (0, nspk)
     pos0 = (0.3, 5.0, 0.0)
     p = Patch()
-    engine = "wfs.pdsystem~" if pdm else "wfs.mcsystem~"
+    engine = "wfs~" if top else "wfs.pdsystem~" if pdm else "wfs.mcsystem~"
     procs = f" {os.environ['WFS_PD_PROCS']}" if pdm and os.environ.get("WFS_PD_PROCS") else ""  # processes
+    if top and pdm and not procs:
+        procs = " 2"                # [wfs~] needs the processes argument to take wfs.pdsystem~
     sysm = p.obj(10, 100, f"{engine} sa 3 4 400{procs}")  # system under test; wrong nspk on purpose
     lb = p.obj(10, 10, "loadbang")
     m = p.msg(10, 40, (f"spkrange {sp0} {nspk}, " if rng else "")
@@ -57,9 +61,9 @@ def main():
     # a second, independent system in the same Pd instance (other setup, other source) -- it must not
     # disturb the first one: all names are in the namespaces "sa" / "sb".
     # WFS_SINGLE_SYSTEM=1 leaves it out (the catch~ buffer bug of Pd, which this used to expose, is worked around in wfs.mcsystem~)
-    with open(os.path.join(ROOT, "examples", "setups", "ring16.json")) as f:
+    with open(os.path.join(ROOT, "setups", "ring16.json")) as f:
         wfsgen.write_txt(wfsgen.build_setup(json.load(f)), os.path.join(out, "setupB.wfs.txt"))
-    sysb = p.obj(400, 100, f"{engine} sb 2 8 400" if not os.environ.get("WFS_SINGLE_SYSTEM") else "f")
+    sysb = p.obj(400, 100, f"{engine} sb 2 8 400{procs if top else ''}" if not os.environ.get("WFS_SINGLE_SYSTEM") else "f")
     mb = p.msg(400, 40, "load setupB.wfs.txt, src 0 pos -2 3 0, src 1 on 0")
     p.connect(lb, 0, mb, 0)
     p.connect(mb, 0, sysb, 0)
@@ -104,7 +108,7 @@ def main():
     patch = os.path.join(out, "scal.pd")
     p.save(patch)
     r = subprocess.run([PD, "-nogui", "-noaudio", "-batch", "-r", str(SR), "-stderr",
-                        "-path", os.path.join(ROOT, "lib"), "-path", os.environ.get("WFS_SCALABLE") or os.path.join(ROOT, "scalable"), patch],
+                        "-path", ROOT, "-path", os.environ.get("WFS_LIB") or os.path.join(ROOT, "lib"), patch],
                        capture_output=True, text=True, timeout=120)
     msgs = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.strip() and "realloc" not in ln]
     parts = [read_wav_float(f"{out}/o{c}.wav") for c in range(len(chunks))]

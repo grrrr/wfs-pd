@@ -2,7 +2,7 @@
 """CPU benchmark for small boards without Python (e.g. armhf): the patches are generated here,
 the board only needs Pd and a POSIX shell.
 
-    python3 tests/bench_board.py pack DIR [seconds]    patches + lib/ + scalable/ + run.sh into DIR
+    python3 tests/bench_board.py pack DIR [seconds]    patches + lib/ + run.sh into DIR
     (copy DIR to the board, run  sh run.sh /path/to/pd  there -> results.txt)
     python3 tests/bench_board.py table results.txt     % of one core per configuration
 
@@ -29,7 +29,7 @@ cd "$(dirname "$0")"
 : > results.txt
 for p in $(cat list.txt); do
   for r in 1 2; do
-    /usr/bin/env time -f "$p %U %S %e" "$PD" -nogui -noaudio -batch -r 48000 -path lib -path scalable "$p" \\
+    /usr/bin/env time -f "$p %U %S %e" "$PD" -nogui -noaudio -batch -r 48000 -path lib "$p" \\
       2>> results.txt >/dev/null || echo "$p failed" >> results.txt
   done
   tail -1 results.txt
@@ -44,7 +44,7 @@ cd "$(dirname "$0")"
 TIMEFORMAT='%U %S %R'
 for p in $(cat list.txt); do
   for r in 1 2; do
-    t=$( { time "$PD" -nogui -noaudio -batch -r 48000 -path lib -path scalable "$p" >/dev/null 2>&1; } 2>&1 )
+    t=$( { time "$PD" -nogui -noaudio -batch -r 48000 -path lib "$p" >/dev/null 2>&1; } 2>&1 )
     echo "$p $t" >> results.txt
   done
   tail -1 results.txt
@@ -60,7 +60,6 @@ def pack(out, T):
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
     shutil.copytree(os.path.join(ROOT, "lib"), os.path.join(out, "lib"))
-    shutil.copytree(os.path.join(ROOT, "scalable"), os.path.join(out, "scalable"))
     tm = os.path.join(out, "ext", "tapmatrix")  # the tapmatrix~ fallback (declared by wfs.mcsystem~)
     os.makedirs(tm)
     for f in os.listdir(os.path.join(ROOT, "ext", "tapmatrix")):
