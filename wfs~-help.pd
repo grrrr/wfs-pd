@@ -1,4 +1,4 @@
-#N canvas 38 65 1043 682 12;
+#N canvas 36 86 1043 682 12;
 #X declare -path lib;
 #X text 33 12 [wfs~] - Wave Field Synthesis (Pd >= 0.56): 4 sources \, the setup loaded at run time, f 53;
 #X obj 698 22 declare -path lib;
