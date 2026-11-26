@@ -114,3 +114,9 @@ matches `tools/wfsmodel.py` to about 1e-5.
 
 The submodule `ext/tapmatrix` is checked out by the CI (`GIT_SUBMODULE_STRATEGY: normal`); if that project
 is private, allow this project's CI job token in its settings.
+
+
+## License
+
+GNU General Public License 3, see [LICENSE.txt](LICENSE.txt).
+

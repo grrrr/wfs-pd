@@ -17,7 +17,7 @@ variables:
   PD_PATCHES: "opt"
   PY: python3
 
-stages: [check, test]
+stages: [check, test, package, deploy]
 
 .py: &py
   before_script:
@@ -59,3 +59,49 @@ pd-tests:
     when: on_failure
     expire_in: 1 week
     paths: [build/test/*.pd, build/test/*/*.pd]
+
+
+# one source package
+package:
+  stage: package
+  image: { name: "registry.git.iem.at/pd/deken", entrypoint: [""] }   # deken is not on PyPI
+  extends: .docker
+  rules:
+    - if: $CI_COMMIT_TAG
+    - when: manual
+      allow_failure: true
+  script:
+    - VERSION="${CI_COMMIT_TAG#v}"; VERSION="${VERSION:-0.0.0-$CI_COMMIT_SHORT_SHA}"
+    - mkdir -p src/wfs~ dek
+    - cp -r README.md LICENSE.txt wfs~.*pd lib doc setups src/wfs~
+    - (cd src && deken package --version "$VERSION" wfs~ && mv *.dek* ../dek/)
+    - ls -l dek
+  artifacts:
+    paths: [dek/]
+    expire_in: 1 month
+
+# upload to puredata.info, only for version tags
+deploy:
+  stage: deploy
+  image: { name: "registry.git.iem.at/pd/deken", entrypoint: [""] }
+  extends: .docker
+  needs: [package]
+  rules:
+    - if: $CI_COMMIT_TAG && $DEKEN_USERNAME && $DEKEN_PASSWORD
+  before_script:
+    - mkdir -p ~/.config/deken
+    # deken reads the account from its config file (no password variable)
+    - printf 'username = %s\npassword = %s\n' "$DEKEN_USERNAME" "$DEKEN_PASSWORD" > ~/.config/deken/config
+    - chmod 600 ~/.config/deken/config
+  script:
+    - deken upload dek/*.dek
+
+push_github:
+  stage: deploy
+  rules:
+    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
+  image: $CI_REGISTRY/docker/push_github
+  extends: .docker
+  script:
+    - echo "Pushing to github"
+
