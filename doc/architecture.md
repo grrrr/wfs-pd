@@ -252,7 +252,10 @@ trixie's arm64 build.
    the speakers whose contribution reaches a restricted target area. Inside that area the effective
    spatial aliasing frequency rises. This fits the existing structure as an extra per-tap window in the
    gain expr (target centre and radius as globals or per source), next to the focus window. The prefilter's
-   upper corner would then follow the reduced effective spacing.
+   upper corner would then follow the reduced effective spacing. It also **saves CPU**: the speakers left
+   out get gain 0, and `tapmatrix~` skips static taps with gain 0 (only the ramp to 0 costs). To do: find
+   the literature (keywords "local sound field synthesis", "local WFS"; work by Spors, Ahrens, Winter and
+   others) and choose the selection criterion and the transition at the edge of the selection.
 9. **VBAP** as an alternative panner on the same speaker configuration. The generator precomputes the
    triangulation (pairs in 2D, triplets in 3D) and its inverse matrices into tables. The source finds the active triangle with a loop, as with the hull test. The taps receive gains only (plus optional
    distance-compensation delays).
@@ -272,3 +275,11 @@ trixie's arm64 build.
    its own speakers for all sources (16 sources → 128 taps, outputs via I2S/TDM), with the source signals
    distributed over the network and the nodes kept synchronous (network audio, PTP). This is a
    finer-grained form of item 7.
+13. **WFS reverberation with image sources.** Reflections from boundaries given by the architecture
+   (walls, floor, ceiling as planes with absorption, e.g. a `room` section in the JSON setup): every
+   image source of a source is one more WFS source (point source behind the wall, mirrored position,
+   delay and level from the path length, a filter for the absorption), rendered by the same engine.
+   First order (6 images for a shoebox) to begin with; higher orders with a visibility test (the
+   reflection point must lie on the finite wall). Moving sources move their images; a dip-and-jump
+   when an image appears or disappears. Late reverberation as a few decorrelated plane waves. CPU:
+   each image source costs as much as a source (M taps), so this is where item 8 helps most.
