@@ -51,8 +51,17 @@ def same(a, b):
 
 
 # setups that reach the branches the examples don't: line, single module, placed modules, points as a
-# contour and as a cloud, explicit channels, taper, inset false, fixed latency / rmin / prefilter, join off
+# contour and as a cloud, explicit channels, taper, inset false, fixed latency / rmin / prefilter, join off;
+# subwoofers with directivity, facing, explicit normals, a rear lobe towards ref (negative D), trims
 EXTRA = {
+    "cov-subs": {"name": "cov-subs", "arrays": [
+        {"type": "circle", "n": 24, "radius": 1.5},
+        {"type": "points", "role": "sub", "directivity": "supercardioid", "facing": -45, "delay": 1.5, "gain": -2,
+         "positions": [[2, 2, 0], [-2, 2, 0], [-2, -2, 0.3], [2, -2, 0]]},
+        {"type": "points", "role": "sub", "directivity": 0.3, "positions": [[0, 2.5, 0], [0, -2.5, 0]],
+         "normals": [[0, -1, 0], [0, -1, 0]]},
+        {"type": "points", "role": "sub", "directivity": "cardioid", "positions": [[2.5, 0, 0]]}],
+     "crossover": {"freq": 90}},
     "cov-lines": {"name": "cov-lines", "taper": 0.3, "arrays": [
         {"type": "line", "start": [-2, 2], "end": [2, 2], "n": 12, "channels": 5},
         {"type": "line", "start": [2, 1.9], "end": [2, -2], "n": 10, "gain": -3},

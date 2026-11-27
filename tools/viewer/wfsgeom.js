@@ -34,6 +34,9 @@
     return s.length % 2 ? s[m] : 0.5 * (s[m - 1] + s[m]);
   }
 
+  // first-order directivity patterns of the subwoofers (wfsgen.PATTERNS)
+  const PATTERNS = { omni: 1, cardioid: 0.5, supercardioid: 0.37, hypercardioid: 0.25 };
+
   // ---------------------------------------------------------------- geometry
   function Spk(pos, normal, weight, gainDb, array) {
     return {
@@ -46,6 +49,9 @@
       array: array,
       sub: false, // subwoofer (an array with "role": "sub")
       trim: 0, // subwoofer delay trim [ms]
+      dirA: 1, // subwoofer directivity a + (1 - a) cos(theta) (1: omni)
+      facing: null, // subwoofer "facing" as a vector
+      dcomp: 1, // subwoofer: 1 / directivity towards ref (in the weight)
     };
   }
 
@@ -245,7 +251,13 @@
       spks.push(...s);
       if (get(a, "role", "array") === "sub") {
         // subwoofers: not part of the WFS geometry (spacing, weights, normals, hull); they count for the latency
-        for (const sp of s) { sp.sub = true; sp.trim = Number(get(a, "delay", 0)); }
+        const d = get(a, "directivity", "omni"), da = typeof d === "string" ? PATTERNS[d] : Number(d);
+        if (!(da >= 0 && da <= 1)) throw new Error(`directivity ${d}: a must lie in 0..1`);
+        const fc = a.facing != null ? rad(Number(a.facing)) : null;
+        for (const sp of s) {
+          sp.sub = true; sp.trim = Number(get(a, "delay", 0)); sp.dirA = da;
+          if (fc !== null) sp.facing = [-Math.sin(fc), Math.cos(fc), 0];
+        }
       } else if (isContour) {
         for (const grp of groups)
           contours.push({
@@ -297,7 +309,13 @@
       }
     });
     const subs = spks.filter((sp) => sp.sub); // weight = the share of each sub; normal: to ref
-    for (const sp of subs) { sp.weight = 1 / subs.length; sp.normal = unit(sub(ref, sp.pos)); }
+    for (const sp of subs) { // normal: given, facing or to ref; dcomp = 1 / D towards ref (wfsgen.py)
+      const tr = unit(sub(ref, sp.pos));
+      sp.weight = 1 / subs.length;
+      sp.normal = sp.normal !== null ? unit(sp.normal) : sp.facing || tr;
+      const D = sp.dirA + (1 - sp.dirA) * dot(sp.normal, tr); // |D| >= 0.1, the sign kept (rear lobe)
+      sp.dcomp = 1 / (D < 0 ? -Math.max(-D, 0.1) : Math.max(D, 0.1));
+    }
     for (const cl of clouds)
       for (const sp of cl) {
         if (sp.normal === null) sp.normal = unit(sub(ref, sp.pos));
@@ -349,7 +367,7 @@
       rmin = Math.round(Math.min(2 * medSp, 0.3 * rref) * 1e4) / 1e4;
     } else rmin = Number(rmin);
     const maxdist = Number(get(spec, "max_source_distance", 100));
-    for (const sp of spks) sp.w = sp.weight * sp.taper * 10 ** (sp.gainDb / 20); // weight as sent to Pd
+    for (const sp of spks) sp.w = sp.weight * sp.taper * 10 ** (sp.gainDb / 20) * sp.dcomp; // weight as sent to Pd
     return {
       name: get(spec, "name", "wfs"),
       spk: spks, contours, planes,

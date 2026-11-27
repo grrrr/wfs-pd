@@ -49,11 +49,17 @@ subwoofers. They are not part of the WFS geometry: not in the spacing, weights, 
 the latency. Every sub plays every source below the crossover, delayed so that it reaches `ref` together with
 the WFS wave front, with a gain such that all subs together give the virtual source's level there
 (`sub_tap` in `tools/wfsmodel.py`, where the reasoning is written down). `gain` (dB) trims a sub's level,
-`delay` (ms) its time, e.g. to compensate the acoustic delay of a sub's own filters. The array gets the
+`delay` (ms) its time, e.g. to compensate the acoustic delay of a sub's own filters. `directivity` makes the
+subs directional: a first-order pattern a + (1 − a) cos θ around their normal, given as a (0..1) or by name
+(`omni` 1, `cardioid` 0.5, `supercardioid` 0.37, `hypercardioid` 0.25); the normal is `normals` (points), else
+`facing` (azimuth in degrees, as for modules), else towards `ref`. The generator divides each sub's weight by
+its pattern towards `ref` (|D| ≥ 0.1, the sign kept for a rear lobe), so the level at `ref` stays right; the
+model and the viewer radiate the subs with the pattern (frequency-independent: real cardioid subs keep it only
+over a band). Pd needs nothing for it: the compensation is in the weight. The array gets the
 crossover's high pass (in addition to the prefilter), the subs its low pass. The configuration has the extra
 lines `xover <Hz>` and `sub <index> <delay trim>`; a sub's `spk` weight is its share (1 / number of subs) times
-its trim gain. Example: `setups/modules8sub.json`. The Pd engine does not handle subwoofers yet (roadmap item 3,
-step 2): it ignores `xover` and `sub` and would drive the subs like array speakers.
+its trim gain. Example: `setups/modules8sub.json`. In Pd every source has a crossover (`wfs.xover~`), and the
+engine gets a second `tapmatrix~` for the low band only for setups with subwoofers.
 
 | type | keys | notes |
 | --- | --- | --- |

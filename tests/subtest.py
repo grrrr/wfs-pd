@@ -85,4 +85,48 @@ for name, typ, pos in SOURCES:
     check(max(abs(d) for d in dev) < 3.0,
           f"{name}: level at ref with subs re plain WFS, 40..400 Hz: " + " ".join(f"{d:+.1f}" for d in dev) + " dB")
 
+# directional subs: still A at ref (the generator compensates the pattern), less behind them
+def subs_only(spec_arr):
+    sp = json.loads(json.dumps(spec))
+    sp["arrays"][1].update(spec_arr)
+    S2 = wfsgen.build_setup(sp)
+    g2, k2 = M.from_setup(S2)
+    return S2, g2, k2
+
+
+p = None
+for name, extra in (("cardioid facing ref", {"directivity": "cardioid"}),
+                    ("supercardioid facing +x+y (one sub's rear lobe to ref)", {"directivity": "supercardioid", "facing": -45}),
+                    ("a = 0.3, explicit normals", {"directivity": 0.3, "normals": [[0, -1, 0]] * 4})):
+    S2, g2, k2 = subs_only(extra)
+    p = M.source_params(g2, M.Source(pos=(0.3, 4.0, 0.0)))
+    A, T = p[14], p[15]
+    subs2 = [sp for sp in k2 if sp.sub]
+    ps = M.field(g2, subs2, p, g2.ref, 20.0)
+    want = A * cmath.exp(-1j * 2 * math.pi * 20 * (T - g2.d0) / 1000) * M.biquad_response(
+        M.crossover_sections(g2.xover, 48000.0, False), 20.0, 48000.0)
+    check(abs(ps - want) < 1e-6 * A, f"{name}: the subs still give A at ref ({abs(ps):.4f} vs {abs(want):.4f})")
+S1, g1, k1 = subs_only({"directivity": "omni"})
+S2, g2, k2 = subs_only({"directivity": "cardioid"})
+p1, p2 = M.source_params(g1, M.Source(pos=(0.3, 4.0, 0.0))), M.source_params(g2, M.Source(pos=(0.3, 4.0, 0.0)))
+
+
+def level(g_, k_, p_, r, f, n):
+    """mean square level [dB] of the subs' field on a circle of radius r around ref"""
+    v = [abs(M.field(g_, [sp for sp in k_ if sp.sub], p_, (r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n), 0.0), f)) ** 2
+         for i in range(n)]
+    return 10 * math.log10(sum(v) / n)
+
+
+dout = [level(g2, k2, p2, 2.6, f, 72) - level(g1, k1, p1, 2.6, f, 72) for f in (40, 60, 90)]
+din = [level(g2, k2, p2, 0.6, f, 36) - level(g1, k1, p1, 0.6, f, 36) for f in (40, 60, 90)]
+check(max(dout) < -3 and max(abs(v) for v in din) < 0.5,
+      "cardioid subs re omni at 40/60/90 Hz: outside (r 2.6 m) " + " ".join(f"{v:+.1f}" for v in dout)
+      + " dB, inside (r 0.6 m) " + " ".join(f"{v:+.1f}" for v in din) + " dB")
+try:
+    subs_only({"directivity": 1.5})
+    check(False, "directivity outside 0..1 is refused")
+except ValueError:
+    check(True, "directivity outside 0..1 is refused")
+
 sys.exit(0 if ok else 1)

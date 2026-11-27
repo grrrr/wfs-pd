@@ -359,8 +359,16 @@ local function build_setup(spec)
     ch = mx + 1
     for _, sp in ipairs(flat) do spks[#spks + 1] = sp end
     if get(a, "role", "array") == "sub" then
-      -- subwoofers: not part of the WFS geometry (spacing, weights, normals, hull); they count for the latency
-      for _, sp in ipairs(flat) do sp.sub, sp.trim = true, get(a, "delay", 0.0) + 0.0 end
+      -- subwoofers: not part of the WFS geometry (spacing, weights, normals, hull); they count for the latency.
+      -- directivity a + (1 - a) cos(theta) (name or a), "facing" azimuth (wfsgen.py)
+      local d = get(a, "directivity", "omni")
+      local da = ({ omni = 1.0, cardioid = 0.5, supercardioid = 0.37, hypercardioid = 0.25 })[d] or tonumber(d)
+      if da == nil or da < 0 or da > 1 then error("directivity " .. tostring(d) .. ": a must lie in 0..1", 0) end
+      local fc = a.facing and math.rad(a.facing + 0.0) or nil
+      for _, sp in ipairs(flat) do
+        sp.sub, sp.trim, sp.dir_a = true, get(a, "delay", 0.0) + 0.0, da
+        if fc then sp.facing = { -math.sin(fc), math.cos(fc), 0.0 } end
+      end
     elseif is_contour then
       for _, grp in ipairs(groups) do
         contours[#contours + 1] = { spk = grp, closed = closed, joinable = get(a, "join", true) and not closed,
@@ -412,8 +420,14 @@ local function build_setup(spec)
   end
   local nsub = 0
   for _, sp in ipairs(spks) do if sp.sub then nsub = nsub + 1 end end
-  for _, sp in ipairs(spks) do   -- weight = the share of each sub; normal: to ref
-    if sp.sub then sp.weight, sp.normal = 1.0 / nsub, unit(sub(ref, sp.pos)) end
+  for _, sp in ipairs(spks) do   -- weight = the share of each sub; normal: given, facing or to ref; dcomp = 1 / D(ref)
+    if sp.sub then
+      local tr = unit(sub(ref, sp.pos))
+      sp.weight = 1.0 / nsub
+      sp.normal = sp.normal and unit(sp.normal) or sp.facing or tr
+      local D = sp.dir_a + (1.0 - sp.dir_a) * dot(sp.normal, tr)   -- |D| >= 0.1, the sign kept (rear lobe)
+      sp.dcomp = 1.0 / (D < 0 and -math.max(-D, 0.1) or math.max(D, 0.1))
+    end
   end
   for _, cl in ipairs(clouds) do
     for _, sp in ipairs(cl) do
@@ -501,7 +515,7 @@ local function config_messages(S)
   add_("fsoft", S.fsoft)
   if S.xover > 0 then add_("xover", S.xover) end
   for i, sp in ipairs(S.spk) do
-    local w = sp.weight * sp.taper * 10 ^ (sp.gain_db / 20)
+    local w = sp.weight * sp.taper * 10 ^ (sp.gain_db / 20) * (sp.dcomp or 1.0)
     add_("spk", i - 1, sp.pos[1], sp.pos[2], sp.pos[3], sp.normal[1], sp.normal[2], sp.normal[3], w)
   end
   for i, sp in ipairs(S.spk) do add_("out", i - 1, sp.channel) end

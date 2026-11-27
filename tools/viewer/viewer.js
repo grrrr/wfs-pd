@@ -280,7 +280,8 @@
     for (const i of order) {
       const s = S.spk[i], [x, y] = proj[i];
       const n = P([s.pos[0] + s.normal[0], s.pos[1] + s.normal[1], s.pos[2] + s.normal[2]]);
-      const nl = s.sub ? 0 : Math.hypot(n[0] - x, n[1] - y); // subwoofers: no normal (they radiate around)
+      // subwoofers: the normal only for directional ones (omni radiate around)
+      const nl = s.sub && !(s.dirA < 1) ? 0 : Math.hypot(n[0] - x, n[1] - y);
       if (nl > 1e-6) {
         const k = Math.min(14, nl) / nl;
         el("line", { x1: x, y1: y, x2: x + (n[0] - x) * k, y2: y + (n[1] - y) * k, class: "nrm" }, gs);
@@ -583,7 +584,9 @@
     if (s.contour !== undefined) rows.splice(1, 0, ["contour", String(s.contour)]);
     if (s.sub) rows.splice(2, 5, ["role", `subwoofer, below ${f.S.xover} Hz (all sources, aligned at ref)`],
       ["share", `${fx(s.weight, 3)} of the level at ref`], ["gain", `${fx(s.gainDb, 1)} dB`],
-      ["delay trim", `${fx(s.trim, 3)} ms`]);
+      ["delay trim", `${fx(s.trim, 3)} ms`],
+      ["directivity", s.dirA < 1 ? `${fx(s.dirA, 2)} + ${fx(1 - s.dirA, 2)} cos θ, ${fx(20 * Math.log10(s.dcomp), 1)} dB towards ref`
+        : "omni"]);
     if (fld.view && f.src) {
       const [d, g] = WFSField.tap(WFSField.sourceParams(f.S, f.src), WFSField.speakers(f.S)[i]);
       rows.push(["source tap", g ? `${fx(d - f.S.d0, 3)} ms re d0, gain ${fx(g, 4)}` : "off"]);
@@ -675,6 +678,8 @@
         (S.xover ? sec("subwoofers:", `large rings. Every sub plays every source below the crossover (${S.xover} Hz, ` +
           "Linkwitz-Riley 4th order), delayed so that it reaches ref with the wave front and with the virtual " +
           "source's level there (tools/wfsmodel.py, sub_tap); the array gets the prefilter and the high pass. " +
+          "Directional subs (red line = where they face) radiate with their pattern a + (1 − a) cos θ, compensated " +
+          "towards ref. " +
           "Below about 150 Hz the field shows how the two bands add up away from ref.")
           : sec("prefilter:", "left out (the same factor everywhere).")) +
         sec("selection:", "in the sound-field view only the speakers that play for this source are filled " +

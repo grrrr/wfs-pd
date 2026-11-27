@@ -113,13 +113,15 @@ by sources over 2 processes 63 % / 163 %, over 4 processes 74 % / 239 %. Speaker
 ### Per source (`wfs.src~`)
 
 ```
-inlet~ -> wfs.prefilter~ -> lop~ (air damping) -> outlet~ (-> tapmatrix~ input i)
+inlet~ -> wfs.xover~ -> high: wfs.prefilter~ -> lop~ (air damping) -> outlet~ (-> tapmatrix~ input i)
+                     -> low (subwoofers; off without them) -> right outlet~ (-> the second tapmatrix~)
 control -> state [pack] (30 values) -> pass 1: hull distance, normal/focused decision (hysteresis)
                                     -> pass 2: one list per update  [s <ns>-<i>-tap]
 ```
 
 All source-level math (distance law, focus direction, plane-wave direction, normalisation constant)
-happens once per update in `[expr]`s fed by the state list. The voice receives a single 14-element list.
+happens once per update in `[expr]`s fed by the state list. The voice receives a single 16-element list
+(14 for the array, A and T for the subwoofers).
 
 ### Per source × speaker (`[pd calc]` in `wfs.mcvoice~`)
 
@@ -258,10 +260,22 @@ trixie's arm64 build.
      bands and their filters). `tests/subtest.py`: the crossover sums to an allpass, the subs arrive at ref at T
      with amplitude A, and at ref the level with subs stays within 2.3 dB of plain WFS from 40 to 400 Hz
      (modules8sub; the deviation is the 2.5D WFS level at ref against A, no notch at the crossover).
-   - *Step 2, open*: Pd. `wfs.src~` splits the signal (two biquads per band), each voice outputs two channels,
-     `tapmatrix~` gets 2N inputs, `[pd calc]` computes the sub taps for the speakers that `wfs.config` marks
-     with `sub`; the subs stay speakers in the same index space, so outputs, `spkrange` and the split of
-     `wfs.pdsystem~` need nothing new. Then `pdtest` cases against the model.
+   - *Directional subs*: `directivity` (first-order pattern a + (1 − a) cos θ, e.g. cardioid) and `facing`. The
+     generator divides each sub's weight by the pattern towards ref, so Pd is unchanged; the model and the
+     viewer radiate with it. modules8sub (cardioid, facing ref) at 40/60/90 Hz: 4–9 dB less outside the array
+     (r 2.6 m), the same inside (`tests/subtest.py`).
+   - *Step 2, done*: Pd. `wfs.xover~` (in `wfs.src~`, before the prefilter) splits every source; `wfs.src~`
+     gets a second `outlet~` (the low band) and its tap list two more elements (A, T). `wfs.config` stages
+     `xover` and `sub` and takes them over at `done` (`<ns>-ssub`, `<ns>-strim`, `[v <ns>-xover]`), so a
+     configuration without them has no subs. In `[pd calc]` of `wfs.mcvoice~`, `[pd sub]` replaces delay and
+     gain of the subs (gain into `$0-gS`, 0 in the array row); `[pd subrow]` sends the same `row`/`jump` with
+     `$0-gS` to `<ns>-tms`. `wfs.mcsystem~` creates a **second `tapmatrix~`** for the low bands (the voices'
+     right outlets, rows from `<ns>-tms`, summed into the same bus) only when the setup has `xover`: the
+     rebuild check after a load compares the number of speakers and the presence of subs. Setups without subs
+     cost nothing extra. The subs stay speakers in the same index space (outputs, `spkrange` with the `sub`
+     lines, the split of `wfs.pdsystem~`). Tests: `tests/subpdtest.py` (every speaker against the model in its
+     band, within 5e-4 of the band's largest gain; switching to a setup without subs), `scalabletest.py
+     modules8sub` (rebuild, `wfs.pdsystem~`, `spkrange`, JSON, sweet spot), `dyntest.py modules8sub`.
 4. Per-segment automatic pausing in the scalable variant (skip taps with zero gain).
 5. Elevation for 2.5D multi-row setups (vertical panning between rows), alongside the full 3D mode.
 6. OSC front end and a GUI (positions, meters via `wfs.mcmon~`), a browser view of the setups.

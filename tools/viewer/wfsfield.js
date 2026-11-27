@@ -68,7 +68,7 @@
   function speakers(S) {
     if (S._fieldSpk) return S._fieldSpk;
     return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)), dx: sp.weight,
-      sub: !!sp.sub, trim: sp.trim || 0 })));
+      sub: !!sp.sub, trim: sp.trim || 0, da: sp.dirA == null ? 1 : sp.dirA })));
   }
 
   function hullDistance(S, p) {
@@ -230,7 +230,8 @@
       const cr = A * Math.cos(ph), ci = A * Math.sin(ph);
       out.set([s.pos[0], s.pos[1], s.pos[2], 0], 4 * i);
       out.set([cr * h[0] - ci * h[1], cr * h[1] + ci * h[0], 0, 0], 4 * (n + i));
-      out.set([s.n[0], s.n[1], s.n[2], s.sub ? 1 : 0], 4 * (2 * n + i)); // w = 1: a sub, no directivity
+      // w: 0 an array speaker (the viewer's optional directivity), 1 + a a sub with its own pattern a + (1 - a) cos
+      out.set([s.n[0], s.n[1], s.n[2], s.sub ? 1 + s.da : 0], 4 * (2 * n + i));
       out.set([k[0], k[1], act[i] ? s.dx || s.w : 0, 0], 4 * (3 * n + i));
     });
     return out; // rows: positions, coefficients, normals, aliasing (kS, dx or 0 if inactive): the renderer's texture
@@ -248,7 +249,9 @@
       const dx = x[0] - coef[4 * i], dy = x[1] - coef[4 * i + 1], dz = x[2] - coef[4 * i + 2];
       const rr = Math.max(Math.hypot(dx, dy, dz), 1e-6);
       let D = 1;
-      if (dm && !coef[4 * (2 * n + i) + 3]) { const q = 4 * (2 * n + i); D = directivity(dm, ka, (dx * coef[q] + dy * coef[q + 1] + dz * coef[q + 2]) / rr); }
+      const q = 4 * (2 * n + i), sa = coef[q + 3] - 1, cs = (dx * coef[q] + dy * coef[q + 1] + dz * coef[q + 2]) / rr;
+      if (sa >= 0) D = sa + (1 - sa) * cs; // a sub: its pattern (wfsmodel.field)
+      else if (dm) D = directivity(dm, ka, cs);
       const c = (D * Math.cos(-k * rr)) / rr, s = (D * Math.sin(-k * rr)) / rr;
       re += ar * c - ai * s; im += ar * s + ai * c;
     }
@@ -350,7 +353,8 @@ void main() {
     float ph = -uK * r;
     float D = 1.0;
     vec4 nq = texelFetch(uSpk, ivec2(i, 2), 0);
-    if (uDir != 0 && nq.w < 0.5) D = directivity(uK * uA, dot(x - s, nq.xyz) / r);   // w = 1: a sub (monopole)
+    if (nq.w > 0.5) D = (nq.w - 1.0) + (2.0 - nq.w) * dot(x - s, nq.xyz) / r;   // a sub: a + (1 - a) cos, a = w - 1
+    else if (uDir != 0) D = directivity(uK * uA, dot(x - s, nq.xyz) / r);
     p += D * cmul(a, vec2(cos(ph), sin(ph))) / r;
   }
   p = cmul(p, uNorm);

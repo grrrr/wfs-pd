@@ -82,6 +82,7 @@ class Speaker:
     dx: float = 0.0   # spacing [m] for the aliasing model (0: take w, which is the spacing times taper and trim)
     sub: bool = False  # subwoofer (w = trim gain / number of subs, r2 = distance to ref)
     trim: float = 0.0  # subwoofer delay trim [ms] (added to the computed delay)
+    da: float = 1.0    # subwoofer directivity: a + (1 - a) cos(theta) around the normal (1 omni, 0.5 cardioid)
 
 
 @dataclass
@@ -123,9 +124,10 @@ def from_setup(S: dict, **overrides) -> tuple:
     spks = []
     for sp in S["spk"]:
         n = _norm(sp.normal) or 1.0
-        spks.append(Speaker(*sp.pos, *(v / n for v in sp.normal), sp.weight * sp.taper * 10 ** (sp.gain_db / 20),
+        spks.append(Speaker(*sp.pos, *(v / n for v in sp.normal),
+                            sp.weight * sp.taper * 10 ** (sp.gain_db / 20) * getattr(sp, "dcomp", 1.0),
                             _norm(_sub(sp.pos, kw["ref"])), sp.weight, getattr(sp, "sub", False),
-                            getattr(sp, "trim", 0.0)))
+                            getattr(sp, "trim", 0.0), getattr(sp, "dir_a", 1.0)))
     return Globals(**kw), spks
 
 
@@ -225,6 +227,12 @@ def source_params(g: Globals, s: Source) -> list:
 #   together give A there (monopoles 1/(4 pi r), the convention of field()).  The alignment is exact at
 #   xref only; elsewhere the arrival times of array and subs drift apart by the path differences, as in
 #   any bass management.  The level and the delay follow the source (distance law, Doppler).
+# * Directional subs (Speaker.da < 1, "directivity" in the setup): a first-order pattern
+#   D = a + (1 - a) cos(theta) around the sub's normal (a = 1 omni, 0.5 cardioid, 0.37 supercardioid, 0.25
+#   hypercardioid), the same at all frequencies (real cardioid subs keep it only over a band).  The generator
+#   divides each sub's weight by D towards xref (wfsgen: dcomp, at most +20 dB), so the formula above still
+#   gives A at xref; field() radiates the subs with D.  Facing the listening area, they send less to the walls
+#   behind them: fewer reflections and room modes from there.
 # * Limit: the 2.5D WFS level at xref is within about +-2 dB of A (modules8, 60..600 Hz), so the
 #   crossover region can show that much ripple at xref.
 
@@ -472,6 +480,8 @@ def field(g: Globals, spks: list, params: list, x, f: float, sr: float = 48000.0
         if a == 0.0:
             continue
         rr = _norm(_sub(x, (sp.x, sp.y, sp.z)))
+        if sp.sub and sp.da < 1.0:   # directional sub (see the subwoofer comment above)
+            a *= sp.da + (1.0 - sp.da) * ((x[0] - sp.x) * sp.nx + (x[1] - sp.y) * sp.ny + (x[2] - sp.z) * sp.nz) / max(rr, 1e-9)
         p += (Hs if sp.sub else H) * a * cmath.exp(-1j * TWO_PI * f * (d - g.d0) / 1000.0) \
             * cmath.exp(-1j * k * rr) / (4 * math.pi * rr)
     return p
