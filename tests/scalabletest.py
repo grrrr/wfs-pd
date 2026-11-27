@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wfsgen  # noqa: E402
+import wfsmodel as M  # noqa: E402
 from pdpatch import Patch  # noqa: E402
 from pdtest import PD, SR, model, read_wav_float, recorder  # noqa: E402
 
@@ -138,6 +139,13 @@ def main():
     blk = 64 / SR * 1000
     ok = (x.shape[1] == nspk and wg < 2e-3 and np.ptp(offs) < 0.05
           and abs(offs.mean() / blk - round(offs.mean() / blk)) < 0.05 and np.all(np.isfinite(x)))
+    if S["xover"]:
+        # with subwoofers the taps are band-filtered (crossover): compare in the frequency domain instead
+        from subpdtest import compare
+        ss = M.SweetSpot((sweet[0], sweet[1], 0.0), sweet[2], sweet[3]) if sweet else None
+        (worst, blocks, j), _, _ = compare(S, ref, x, dict(pos=pos0), sp0, ss)
+        ok = x.shape[1] == nspk and worst < 1e-2 and np.all(np.isfinite(x))
+        wg, offs = worst, np.array([blocks * blk])
     print(f"{'PASS' if ok else 'FAIL'} scalable{tag}{' json' if use_json else ''}{(' sweet early' if early else ' sweet') if sweet else ''} {setup}: {x.shape[1]} speakers after rebuild, max|dgain|={wg:.1e} (rel), "
           f"delay offset {offs.mean():.3f} ms (= {offs.mean() / blk:.2f} blocks, spread {np.ptp(offs):.4f} ms)")
     for ln in msgs[:15]:

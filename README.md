@@ -50,7 +50,7 @@ mapping).
 | path | content |
 | --- | --- |
 | `wfs~.pd`, `wfs~-help.pd` | the object: creates `wfs.mcsystem~` (processes 0, default) or `wfs.pdsystem~` (processes > 0); its help patch |
-| `lib/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; per source: `wfs.config` (configuration store), `wfs.src~` (source state, prefilter, air damping), `wfs.prefilter~` + `wfs.pfsection`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
+| `lib/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; per source: `wfs.config` (configuration store), `wfs.src~` (source state, crossover, prefilter, air damping), `wfs.xover~` (subwoofer crossover), `wfs.prefilter~` + `wfs.pfsection`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
 | `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`), the reference for `wfs.setup`; stdlib only |
 | `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js`; `wfsfield.js` ports the driving functions of `wfsmodel.py` (sound-field view), checked by `fieldtest.js` |
@@ -58,7 +58,7 @@ mapping).
 | `tools/aliasing.py` | aliasing frequency of a setup at ref, in the listening area and in a sweet spot, with and without the sweet-spot selection, and the number of active taps |
 | `tools/pdpatch.py`, `tools/pdedit.py` | patch writer for the tests; small structural editor for the hand-made patches |
 | `setups/` | JSON setups (the `.wfs.txt` are generated, not in git): ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
-| `tests/` | `aliasingtest.py`: the aliasing model and the sweet-spot window (no Pd); `subtest.py`: subwoofers - crossover, alignment and level at ref (no Pd); Pd batch tests vs. the model (all source types), engine rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, JSON loader test, benchmarks |
+| `tests/` | `aliasingtest.py`: the aliasing model and the sweet-spot window (no Pd); `subtest.py`: subwoofers - crossover, alignment and level at ref (no Pd); `subpdtest.py`: the subwoofers in Pd against the model; Pd batch tests vs. the model (all source types), engine rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, JSON loader test, benchmarks |
 | `doc/` | [architecture](doc/architecture.md), [protocol](doc/protocol.md), [setup format](doc/setup-format.md), [CPU and memory estimator](doc/performance.md) |
 
 The patches `wfs~.pd`, `wfs~-help.pd` and those in `lib/` are maintained by hand. They are
@@ -114,7 +114,7 @@ matches `tools/wfsmodel.py` to about 1e-5.
   (`node tools/viewer/fieldtest.js`, also the aliasing model and the sweet spot), the aliasing model must
   reproduce the classic criterion (`tests/aliasingtest.py`), the subwoofer model must align and sum at ref
   (`tests/subtest.py`); overlapping boxes in the patches are reported.
-* `pd-tests`: model (all source types), prefilter, engine rebuild (single and multi-core), JSON loader,
+* `pd-tests`: model (all source types), prefilter, subwoofers, engine rebuild (single and multi-core), JSON loader,
   I/O mapping and moving-source tests.
 
 The submodule `ext/tapmatrix` is checked out by the CI (`GIT_SUBMODULE_STRATEGY: normal`); if that project
