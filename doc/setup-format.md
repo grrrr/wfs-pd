@@ -33,7 +33,7 @@ setups load.
 | `latency` | `auto` | global pre-delay [ms]; auto = max(speaker distance, 2 × radius) / c + 1 ms |
 | `rmin` | `auto` | near-field clamp [m]; auto = min(2 × spacing, 0.3 × median speaker distance to ref) |
 | `prefilter` | `{"type": "auto", "flo": 100, "fhi": "auto"}` | `type`: `auto`, `off`, `2.5D`, `3D`; fhi auto = c / (2 × median spacing) |
-| `hysteresis` | 0.2 | normal/focused switching hysteresis [m] |
+| `hysteresis` | 0.2 | normal/focused switching hysteresis [m], on the inside of the array |
 | `focus_softness` | 0.1 | focus window softness |
 | `max_hull` | 64 | cap on the number of hull planes (subsampled beyond) |
 | `max_source_distance` | 100 | sizes the delay lines: maxdelay = latency + distance / c |

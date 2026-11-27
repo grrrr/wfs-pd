@@ -12,11 +12,18 @@
   const files = []; // {name, spec, S, error}
   let cur = -1, hover = -1, hoverArray = -1;
   let orbit = { az: -30, el: 25 };
+  // layout: share of the left column of the views (dragged with the splitter), legend open or folded, side
+  // panel (info and legend) shown;
+  // kept in localStorage, so they survive a reload
+  const ui = Object.assign({ lw: 0.5, legend: true, side: true }, JSON.parse(localStorage.getItem("wfsviewer.ui") || "{}"));
+  const saveUi = () => localStorage.setItem("wfsviewer.ui", JSON.stringify(ui));
   // sound field: shared settings, and one canvas + WebGL renderer reused across renders
   const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, plane: 0, dir: 0, a: 0.03, canvas: null, gl: null, err: null, view: null,
     // sweet-spot selection (roadmap item 8, tools/wfsmodel.py sweet_window): on/off, radius and taper margin [m],
     // what a drag in the field view moves (0 source, 1 sweet-spot centre); the centre is kept per setup (f.sweet)
-    sweet: false, sr: 0.5, sm: 0.3, drag: 0 };
+    sweet: false, sr: 0.5, sm: 0.3, drag: 0,
+    // zoom of the field view around the middle of the setup (1 = the array with a quarter of its size around it)
+    zoom: 1 };
   // the sweet spot of setup f as wfsfield.js wants it, or null when off
   const sweetSpot = (f) => (fld.sweet && f.sweet ? { centre: f.sweet, radius: fld.sr, margin: fld.sm } : null);
 
@@ -139,6 +146,7 @@
     }
     const defs = viewDefs(f.S);
     views.className = defs.length === 1 ? "single" : "";
+    views.style.gridTemplateColumns = defs.length === 1 ? "" : `minmax(0, ${ui.lw}fr) minmax(0, ${1 - ui.lw}fr)`;
     // create all boxes first, so that they have their final size when drawn
     const boxes = defs.map((v) => {
       const box = document.createElement("div");
@@ -151,6 +159,30 @@
       return box;
     });
     defs.forEach((v, k) => { drawView(boxes[k], v, f); boxes[k].appendChild(boxes[k].querySelector("h2")); });
+    if (defs.length > 1) splitter(views);
+  }
+
+  // the handle between the two columns: drag to resize the left column (top view), double-click: back to half.
+  // While dragging only the grid changes (the svgs scale), the views are redrawn at the end.
+  function splitter(views) {
+    const h = document.createElement("div");
+    h.className = "split";
+    h.title = "drag to resize the views, double-click: equal halves";
+    h.style.left = `calc(${100 * ui.lw}% - 3px)`;
+    views.appendChild(h);
+    let on = false;
+    h.addEventListener("pointerdown", (e) => { on = true; h.setPointerCapture(e.pointerId); e.preventDefault(); });
+    h.addEventListener("pointermove", (e) => {
+      if (!on) return;
+      const r = views.getBoundingClientRect();
+      ui.lw = Math.max(0.1, Math.min(0.85, (e.clientX - r.left) / r.width));
+      views.style.gridTemplateColumns = `minmax(0, ${ui.lw}fr) minmax(0, ${1 - ui.lw}fr)`;
+      h.style.left = `calc(${100 * ui.lw}% - 3px)`;
+    });
+    const end = () => { if (on) { on = false; saveUi(); render(); } };
+    h.addEventListener("pointerup", end);
+    h.addEventListener("pointercancel", end);
+    h.addEventListener("dblclick", () => { ui.lw = 0.5; saveUi(); render(); });
   }
 
   function drawView(box, v, f) {
@@ -175,7 +207,7 @@
       }
     }
     const pad = 36, mU = Math.max(u1 - u0, 0.5), mV = Math.max(v1 - v0, 0.5);
-    const sc = Math.min((W - 2 * pad) / mU, (H - 2 * pad - 14) / mV);
+    const sc = Math.min((W - 2 * pad) / mU, (H - 2 * pad - 14) / mV) * (v.field ? fld.zoom : 1);
     const cu = 0.5 * (u0 + u1), cv = 0.5 * (v0 + v1);
     const X = (u) => W / 2 + (u - cu) * sc, Y = (vv) => H / 2 + 7 - (vv - cv) * sc;
     const P = (p) => { const m = v.map(p); return [X(m[0]), Y(m[1]), m[2] || 0]; };
@@ -348,6 +380,7 @@
     fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
       mode: fld.mode, mid: cssColor("--bg"), ss });
     fld.gl.draw(fld.phase || 0);
+    markActive(V.svg, S, params, ss);
     const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
     // the aliasing frequency at ref from the ray model (2.5D); 3D: only the rule of thumb c / (2 spacing)
     const hz = (v) => (isFinite(v) ? `${Math.round(v)} Hz` : "–");
@@ -358,6 +391,20 @@
       al += `, with sweet spot ${hz(WFSField.aliasingFrequency(S, params, S.ref, ss))} · taps ${n(ss)} of ${n(null)}`;
     }
     V.info.textContent = `source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ${al}` + (V.probe ? " · " + V.probe : "");
+  }
+
+  // the speakers that play for this source, in the field view: gain 0 (the usual WFS selection, or outside
+  // the sweet spot) -> class "off" (faint outline); in the sweet spot's taper the fill shows the window, so a
+  // half-filled circle plays at about half its gain.  Only the field view; the top view keeps the taper fill.
+  function markActive(svg, S, params, ss) {
+    const sp = WFSField.speakers(S);
+    svg.querySelectorAll("circle.spk").forEach((c) => {
+      const i = +c.dataset.i, s = S.spk[i];
+      const g = WFSField.tap(params, sp[i])[1], w = ss ? WFSField.sweetWindow(params, sp[i], ss) : 1;
+      const on = g !== 0 && w > 0;
+      c.classList.toggle("off", !on);
+      c.setAttribute("fill-opacity", (on ? (0.1 + 0.9 * s.taper) * (0.15 + 0.85 * w) : 0).toFixed(2));
+    });
   }
 
   function fieldAnimate(t) {
@@ -371,6 +418,8 @@
     fieldUpdate();
     if (!fld.raf && fld.anim && fld.mode === 0) fld.raf = requestAnimationFrame(fieldAnimate);
   }
+
+  const zoomLabel = () => `${fld.zoom.toFixed(2)}×`;
 
   // source marker, controls, readout and dragging of the field view
   function fieldOverlay(box, svg, f, X, Y, v) {
@@ -430,7 +479,9 @@
       `<span class="srval">r ${fx(fld.sr, 2)} m</span>` +
       `<input data-k="sm" type="range" min="0" max="100" title="taper margin outside the radius" value="${Math.round(fld.sm * 100)}">` +
       `<span class="smval">margin ${fx(fld.sm, 2)} m</span>` +
-      `<select data-k="drag" title="what a drag moves">${opt(["drag: source", "drag: sweet spot"], fld.drag)}</select>`;
+      `<select data-k="drag" title="what a drag moves">${opt(["drag: source", "drag: sweet spot"], fld.drag)}</select>` +
+      `<input data-k="zoom" type="range" min="-200" max="200" title="zoom (also: mouse wheel; double-click the label: 1×)" ` +
+      `value="${Math.round(100 * Math.log2(fld.zoom))}"><span class="zval" title="double-click: 1×">zoom ${zoomLabel()}</span>`;
     box.appendChild(ctl);
     ctl.addEventListener("input", (e) => {
       const k = e.target.dataset.k;
@@ -441,11 +492,24 @@
       else if (k === "a") { fld.a = e.target.value / 1000; ctl.querySelector(".aval").textContent = `r ${e.target.value} mm`; }
       else if (k === "sweet") { fld.sweet = e.target.checked; place(); }
       else if (k === "sr") { fld.sr = e.target.value / 100; ctl.querySelector(".srval").textContent = `r ${fx(fld.sr, 2)} m`; place(); }
+      else if (k === "zoom") { // redraw only on release (the redraw replaces the slider being dragged)
+        fld.zoom = 2 ** (e.target.value / 100); ctl.querySelector(".zval").textContent = `zoom ${zoomLabel()}`; return;
+      }
       else if (k === "sm") { fld.sm = e.target.value / 100; ctl.querySelector(".smval").textContent = `margin ${fx(fld.sm, 2)} m`; place(); }
       else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
       enable();
       fieldStart();
     });
+    ctl.querySelector('[data-k="zoom"]').addEventListener("change", render);
+    ctl.querySelector(".zval").addEventListener("dblclick", () => { fld.zoom = 1; render(); });
+    // mouse wheel: zoom in steps, redrawn once the wheel rests
+    box.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      fld.zoom = Math.max(0.25, Math.min(4, fld.zoom * Math.exp(-0.0015 * e.deltaY)));
+      ctl.querySelector(".zval").textContent = `zoom ${zoomLabel()}`;
+      ctl.querySelector('[data-k="zoom"]').value = Math.round(100 * Math.log2(fld.zoom));
+      clearTimeout(fld.wt); fld.wt = setTimeout(render, 150);
+    }, { passive: false });
     const enable = () => {
       ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
       for (const q of ["sr", "sm", "drag"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !fld.sweet;
@@ -557,27 +621,43 @@
         `<td>${esc(arrayName(a, k))}: ${sp.length} spk, ${chs}${a.gain ? `, ${a.gain} dB` : ""}</td></tr>`;
     });
     h += "</table>";
-    h += '<h3>legend</h3><p class="legend">circle size = spacing weight, fill = taper (faint = tapered), ' +
-      "colour = array, red = normal, + = reference point, shaded area = listening area (hull) at the height of ref, " +
-      "dashed = hull lines (2.5D). Hover a speaker for details, an array row to highlight it.</p>";
+    // the legend in short sections (one paragraph each, a bold lead word), so it reads more easily
+    const sec = (head, text) => `<p class="legend"><b>${head}</b> ${text}</p>`;
+    h += `<details id="legend"${ui.legend ? " open" : ""}><summary><h3>legend</h3></summary>` +
+      sec("speakers:", "circle size = spacing weight, fill = taper (faint = tapered), colour = array, red = normal.") +
+      sec("geometry:", "+ = reference point, shaded area = listening area (hull) at the height of ref, " +
+        "dashed = hull lines (2.5D).") +
+      sec("hover:", "a speaker for details, an array row to highlight it.");
     if ($("field").checked)
-      h += '<p class="legend">sound field: monochromatic field of one source, synthesised by monopoles with the ' +
-        "driving functions of tools/wfsmodel.py (port: wfsfield.js), in a plane (xy, xz, yz) at an adjustable position, " +
-        "by default through ref. The speakers radiate as ideal monopoles like in the model; \"piston\" and \"cardioid\" " +
-        "add a directivity around each speaker's normal (a viewer extra: piston of the given radius in a baffle, " +
-        "which narrows with frequency, or a frequency-independent cardioid). " +
-        "pressure = real part, ±1.5 × the value at ref (red/blue); level = dB re ref (−30…+10); error = dB of the " +
-        "difference to the wanted field, both normalised at ref (−40…0; focused sources: wanted only beyond the focus). " +
-        "aliasing = the spatial aliasing frequency of the ray model in tools/wfsmodel.py (2.5D, horizontal; " +
-        "Winter et al., DAGA 2018 / TASLP 2019): per point the lowest frequency at which an active speaker " +
-        "contributes an aliased wave front there, 100 Hz…20 kHz, the white line at the chosen frequency (below " +
-        "it, towards the array, the field is aliased). " +
-        "sweet spot = speaker selection for a restricted area (roadmap item 8): only the speakers whose ray (the " +
-        "virtual wave's direction at the speaker) passes within the radius stay, with a cosine taper over the margin " +
-        "(dashed circle); it acts on every mode, so the error view shows what the selection costs outside the area " +
-        "and at low frequencies. The prefilter is left out (the same factor everywhere).</p>";
+      h += sec("sound field:", "monochromatic field of one source, synthesised by monopoles with the driving " +
+        "functions of tools/wfsmodel.py (port: wfsfield.js), in a plane (xy, xz, yz) at an adjustable position, " +
+        "by default through ref.") +
+        sec("directivity:", "the speakers radiate as ideal monopoles like in the model; \"piston\" and " +
+        "\"cardioid\" add a directivity around each speaker's normal (a viewer extra: piston of the given radius " +
+        "in a baffle, which narrows with frequency, or a frequency-independent cardioid).") +
+        sec("normalised:", "to an RMS of 1 over the listening area (inside the hull, at the height of ref), " +
+        "so moving the source does not change the overall level of the picture.") +
+        sec("pressure:", "real part, ±1.5 × that RMS (red/blue).") +
+        sec("level:", "dB re that RMS (−30…+10).") +
+        sec("error:", "dB of the difference to the wanted field, scaled to fit the synthesised field best " +
+        "over the listening area (least squares; −40…0; focused sources: wanted only beyond the focus).") +
+        sec("aliasing:", "the spatial aliasing frequency of the ray model in tools/wfsmodel.py (2.5D, " +
+        "horizontal; Winter et al., DAGA 2018 / TASLP 2019): per point the lowest frequency at which an active " +
+        "speaker contributes an aliased wave front there, 100 Hz…20 kHz. White line = the chosen frequency; " +
+        "the hatched side (towards the array) is aliased at that frequency.") +
+        sec("sweet spot:", "speaker selection for a restricted area (roadmap item 8): only the speakers whose " +
+        "ray (the virtual wave's direction at the speaker) passes within the radius stay, with a cosine taper " +
+        "over the margin (dashed circle); speakers within the radius of the source stay as well, so a source " +
+        "at or inside the array keeps playing. It acts on every mode, so the error view shows what the selection " +
+        "costs outside the area and at low frequencies.") +
+        sec("prefilter:", "left out (the same factor everywhere).") +
+        sec("selection:", "in the sound-field view only the speakers that play for this source are filled " +
+        "(faint outline: gain 0, i.e. outside WFS's secondary-source selection or outside the sweet spot); " +
+        "in the sweet spot's taper the fill shows the window.");
+    h += "</details>";
     h += `<p class="legend">file: ${esc(f.name)}</p>`;
     side.innerHTML = h;
+    $("legend").addEventListener("toggle", (e) => { ui.legend = e.target.open; saveUi(); });
     side.querySelectorAll(".arr").forEach((r) => {
       r.addEventListener("mouseenter", () => setHoverArray(+r.dataset.k));
       r.addEventListener("mouseleave", () => setHoverArray(-1));
@@ -592,6 +672,10 @@
 
   $("file").addEventListener("change", (e) => { loadFiles(e.target.files); e.target.value = ""; });
   ["labels", "showch", "hull", "field"].forEach((id) => $(id).addEventListener("change", render));
+  // the side panel (setup info and legend): hidden gives the views the whole width
+  $("info").checked = ui.side;
+  $("side").hidden = !ui.side;
+  $("info").addEventListener("change", (e) => { ui.side = e.target.checked; $("side").hidden = !ui.side; saveUi(); render(); });
   let dragDepth = 0;
   addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("drop").hidden = false; });
   addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });

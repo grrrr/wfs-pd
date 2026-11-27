@@ -91,6 +91,24 @@ files.forEach((f, fi) => {
       });
     });
   });
+  // the viewer's normalisation: RMS 1 over the listening area, real at ref; the fitted wanted field leaves a
+  // residual no larger than the field itself (alpha = 0 would give exactly that)
+  SOURCES.forEach((so, k) => {
+    const p = F.sourceParams(S, F.source(JSON.parse(JSON.stringify(so)))), fr = FREQ[0];
+    const coef = F.coefficients(S, p, fr, Float64Array, null), dir = { mode: 0, a: 0 };
+    const { norm, inorm } = F.normalisation(S, p, fr, coef, dir), pts = F.areaPoints(S);
+    const mul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+    let e = 0, r = 0;
+    pts.forEach((x) => {
+      const v = mul(F.field(S, p, x, fr, coef, dir), norm), q = mul(F.ideal(S, p, x, fr), inorm);
+      e += v[0] ** 2 + v[1] ** 2; r += (v[0] - q[0]) ** 2 + (v[1] - q[1]) ** 2;
+    });
+    const pr = mul(F.field(S, p, S.ref, fr, coef, dir), norm);
+    if (e === 0) return; // no speaker plays for this source (silent field): nothing to normalise
+    if (Math.abs(Math.sqrt(e / pts.length) - 1) > 1e-9) bad.push(`src ${k}: area RMS ${Math.sqrt(e / pts.length)}`);
+    if (pts.length > 1 && Math.abs(pr[1]) > 1e-9 * Math.hypot(...pr)) bad.push(`src ${k}: not real at ref: ${pr}`);
+    if (r > e * (1 + 1e-9)) bad.push(`src ${k}: fitted error ${r} above the field ${e}`);
+  });
   console.log(`${bad.length ? "FAIL" : "ok  "} ${path.basename(f)} (${SOURCES.length} sources, ${sp.length} speakers)`);
   if (bad.length) { fail++; console.log("  " + bad.slice(0, 5).join("\n  ")); }
 });

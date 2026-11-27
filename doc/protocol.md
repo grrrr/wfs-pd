@@ -44,7 +44,7 @@ To the inlet of `[wfs~]` (or of `wfs.mcsystem~` / `wfs.pdsystem~` directly):
 | `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |
 | `src <i> <message>` | to source i (see above) |
 | `sweet <cx> <cy> <r> [margin]` | sweet-spot area for the speaker selection (roadmap item 8 in [architecture.md](architecture.md)): a horizontal disc, centre and radius in m, margin = width of the cos² taper beyond `r` (default 0.3 m). Only sets the area |
-| `sweet on 0/1` | switch the selection off/on (default off), keeping the area: for A/B comparisons. On: a speaker stays active if its ray (from the speaker along the virtual wave's horizontal propagation direction) passes the disc; the others get gain 0 (tapmatrix~ skips them while the source is static). All sources are recomputed; their gains ramp to the new selection |
+| `sweet on 0/1` | switch the selection off/on (default off), keeping the area: for A/B comparisons. On: a speaker stays active if its ray (from the speaker along the virtual wave's horizontal propagation direction) passes the disc, or if it lies within `r` of the source (point and focused sources: the speakers next to a source at the array keep playing it); the others get gain 0 (tapmatrix~ skips them). All sources are recomputed; their gains ramp to the new selection |
 
 ## Audio in and out
 
@@ -75,7 +75,7 @@ These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON s
 | `d0 ms` | global latency (pre-delay); must cover focused sources and plane waves (≥ array diameter / c) |
 | `rmin m` | near-field clamp |
 | `pf type flo fhi` | prefilter: 0 off, 1 = 2.5D (+3 dB/oct), 2 = 3D (+6 dB/oct) between flo and fhi (≈ aliasing frequency) |
-| `hyst m` | hysteresis of the automatic normal/focused switch |
+| `hyst m` | hysteresis of the automatic normal/focused switch: focused once the source is more than `m` inside the listening area, normal as soon as it is outside |
 | `fsoft c` | softness of the focus window (in cosine units) |
 | `spk i x y z nx ny nz w` | speaker i: position, normal (into the listening area), weight = spacing (2.5D: m, 3D: m²) × taper × trim gain |
 | `out i ch` | output channel of speaker i (used by `wfs.mcdac~`) |

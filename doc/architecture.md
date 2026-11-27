@@ -164,7 +164,9 @@ These are implemented identically in `tools/wfsmodel.py` (the reference) and the
   on or near the array audible on the nearest speakers (≈ ±2.5 dB level error with rmin ≈ 2 × spacing).
 * **Overlap area**: in the "wrong" half space the delay is continued as σ(2l − r), where l is the lateral
   distance (the WFSCollider trick). Delays stay continuous while a source crosses the array, and the
-  normal/focused switch happens with hysteresis away from the array.
+  normal/focused switch has its hysteresis band on the inside of the array: focused only once the source
+  is `hyst` inside, normal as soon as it is outside (a focused source behind the array has no speaker in
+  front of it and would be silent).
 * **Focused sources**: the active speakers lie behind the source, as seen along the focus direction F
   (default: towards xref). The window is clip((⟨xs − x0, F⟩/r − cos(width/2)) / fsoft, 0, 1).
 
@@ -264,6 +266,12 @@ trixie's arm64 build.
      gain expr this is one more window per tap, next to the focus window.
    - *Edge*: a cosine taper over the margin (a few speakers). Truncation diffraction otherwise. The margin
      also covers the Fresnel zone, which grows at low frequencies, so a too small area costs LF accuracy.
+   - *Near the source*: the ray test alone silences a source that crosses the array (modules8, r 0.5 m:
+     no speaker left while the source is between 1.0 and 1.2 m from the centre, the array at 1.2 m). Its
+     rays through the neighbouring speakers run along the array, or point outwards once it is inside. But
+     the speakers next to a source play it into all directions; the ray direction means nothing there.
+     So a speaker closer to the virtual source than `r` (horizontally, the same taper over the margin)
+     is kept as well; the window is the larger of the two terms. Plane waves keep the ray test alone.
    - *Computed* (`tools/aliasing.py`, `setups/modules8.json`: 64 drivers at 11 cm, octagon with 1.2 m
      apothem; centre at ref, margin 0.3 m; min / median of `f_al` inside the disc):
 
@@ -296,7 +304,8 @@ trixie's arm64 build.
      and plain WFS already silences more than half of them. Moving sources save nothing yet:
      `tapmatrix~` skips only *static* taps with gain 0, a tap whose delay ramps runs the moving kernel
      even when both its gains are 0. To do in `tapmatrix~`: a moving tap with gain 0 at both ends of the
-     ramp only advances its delay. The extra cost when moving is presumably the window [expr] per tap and
+     ramp only advances its delay. Done since (`ext/tapmatrix` at df37581: moving taps that are silent over the
+     block skip the kernel); not re-measured here yet. The extra cost when moving is presumably the window [expr] per tap and
      update in `[pd calc]` (not measured separately).
    - *Consequences*: the prefilter's upper corner should follow the raised `f_al`. The speakers left out
      get gain 0, and `tapmatrix~` skips static taps with gain 0 (moving ones: see *CPU, measured* above). The

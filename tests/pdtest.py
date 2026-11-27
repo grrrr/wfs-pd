@@ -53,6 +53,15 @@ CASES = [
      dict(pos=M.vec_from_aed(40, 0, 4), type=3, sweet=(-0.3, 0.2, 0.25, 0.3))),
     ("ring16", "sweet-focused", ["!sweet 0 -0.5 0.3 0.5", "!sweet on 1", "pos 0.2 0.4 0"],
      dict(pos=(0.2, 0.4, 0), sweet=(0, -0.5, 0.3, 0.5))),
+    # auto type, a source moving from inside to just outside the array: normal as soon as it is outside (the
+    # hysteresis band lies inside only; with a band around the array it stayed focused and silent)
+    ("modules8", "auto-out", ["pos 0.39 0.5 0", "pos 0.39 1.3 0"], dict(pos=(0.39, 1.3, 0))),
+    # a source at / just inside the array: the near term of the window keeps the speakers next to it (the ray
+    # test alone left none, the source fell silent while crossing the array)
+    ("modules8", "sweet-near", ["!sweet 0 0 0.5 0.3", "!sweet on 1", "pos 0.39 1.22 0"],
+     dict(pos=(0.39, 1.22, 0), sweet=(0, 0, 0.5, 0.3))),
+    ("modules8", "sweet-inside", ["!sweet 0 0 0.5 0.3", "!sweet on 1", "type 1", "pos 0.39 1.1 0"],
+     dict(pos=(0.39, 1.1, 0), type=1, sweet=(0, 0, 0.5, 0.3))),
     ("modules8", "sweet-off", ["!sweet 0.1 -0.2 0.4 0.3", "!sweet on 1", "!sweet on 0", "pos 0.3 4 0"],
      dict(pos=(0.3, 4, 0))),
     ("modules8", "sweet-off-on", ["!sweet on 1", "!sweet 0.1 -0.2 0.4 0.3", "!sweet on 0", "!sweet on 1", "pos 0.3 4 0"],
@@ -198,7 +207,8 @@ def run_case(setup, name, msgs, srckw, outdir):
         meas.append((dm, gm))
     # the engine adds a whole number of blocks of latency: take it from the loudest taps
     blk = 64 / SR * 1000
-    offs = [dm - de for (de, ge), (dm, _) in zip(exp, meas) if abs(ge) / gmax > 1e-3]
+    # (finite only: a tap that should play but is silent has no delay; the gain check below reports it)
+    offs = [dm - de for (de, ge), (dm, _) in zip(exp, meas) if abs(ge) / gmax > 1e-3 and np.isfinite(dm)]
     lat = round(float(np.median(offs)) / blk) * blk if offs else 0.0
     worst_d, worst_g, rows = 0.0, 0.0, []
     for j, ((de, ge), (dm, gm)) in enumerate(zip(exp, meas)):

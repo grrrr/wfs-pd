@@ -32,10 +32,10 @@
 #X text 23 32 state list, f 11;
 #X text 31 81 sigma: +1 normal point source \, -1 focused source \, 0 plane wave, f 100;
 #X text 30 116 type 3 -> 0 \, type 1 -> +1 \, type 2 -> -1 \; type 0 (auto): focused when the source is more than 'hysteresis', f 100;
-#X text 30 172 inside the listening area (hull distance > hyst) \, normal when more than 'hysteresis' outside \, else unchanged, f 100;
+#X text 30 172 inside the listening area (hull distance > hyst) \, normal as soon as it is outside (hull distance < 0) \, else unchanged - the band lies inside only: focused behind the array would be silent, f 100;
 #X text 30 211 (coming from a plane wave in auto mode: by the sign of the hull distance), f 100;
 #X text 30 244 source state list (from the state pack \, selector stripped): $f1 $f2 $f3 x y z \, $f4 type (0 auto \, 1 point \, 2 focused \, 3 plane) \, $f5 gain [dB] \, $f6 rolloff [dB/doubling] \, $f7 maxamp [m] \, $f8 damp \, $f9 ramp [ms] \, $f10 doppler \, $f11 maxdoppler \, $f12 xfade [ms] \, $f13 focusdir given? \, $f14 $f15 $f16 given focus direction \, $f17 focuswidth [deg] \, $f18 on \, $f19 $f20 $f21 reference point \, $f22 c [m/s] \, $f23 latency D0 [ms] \, $f24 dim (0 = 2.5D \, 1 = 3D) \, $f25 rmin [m] \, $f26 prefilter flo [Hz] \, $f27 hysteresis [m] \, $f28 focus softness \, $f29 sigma \, $f30 hull distance [m], f 100;
-#X obj 10 362 expr if($f4==3 \, 0 \, if($f4==1 \, 1 \, if($f4==2 \, -1 \, if($f30>$f27 \, -1 \, if($f30<-$f27 \, 1 \, if($f29==0 \, if($f30>0 \, -1 \, 1) \, $f29)))))), f 42;
+#X obj 10 362 expr if($f4==3 \, 0 \, if($f4==1 \, 1 \, if($f4==2 \, -1 \, if($f30>$f27 \, -1 \, if($f30<0 \, 1 \, if($f29==0 \, if($f30>0 \, -1 \, 1) \, $f29)))))), f 42;
 #X obj 10 435 outlet;
 #X connect 0 0 7 0;
 #X connect 7 0 8 0;

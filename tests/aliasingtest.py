@@ -51,6 +51,14 @@ xs = [0.5 + 0.3 * i / 200 for i in range(201)]
 ws = [M.sweet_window(p, M.Speaker(x, 0, 0, 0, 1, 0, 0.1, 1.0), ss) for x in xs]
 check(max(abs(a - b) for a, b in zip(ws, ws[1:])) < 0.02, "window: continuous")
 
+# near term: a speaker next to a point source stays even if its ray misses the area; not for plane waves
+pn = [1, 0.0, 1.0, 0.0, 1.0, 0, 0, 0, 0, 0.1, 1000 / 343, 30.0, 0, 0.1]   # point source at (0, 1)
+side = M.Speaker(0.3, 1.0, 0, 0, -1, 0, 0.1, 1.0)                     # ray along x, far from the centre
+check(M.sweet_window(pn, side, M.SweetSpot((0.0, -2.0, 0.0), 0.5, 0.3)) == 1,
+      "window: a speaker within the radius of the source is kept (near term)")
+check(M.sweet_window(p, M.Speaker(0.0, 3, 0, 0, -1, 0, 0.1, 1.0), M.SweetSpot((0.0, 2.0, 0.0), 0.5, 0.3)) == 0,
+      "window: no near term for a plane wave")
+
 # modules8
 S, g, spks = aliasing.model(json.load(open(os.path.join(ROOT, "setups", "modules8.json"))))
 for typ, pos in ((M.TYPE_POINT, (0.0, 4.0, 0.0)), (M.TYPE_PLANE, (0.0, 4.0, 0.0)), (M.TYPE_FOCUS, (0.2, 0.5, 0.0))):
@@ -64,5 +72,12 @@ for typ, pos in ((M.TYPE_POINT, (0.0, 4.0, 0.0)), (M.TYPE_PLANE, (0.0, 4.0, 0.0)
     fs = min(M.aliasing_frequency(g, spks, p, x, ss) for x in pts)
     check(0 < n_ss < n_all and fs >= fa,
           f"modules8 type {typ}: {n_ss} of {n_all} taps, aliasing in the area {fa:.0f} -> {fs:.0f} Hz")
+
+# a source moving through the array (auto type, as in the viewer): never silent with the selection
+ss = M.SweetSpot((0.0, 0.0, 0.0), 0.5, 0.3)
+quiet = [y / 100 for y in range(200, 60, -2)
+         if not any(M.gains(M.source_params(g, M.Source(pos=(0.39, y / 100, 0.0))), spks, ss))]
+check(not quiet, "modules8: a source crossing the array keeps playing with the selection"
+      + (f" (silent at y = {quiet})" if quiet else ""))
 
 sys.exit(0 if ok else 1)

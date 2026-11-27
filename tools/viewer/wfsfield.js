@@ -92,7 +92,7 @@
     else {
       const hd = hullDistance(S, s.pos);
       if (hd > S.hyst) s.sigma = -1;
-      else if (hd < -S.hyst) s.sigma = 1;
+      else if (hd < 0) s.sigma = 1; // band on the inside only (see source_params in wfsmodel.py)
     }
     const R = norm(sub(s.pos, S.ref)), alpha = s.rolloffDb / DB_PER_DOUBLING, Rm = Math.max(s.maxamp, 0.01);
     const G = C * level * Math.max(R, 0.1) * (Math.max(R, Rm) / Rm) ** alpha;
@@ -141,14 +141,17 @@
     if (sig === 0) return hunit([p[1], p[2], p[3]]);
     return hunit([sig * (sp.pos[0] - p[1]), sig * (sp.pos[1] - p[2]), 0]);
   }
-  // selection gain: 1 if the speaker's ray passes within radius of the centre (pointing towards it),
-  // a cosine taper over the margin, else 0
+  // selection gain: the larger of the ray term (1 if the speaker's ray passes within radius of the centre,
+  // pointing towards it) and the near term (1 if the speaker is within radius of the virtual source, not for
+  // plane waves: there the ray direction means nothing, see sweet_window in wfsmodel.py); each with a cosine
+  // taper over the margin, else 0
   function sweetWindow(p, sp, ss) {
     if (!ss || !(ss.radius > 0)) return 1;
+    const taper = (d) => { const e = (d - ss.radius) / Math.max(ss.margin, 1e-9); return e <= 0 ? 1 : e >= 1 ? 0 : Math.cos(0.5 * Math.PI * e) ** 2; };
     const k = propagation(p, sp), vx = ss.centre[0] - sp.pos[0], vy = ss.centre[1] - sp.pos[1];
-    if (vx * k[0] + vy * k[1] <= 0) return 0;
-    const e = (Math.abs(vx * k[1] - vy * k[0]) - ss.radius) / Math.max(ss.margin, 1e-9);
-    return e <= 0 ? 1 : e >= 1 ? 0 : Math.cos(0.5 * Math.PI * e) ** 2;
+    const ray = vx * k[0] + vy * k[1] > 0 ? taper(Math.abs(vx * k[1] - vy * k[0])) : 0;
+    const near = p[0] !== 0 ? taper(Math.hypot(sp.pos[0] - p[1], sp.pos[1] - p[2])) : 0;
+    return Math.max(ray, near);
   }
   function gains(S, p, ss) { return speakers(S).map((sp) => tap(p, sp)[1] * sweetWindow(p, sp, ss)); }
   // the speakers that count for aliasing: |gain| above gmin x the largest (why: see aliasing_frequency in
@@ -228,8 +231,8 @@ uniform vec3 uOrg, uU, uV;   // the slice: point = uOrg + u uU + v uV
 uniform float uK;
 uniform int uDir;            // 0 monopole, 1 piston, 2 cardioid (see directivity() in JS)
 uniform float uA;            // piston radius [m]
-uniform vec2 uNorm;          // 1 / p(ref) (complex)
-uniform vec2 uINorm;         // 1 / ideal(ref)
+uniform vec2 uNorm;          // field -> RMS 1 over the listening area, real at ref (see normalisation())
+uniform vec2 uINorm;         // wanted field -> least-squares fit to the normalised field over the area
 uniform vec4 uIdeal;         // sigma, then source position (sigma != 0) or propagation direction
 uniform vec2 uPhase;         // exp(j w t) for the animation
 uniform int uMode;           // 0 pressure, 1 level, 2 error, 3 aliasing frequency
@@ -268,7 +271,8 @@ void main() {
     // the minimum of c / (dx |<kS - kG, t>|) over the active speakers; row 3 of the texture holds kS (xy)
     // and dx (0 = inactive).  Horizontal model: only x.xy is used, so it means something in the xy slice.
     // Colour: log scale 100 Hz (dark) .. 20 kHz (bright); white line: f_al = the chosen frequency, i.e.
-    // the border of the aliased region at that frequency (fwidth keeps the line about 2 pixels wide).
+    // the border of the aliased region at that frequency (fwidth keeps the line about 2 pixels wide); the
+    // region itself is hatched.
     float fal = 1e9;
     for (int i = 0; i < uN; i++) {
       vec4 q = texelFetch(uSpk, ivec2(i, 3), 0);
@@ -283,6 +287,9 @@ void main() {
     }
     float lf = log(fal), w = max(fwidth(lf), 1e-4);
     vec3 col = seq(log(fal / 100.0) / log(200.0));
+    // the aliased region (f_al < the chosen frequency): diagonal white hatching, 2 of every 8 pixels, in screen
+    // space so it keeps its width when zooming
+    if (fal < uF && mod(gl_FragCoord.x + gl_FragCoord.y, 8.0) < 2.0) col = mix(col, vec3(1.0), 0.55);
     if (abs(lf - log(uF)) < 1.2 * w) col = vec3(1.0);
     outColor = vec4(col, 1.0);
     return;
@@ -300,11 +307,11 @@ void main() {
   p = cmul(p, uNorm);
   vec3 col;
   if (uMode == 0) {
-    float v = clamp(dot(p, uPhase) / 1.5, -1.0, 1.0);   // Re(p exp(jwt)), +-1.5 x |p(ref)|
+    float v = clamp(dot(p, uPhase) / 1.5, -1.0, 1.0);   // Re(p exp(jwt)), +-1.5 x the RMS over the area
     vec3 pos = vec3(0.80, 0.16, 0.13), neg = vec3(0.13, 0.38, 0.80);
     col = mix(uMid, v > 0.0 ? pos : neg, pow(abs(v), 0.8));
   } else if (uMode == 1) {
-    float db = 20.0 * log(max(length(p), 1e-6)) / log(10.0);   // -30 .. +10 dB re ref
+    float db = 20.0 * log(max(length(p), 1e-6)) / log(10.0);   // -30 .. +10 dB re the RMS over the area
     col = seq((db + 30.0) / 40.0);
   } else {
     float r, ph;
@@ -316,6 +323,49 @@ void main() {
   }
   outColor = vec4(col, 1.0);
 }`;
+
+  // Normalisation of the shown field.  Normalising at the single point ref made the picture jump when the
+  // source moves: ref may sit in an interference dip (above the aliasing frequency, or behind a focus), and the
+  // 2.5D level falls off from the array, so the same |p(ref)| = 1 means a different level everywhere else
+  // (modules8: the RMS over the listening area is 1.6 .. 7.4 dB above |p(ref)|, depending on the source).
+  // Instead:
+  // * the field is scaled so that its RMS over the listening area is 1 (points inside the hull, at the height
+  //   of ref, on a grid of ~20 x 20; without a hull: ref alone), its phase so that it is real at ref (only
+  //   matters for the still picture);
+  // * the wanted field q is fitted to it over the same points: alpha = sum(p conj(q)) / sum(|q|^2), the
+  //   least-squares complex factor, so the error |p - alpha q| does not depend on one point either.
+  function areaPoints(S) {
+    if (S._areaPts) return S._areaPts;
+    const pts = [];
+    if (S.planes.length) {
+      const xs = S.spk.map((s) => s.pos[0]), ys = S.spk.map((s) => s.pos[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const st = Math.max(x1 - x0, y1 - y0, 0.1) / 20;
+      for (let y = y0 + st / 2; y < y1; y += st)
+        for (let x = x0 + st / 2; x < x1; x += st) {
+          const q = [x, y, S.ref[2]];
+          if (hullDistance(S, q) > 0) pts.push(q);
+        }
+    }
+    if (!pts.length) pts.push(S.ref.slice());
+    return (S._areaPts = pts);
+  }
+  function normalisation(S, params, f, coef, dir) {
+    const pts = areaPoints(S);
+    let e = 0, pq = [0, 0], qq = 0;
+    const P = pts.map((x) => field(S, params, x, f, coef, dir));
+    P.forEach((v) => { e += v[0] * v[0] + v[1] * v[1]; });
+    const rms = Math.sqrt(e / pts.length) || 1e-30;
+    const pr = field(S, params, S.ref, f, coef, dir), ar = Math.hypot(pr[0], pr[1]);
+    const norm = ar > 1e-30 ? [pr[0] / ar / rms, -pr[1] / ar / rms] : [1 / rms, 0]; // conj(phase) / rms
+    pts.forEach((x, i) => {
+      const p = cmulj(P[i], norm), q = ideal(S, params, x, f);
+      pq = [pq[0] + p[0] * q[0] + p[1] * q[1], pq[1] + p[1] * q[0] - p[0] * q[1]]; // p conj(q)
+      qq += q[0] * q[0] + q[1] * q[1];
+    });
+    return { norm, inorm: [pq[0] / (qq || 1e-30), pq[1] / (qq || 1e-30)] };
+  }
+  const cmulj = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
 
   function Renderer(canvas) {
     const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
@@ -352,9 +402,8 @@ void main() {
       const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f, Float32Array, o.ss);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 4, 0, gl.RGBA, gl.FLOAT, coef);
-      const dir = o.dir || { mode: 0, a: 0 }, xr = S.ref;
-      const pr = field(S, o.params, xr, o.f, coef, dir), qr = ideal(S, o.params, xr, o.f);
-      ctx = Object.assign({}, o, { dir, coef, norm: cdiv([1, 0], pr), inorm: cdiv([1, 0], qr), k: (TWO_PI * o.f) / S.c });
+      const dir = o.dir || { mode: 0, a: 0 };
+      ctx = Object.assign({}, o, { dir, coef, k: (TWO_PI * o.f) / S.c }, normalisation(S, o.params, o.f, coef, dir));
       gl.uniform1i(U.uN, n);
       gl.uniform4f(U.uRect, ...o.rect);
       gl.uniform3f(U.uOrg, ...o.slice.origin);
@@ -378,7 +427,7 @@ void main() {
       gl.uniform2f(U.uPhase, Math.cos(phase), -Math.sin(phase));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    // level re p(ref) [dB] and error re the wanted field [dB] at x (CPU, for the readout)
+    // level re the area RMS [dB] and error re the fitted wanted field [dB] at x (CPU, for the readout)
     function probe(x) {
       if (!ctx) return null;
       const p = cdiv(field(ctx.S, ctx.params, x, ctx.f, ctx.coef, ctx.dir), cdiv([1, 0], ctx.norm));
@@ -390,7 +439,7 @@ void main() {
     return { set, draw, probe };
   }
 
-  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, propagation, sweetWindow, gains, activeMask, aliasingFrequency, coefficients, field, ideal, Renderer };
+  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, propagation, sweetWindow, gains, activeMask, aliasingFrequency, coefficients, field, ideal, areaPoints, normalisation, Renderer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.WFSField = api;
 })(this);

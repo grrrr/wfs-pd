@@ -151,10 +151,15 @@ def source_params(g: Globals, s: Source) -> list:
     elif s.type == TYPE_FOCUS:
         s.sigma = -1
     else:
+        # auto: focused once the source is more than hyst inside the listening area, normal as soon as it
+        # is outside (hull distance < 0), else unchanged.  The hysteresis band lies on the inside only: a
+        # focused source behind the array has no speaker in front of it and falls silent, while a normal
+        # source a little inside still plays on the speakers behind it.  (A band of +-hyst around the array
+        # left a source that moves outwards silent for hyst metres.)
         hd = hull_distance(g, s.pos)
         if hd > g.hyst:
             s.sigma = -1
-        elif hd < -g.hyst:
+        elif hd < 0:
             s.sigma = 1
     R = _norm(_sub(s.pos, g.ref))
     alpha = s.rolloff_db / DB_PER_DOUBLING
@@ -289,6 +294,20 @@ def biquad_response(secs: list, f: float, sr: float) -> complex:
 # moves.  The margin must also cover the Fresnel zone around the stationary speaker, which widens at low
 # frequencies (roughly sqrt(lambda * distance)); a too small margin costs low-frequency accuracy.
 # Speakers whose ray points away from the centre (behind the speaker as seen along kS) get 0.
+#
+# Near the virtual source the ray test alone fails, and a source would go silent while it crosses the array
+# (modules8, source moving through the array at x = 0.39 m, r 0.5 m: no speaker left between y = 1.0 and
+# 1.2 m, the array line at 1.2 m).  Why: the rays from a source at the array through its neighbours run
+# along the array and miss the area; inside the array (a point source kept by the auto-type hysteresis)
+# they point outwards.  Yet what we hear is the source - the speakers next to it play it, and a speaker
+# radiates into all directions, not only along its ray.  The ray direction is a high-frequency, far-from-
+# the-source idea; it loses its meaning where the speaker is about as close to the source as to its
+# neighbours.  Hence a second term: a speaker closer to the virtual source (horizontally) than the radius
+# is kept, with the same cos^2 taper over the margin, and the window is the larger of the two terms.
+# Same tolerance as the ray test: whatever direction the sound of such a speaker takes, it misses the
+# source position by less than the radius.  Plane waves have no position and keep the ray test alone.
+# With the WFS selection (tap gain 0 for speakers facing away from the source) this leaves the few
+# speakers around the source, so a source passing through the array stays audible and moves smoothly.
 # In Pd this would be one more factor in the gain expr of [pd calc] in wfs.mcvoice~ (roadmap item 8);
 # the CPU saving comes from tapmatrix~ skipping static taps with gain 0.
 
@@ -313,18 +332,24 @@ def propagation(p: list, sp: Speaker) -> tuple:
 def sweet_window(p: list, sp: Speaker, ss: SweetSpot | None) -> float:
     """Selection gain of a speaker for the sweet spot ss (see the block comment above).
 
-    1 if its ray passes within radius of the centre, cos^2 taper over the margin, 0 beyond and for rays
-    that point away from the centre.  None or radius <= 0: no selection (1)."""
+    The larger of two terms, each 1 within radius and a cos^2 taper over the margin: the ray term (the
+    distance of the centre from the speaker's ray; 0 for rays that point away from the centre) and the
+    near term (the horizontal distance of the speaker from the virtual source; not for plane waves).
+    None or radius <= 0: no selection (1)."""
     if ss is None or ss.radius <= 0:
         return 1.0
+
+    def taper(d):                                          # 1 up to the radius, cos^2 over the margin, 0 beyond
+        e = (d - ss.radius) / max(ss.margin, 1e-9)
+        return 1.0 if e <= 0 else 0.0 if e >= 1 else math.cos(0.5 * math.pi * e) ** 2
+
     k = propagation(p, sp)
     vx, vy = ss.centre[0] - sp.x, ss.centre[1] - sp.y     # speaker -> centre
     t = vx * k[0] + vy * k[1]                              # position of the centre along the ray
-    if t <= 0:                                             # the centre lies behind the ray's start
-        return 0.0
-    d = abs(vx * k[1] - vy * k[0])                         # distance of the centre from the ray (2D cross product)
-    e = (d - ss.radius) / max(ss.margin, 1e-9)            # 0 at the radius, 1 at radius + margin
-    return 1.0 if e <= 0 else 0.0 if e >= 1 else math.cos(0.5 * math.pi * e) ** 2
+    # distance of the centre from the ray (2D cross product); 0 if the centre lies behind the ray's start
+    ray = taper(abs(vx * k[1] - vy * k[0])) if t > 0 else 0.0
+    near = taper(math.hypot(sp.x - p[1], sp.y - p[2])) if p[0] != 0 else 0.0
+    return max(ray, near)
 
 
 def gains(p: list, spks: list, ss: SweetSpot | None = None) -> list:
