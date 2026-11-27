@@ -244,8 +244,24 @@ trixie's arm64 build.
 
 1. Better fractional delay (e.g. windowed-sinc / Thiran allpass / oversampled Lagrange) in `tapmatrix~`.
 2. Optional dual-reader tap for true normal↔focused and static crossfades (desktop).
-3. Subwoofer management (crossover in `wfs.src~` or per output, sub sends). The 4FE32 modules are
-   LF-limited.
+3. **Subwoofers.** The 4FE32 modules are LF-limited.
+   - *Design* (`sub_tap` in `tools/wfsmodel.py`): not a second WFS array - with one to four subs the WFS
+     selection would often keep none (one sub in front, the source behind) and the aliasing-free band of
+     metre spacings lies below any crossover. Instead a Linkwitz-Riley 4th-order crossover per source (LP + HP
+     = allpass): the high pass goes through the prefilter to the array, the low pass to every sub, with
+     delay `T − r_s / c + trim` and gain `A · 4π r_s · share`, where T and A are the time and amplitude of the
+     virtual wave front at ref (two more elements of the source's parameter list). So every sub arrives at
+     ref with the wave front and the subs together give the source's level there; elsewhere the bands drift
+     apart by the path differences, as in any bass management.
+   - *Step 1, done*: setup format (`"role": "sub"`, `crossover`, `delay`), generator and its ports (pdlua,
+     viewer), model with crossover (`crossover_sections`), viewer (subs drawn as rings, the field with both
+     bands and their filters). `tests/subtest.py`: the crossover sums to an allpass, the subs arrive at ref at T
+     with amplitude A, and at ref the level with subs stays within 2.3 dB of plain WFS from 40 to 400 Hz
+     (modules8sub; the deviation is the 2.5D WFS level at ref against A, no notch at the crossover).
+   - *Step 2, open*: Pd. `wfs.src~` splits the signal (two biquads per band), each voice outputs two channels,
+     `tapmatrix~` gets 2N inputs, `[pd calc]` computes the sub taps for the speakers that `wfs.config` marks
+     with `sub`; the subs stay speakers in the same index space, so outputs, `spkrange` and the split of
+     `wfs.pdsystem~` need nothing new. Then `pdtest` cases against the model.
 4. Per-segment automatic pausing in the scalable variant (skip taps with zero gain).
 5. Elevation for 2.5D multi-row setups (vertical panning between rows), alongside the full 3D mode.
 6. OSC front end and a GUI (positions, meters via `wfs.mcmon~`), a browser view of the setups.

@@ -37,11 +37,23 @@ setups load.
 | `focus_softness` | 0.1 | focus window softness |
 | `max_hull` | 64 | cap on the number of hull planes (subsampled beyond) |
 | `max_source_distance` | 100 | sizes the delay lines: maxdelay = latency + distance / c |
+| `crossover` | `{"freq": 120}` | subwoofer crossover [Hz], Linkwitz-Riley 4th order; only with subwoofers |
 
 ## Array types
 
 Each array can also take `gain` (dB trim), `channels` (first channel, or a list), `taper` (overrides the global
 value) and `join` (false: never join it to other contours).
+
+**Subwoofers**: an array with `"role": "sub"` (usually `"type": "points"` with `positions`) holds the
+subwoofers. They are not part of the WFS geometry: not in the spacing, weights, normals, hull or `rmin`, but in
+the latency. Every sub plays every source below the crossover, delayed so that it reaches `ref` together with
+the WFS wave front, with a gain such that all subs together give the virtual source's level there
+(`sub_tap` in `tools/wfsmodel.py`, where the reasoning is written down). `gain` (dB) trims a sub's level,
+`delay` (ms) its time, e.g. to compensate the acoustic delay of a sub's own filters. The array gets the
+crossover's high pass (in addition to the prefilter), the subs its low pass. The configuration has the extra
+lines `xover <Hz>` and `sub <index> <delay trim>`; a sub's `spk` weight is its share (1 / number of subs) times
+its trim gain. Example: `setups/modules8sub.json`. The Pd engine does not handle subwoofers yet (roadmap item 3,
+step 2): it ignores `xover` and `sub` and would drive the subs like array speakers.
 
 | type | keys | notes |
 | --- | --- | --- |

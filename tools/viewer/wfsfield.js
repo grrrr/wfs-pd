@@ -67,7 +67,8 @@
   // the speakers as the model sees them: unit normal, weight sent to Pd, distance to ref
   function speakers(S) {
     if (S._fieldSpk) return S._fieldSpk;
-    return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)), dx: sp.weight })));
+    return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)), dx: sp.weight,
+      sub: !!sp.sub, trim: sp.trim || 0 })));
   }
 
   function hullDistance(S, p) {
@@ -80,12 +81,13 @@
     return S.dim ? 2 * klo : 2 * Math.sqrt(TWO_PI * klo);
   }
 
-  // the 14-element list wfs.src~ sends to the voice (wfsmodel.source_params; flo = 100 Hz as in the tests)
+  // the 16-element list wfs.src~ sends to the voice (wfsmodel.source_params; flo = 100 Hz as in the tests):
+  // 0..13 for the array, 14 A (the virtual source's amplitude at ref) and 15 T (its wave front at ref) for the subs
   function sourceParams(S, s) {
     const K = 1000 / S.c, level = 10 ** (s.gainDb / 20) * (s.on ? 1 : 0), C = wfsConstant(S);
     if (s.type === TYPE_PLANE) {
       const v = sub(S.ref, s.pos), n = Math.max(norm(v), 1e-6), u = [v[0] / n, v[1] / n, v[2] / n];
-      return [0, u[0], u[1], u[2], C * level, 0, 0, 0, 0, S.fsoft, K, S.d0 - K * dot(u, S.ref), S.dim, S.rmin];
+      return [0, u[0], u[1], u[2], C * level, 0, 0, 0, 0, S.fsoft, K, S.d0 - K * dot(u, S.ref), S.dim, S.rmin, level, S.d0];
     }
     if (s.type === TYPE_POINT) s.sigma = 1;
     else if (s.type === TYPE_FOCUS) s.sigma = -1;
@@ -102,11 +104,15 @@
       F = n > 1e-3 ? [v[0] / n, v[1] / n, v[2] / n] : [0, 1, 0];
     }
     const FC = Math.cos(((Math.min(Math.max(s.focuswidth, 0), 360) * Math.PI) / 180) / 2);
-    return [s.sigma, s.pos[0], s.pos[1], s.pos[2], G, F[0], F[1], F[2], FC, S.fsoft, K, S.d0, S.dim, S.rmin];
+    return [s.sigma, s.pos[0], s.pos[1], s.pos[2], G, F[0], F[1], F[2], FC, S.fsoft, K, S.d0, S.dim, S.rmin,
+      G / (C * Math.max(R, 0.1)), S.d0 + K * R];
   }
 
   // [delay_ms, gain] of one tap (wfsmodel.tap, i.e. the [expr]s in [pd calc] of wfs.mcvoice~)
   function tap(p, sp) {
+    // subwoofers (wfsmodel.sub_tap): every sub plays every source, so that it reaches ref with the wave front
+    // (at T) and all subs together give the amplitude A there
+    if (sp.sub) return [p[15] - p[10] * sp.r2 + sp.trim, p[14] * 4 * Math.PI * sp.r2 * sp.w];
     const [sig, X, Y, Z, G, FX, FY, FZ, FC, FS, K, D0, dim, rmin] = p;
     const [x0, y0, z0] = sp.pos, [nx, ny, nz] = sp.n, w = sp.w, r2 = sp.r2;
     if (sig === 0) {
@@ -146,7 +152,7 @@
   // plane waves: there the ray direction means nothing, see sweet_window in wfsmodel.py); each with a cosine
   // taper over the margin, else 0
   function sweetWindow(p, sp, ss) {
-    if (!ss || !(ss.radius > 0)) return 1;
+    if (!ss || !(ss.radius > 0) || sp.sub) return 1; // the subs are not selected
     const taper = (d) => { const e = (d - ss.radius) / Math.max(ss.margin, 1e-9); return e <= 0 ? 1 : e >= 1 ? 0 : Math.cos(0.5 * Math.PI * e) ** 2; };
     const k = propagation(p, sp), vx = ss.centre[0] - sp.pos[0], vy = ss.centre[1] - sp.pos[1];
     const ray = vx * k[0] + vy * k[1] > 0 ? taper(Math.abs(vx * k[1] - vy * k[0])) : 0;
@@ -157,8 +163,8 @@
   // the speakers that count for aliasing: |gain| above gmin x the largest (why: see aliasing_frequency in
   // wfsmodel.py).  Computed once per source on the CPU, so the shader only reads a flag (dx = 0: inactive).
   function activeMask(S, p, ss, gmin = 1e-3) {
-    const g = gains(S, p, ss).map(Math.abs), gmax = Math.max(0, ...g);
-    return g.map((a) => a !== 0 && a > gmin * gmax);
+    const sp = speakers(S), g = gains(S, p, ss).map(Math.abs), gmax = Math.max(0, ...g.filter((a, i) => !sp[i].sub));
+    return g.map((a, i) => !sp[i].sub && a !== 0 && a > gmin * gmax); // the subs play below the crossover only
   }
   function aliasingFrequency(S, p, x, ss, gmin = 1e-3) {
     if (S.dim) return NaN;
@@ -173,23 +179,65 @@
     return f;
   }
 
-  // per speaker: position and the complex amplitude a * exp(-j w (delay - d0)) / (4 pi), for frequency f
-  // with the optional sweet-spot selection ss
+  // ---------------------------------------------------------------- filters (wfsmodel.py)
+  // the prefilter and the Linkwitz-Riley crossover as biquads [fb1, fb2, ff1, ff2, ff3] (Pd biquad~), and
+  // their complex response at f
+  function prefilterSections(pf, flo, fhi, sr) {
+    const e = (f) => Math.exp((-TWO_PI * f) / sr), rho = (fhi / flo) ** (1 / 16), out = [];
+    for (let b = 0; b < 4; b++) {
+      let z1 = 0, p1 = 0, z2 = 0, p2 = 0;
+      if (pf === 1) { z1 = e(flo * rho ** (4 * b)); p1 = e(flo * rho ** (4 * b + 1)); z2 = e(flo * rho ** (4 * b + 2)); p2 = e(flo * rho ** (4 * b + 3)); }
+      else if (pf === 2 && b === 0) { z1 = e(flo); p1 = e(fhi); }
+      const g = ((1 - p1) * (1 - p2)) / ((1 - z1) * (1 - z2));
+      out.push([p1 + p2, -p1 * p2, g, -g * (z1 + z2), g * z1 * z2]);
+    }
+    return out;
+  }
+  function crossoverSections(f, sr, high) {
+    const w = (TWO_PI * f) / sr, cw = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al;
+    const b = high ? [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2] : [(1 - cw) / 2, 1 - cw, (1 - cw) / 2];
+    const sec = [(2 * cw) / a0, -(1 - al) / a0, b[0] / a0, b[1] / a0, b[2] / a0];
+    return [sec, sec.slice()];
+  }
+  function biquadResponse(secs, f, sr) {
+    const zr = Math.cos((TWO_PI * f) / sr), zi = -Math.sin((TWO_PI * f) / sr); // z^-1
+    const z2r = zr * zr - zi * zi, z2i = 2 * zr * zi;
+    let hr = 1, hi = 0;
+    for (const [fb1, fb2, ff1, ff2, ff3] of secs) {
+      const nr = ff1 + ff2 * zr + ff3 * z2r, ni = ff2 * zi + ff3 * z2i;
+      const dr = 1 - fb1 * zr - fb2 * z2r, di = -fb1 * zi - fb2 * z2i, dd = dr * dr + di * di;
+      const qr = (nr * dr + ni * di) / dd, qi = (ni * dr - nr * di) / dd;
+      [hr, hi] = [hr * qr - hi * qi, hr * qi + hi * qr];
+    }
+    return [hr, hi];
+  }
+  // the filters per band at f: without subs none (the prefilter is the same factor everywhere and left out);
+  // with subs (S.xover) the array gets prefilter x high pass and the subs the low pass, as in wfsmodel.field
+  function bandFactors(S, f, sr = 48000) {
+    if (!S.xover) return [[1, 0], [0, 0]];
+    const pf = biquadResponse(prefilterSections(S.pf[0], S.pf[1], S.pf[2], sr), f, sr);
+    const hp = biquadResponse(crossoverSections(S.xover, sr, true), f, sr);
+    return [[pf[0] * hp[0] - pf[1] * hp[1], pf[0] * hp[1] + pf[1] * hp[0]], biquadResponse(crossoverSections(S.xover, sr, false), f, sr)];
+  }
+
+  // per speaker: position and the complex amplitude H a exp(-j w (delay - d0)) / (4 pi), for frequency f
+  // with the optional sweet-spot selection ss (H: the band's filters, see bandFactors)
   function coefficients(S, p, f, Arr = Float32Array, ss = null) {
-    const sp = speakers(S), n = sp.length, out = new Arr(n * 16), act = activeMask(S, p, ss);
+    const sp = speakers(S), n = sp.length, out = new Arr(n * 16), act = activeMask(S, p, ss), H = bandFactors(S, f);
     sp.forEach((s, i) => {
       const [d, a0] = tap(p, s), a = a0 * sweetWindow(p, s, ss);
-      const ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI), k = propagation(p, s);
+      const ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI), k = propagation(p, s), h = H[s.sub ? 1 : 0];
+      const cr = A * Math.cos(ph), ci = A * Math.sin(ph);
       out.set([s.pos[0], s.pos[1], s.pos[2], 0], 4 * i);
-      out.set([A * Math.cos(ph), A * Math.sin(ph), 0, 0], 4 * (n + i));
-      out.set([s.n[0], s.n[1], s.n[2], 0], 4 * (2 * n + i));
+      out.set([cr * h[0] - ci * h[1], cr * h[1] + ci * h[0], 0, 0], 4 * (n + i));
+      out.set([s.n[0], s.n[1], s.n[2], s.sub ? 1 : 0], 4 * (2 * n + i)); // w = 1: a sub, no directivity
       out.set([k[0], k[1], act[i] ? s.dx || s.w : 0, 0], 4 * (3 * n + i));
     });
     return out; // rows: positions, coefficients, normals, aliasing (kS, dx or 0 if inactive): the renderer's texture
   }
 
-  // monochromatic pressure at x synthesised by monopole speakers (wfsmodel.field without the prefilter,
-  // which is the same complex factor everywhere)
+  // monochromatic pressure at x synthesised by monopole speakers (wfsmodel.field; without subs without the
+  // prefilter, which is then the same complex factor everywhere)
   function field(S, p, x, f, coef, dir, ss) {
     const k = (TWO_PI * f) / S.c, n = S.spk.length, dm = dir ? dir.mode : 0, ka = dir ? k * dir.a : 0;
     coef = coef || coefficients(S, p, f, Float64Array, ss);
@@ -200,7 +248,7 @@
       const dx = x[0] - coef[4 * i], dy = x[1] - coef[4 * i + 1], dz = x[2] - coef[4 * i + 2];
       const rr = Math.max(Math.hypot(dx, dy, dz), 1e-6);
       let D = 1;
-      if (dm) { const q = 4 * (2 * n + i); D = directivity(dm, ka, (dx * coef[q] + dy * coef[q + 1] + dz * coef[q + 2]) / rr); }
+      if (dm && !coef[4 * (2 * n + i) + 3]) { const q = 4 * (2 * n + i); D = directivity(dm, ka, (dx * coef[q] + dy * coef[q + 1] + dz * coef[q + 2]) / rr); }
       const c = (D * Math.cos(-k * rr)) / rr, s = (D * Math.sin(-k * rr)) / rr;
       re += ar * c - ai * s; im += ar * s + ai * c;
     }
@@ -301,7 +349,8 @@ void main() {
     float r = max(distance(x, s), 1e-3);
     float ph = -uK * r;
     float D = 1.0;
-    if (uDir != 0) D = directivity(uK * uA, dot(x - s, texelFetch(uSpk, ivec2(i, 2), 0).xyz) / r);
+    vec4 nq = texelFetch(uSpk, ivec2(i, 2), 0);
+    if (uDir != 0 && nq.w < 0.5) D = directivity(uK * uA, dot(x - s, nq.xyz) / r);   // w = 1: a sub (monopole)
     p += D * cmul(a, vec2(cos(ph), sin(ph))) / r;
   }
   p = cmul(p, uNorm);
@@ -439,7 +488,7 @@ void main() {
     return { set, draw, probe };
   }
 
-  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, propagation, sweetWindow, gains, activeMask, aliasingFrequency, coefficients, field, ideal, areaPoints, normalisation, Renderer };
+  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, propagation, sweetWindow, gains, activeMask, aliasingFrequency, prefilterSections, crossoverSections, biquadResponse, bandFactors, coefficients, field, ideal, areaPoints, normalisation, Renderer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.WFSField = api;
 })(this);

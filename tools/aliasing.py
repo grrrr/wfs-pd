@@ -39,11 +39,8 @@ TYPES = {"auto": M.TYPE_AUTO, "point": M.TYPE_POINT, "focus": M.TYPE_FOCUS, "pla
 def model(spec: dict):
     """Globals and speakers of the model for a JSON setup (as in tools/viewer/fieldtest.js)."""
     S = wfsgen.build_setup(spec)
-    g = M.Globals(c=S["c"], ref=tuple(S["ref"]), dim=S["dim"], d0=S["d0"], rmin=S["rmin"], hyst=S["hyst"],
-                  fsoft=S["fsoft"], hull=[(n[0], n[1], n[2], d) for n, d in S["planes"]])
-    spks = [M.Speaker(*sp.pos, *wfsgen.unit(sp.normal), sp.weight * sp.taper * 10 ** (sp.gain_db / 20),
-                      wfsgen.dist(sp.pos, S["ref"]), sp.weight) for sp in S["spk"]]
-    return S, g, spks
+    g, spks = M.from_setup(S)
+    return S, g, [sp for sp in spks if not sp.sub]  # the array only: aliasing is about the WFS band
 
 
 def grid(g: M.Globals, spks: list, step: float):

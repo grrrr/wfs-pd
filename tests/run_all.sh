@@ -5,6 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 PY=${PY:-venv/bin/python}
 $PY tests/aliasingtest.py
+$PY tests/subtest.py
 $PY tests/pdtest.py
 $PY tests/prefiltertest.py
 for s in irregular modules8 dome3d; do $PY tests/scalabletest.py $s; $PY tests/scalabletest.py $s pd; done

@@ -40,6 +40,7 @@ generated-files:
     - node tools/viewer/geomtest.js  # the viewer's JS port of the geometry
     - node tools/viewer/fieldtest.js  # ... and of the driving functions (tools/wfsmodel.py)
     - python3 tests/aliasingtest.py  # the aliasing ray model and the sweet-spot window (no Pd)
+    - python3 tests/subtest.py  # subwoofers: crossover, alignment and level at ref (no Pd)
     - python3 tests/layouttest.py || true  # hand-made patches: report only
 
 pd-tests:

@@ -44,6 +44,8 @@
       gainDb: gainDb || 0,
       channel: null,
       array: array,
+      sub: false, // subwoofer (an array with "role": "sub")
+      trim: 0, // subwoofer delay trim [ms]
     };
   }
 
@@ -241,7 +243,10 @@
       });
       ch = Math.max(...s.map((sp) => sp.channel)) + 1;
       spks.push(...s);
-      if (isContour) {
+      if (get(a, "role", "array") === "sub") {
+        // subwoofers: not part of the WFS geometry (spacing, weights, normals, hull); they count for the latency
+        for (const sp of s) { sp.sub = true; sp.trim = Number(get(a, "delay", 0)); }
+      } else if (isContour) {
         for (const grp of groups)
           contours.push({
             spk: grp, closed, joinable: get(a, "join", true) && !closed,
@@ -291,6 +296,8 @@
         });
       }
     });
+    const subs = spks.filter((sp) => sp.sub); // weight = the share of each sub; normal: to ref
+    for (const sp of subs) { sp.weight = 1 / subs.length; sp.normal = unit(sub(ref, sp.pos)); }
     for (const cl of clouds)
       for (const sp of cl) {
         if (sp.normal === null) sp.normal = unit(sub(ref, sp.pos));
@@ -306,6 +313,7 @@
     // hull planes: inside = in front of every speaker
     let planes = [];
     for (const sp of spks) {
+      if (sp.sub) continue;
       const nn = dim3 ? unit(sp.normal) : unit(proj(sp.normal));
       const d = dot(nn, sp.pos);
       if (!planes.some((q) => dot(q[0], nn) > Math.cos(rad(1)) && Math.abs(q[1] - d) < 0.01)) planes.push([nn, d]);
@@ -337,7 +345,7 @@
     }
     let rmin = get(spec, "rmin", "auto");
     if (rmin === "auto") {
-      const rref = median(spks.map((sp) => dist3(sp.pos, ref)));
+      const rref = median(spks.filter((sp) => !sp.sub).map((sp) => dist3(sp.pos, ref)));
       rmin = Math.round(Math.min(2 * medSp, 0.3 * rref) * 1e4) / 1e4;
     } else rmin = Number(rmin);
     const maxdist = Number(get(spec, "max_source_distance", 100));
@@ -349,6 +357,7 @@
       pf: [pftype, flo, Math.round(fhi * 10) / 10], hyst: Number(get(spec, "hysteresis", 0.2)),
       fsoft: Number(get(spec, "focus_softness", 0.1)), spacing: medSp,
       maxdelay: Math.ceil(Number(lat) + K * maxdist),
+      xover: subs.length ? Number(get(get(spec, "crossover", {}), "freq", 120)) : 0, // sub crossover [Hz]
     };
   }
 
@@ -371,8 +380,10 @@
     const m = [`nspk ${S.spk.length}`, `c ${fmt(S.c)}`, "ref " + S.ref.map(fmt).join(" "),
       `dim ${S.dim}`, `d0 ${fmt(S.d0)}`, `rmin ${fmt(S.rmin)}`,
       "pf " + S.pf.map(fmt).join(" "), `hyst ${fmt(S.hyst)}`, `fsoft ${fmt(S.fsoft)}`];
+    if (S.xover) m.push(`xover ${fmt(S.xover)}`);
     S.spk.forEach((sp, i) => m.push(`spk ${i} ` + sp.pos.concat(sp.normal).map(fmt).join(" ") + ` ${fmt(sp.w)}`));
     S.spk.forEach((sp, i) => m.push(`out ${i} ${sp.channel}`));
+    S.spk.forEach((sp, i) => { if (sp.sub) m.push(`sub ${i} ${fmt(sp.trim)}`); });
     m.push(`nhull ${S.planes.length}`);
     S.planes.forEach(([n, d], k) => m.push(`hull ${k} ` + n.map(fmt).join(" ") + ` ${fmt(d)}`));
     m.push("done");

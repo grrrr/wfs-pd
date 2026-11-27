@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Checks the JS port of the driving functions (wfsfield.js) against tools/wfsmodel.py:
 // taps of point, focused, plane and auto sources, and the synthesised field at a few points; the sweet-spot
-// window, the aliasing frequency (ray model) with and without the sweet spot, and the field with it.
+// window, the aliasing frequency (ray model) with and without the sweet spot, and the field with it; with
+// subwoofers (setups/modules8sub.json) the sub taps and the field with crossover and prefilter per band.
 //   node tools/viewer/fieldtest.js [setups/*.json]     (python: $PY, default python3)
 "use strict";
 const fs = require("fs");
@@ -19,7 +20,7 @@ const SOURCES = [
   { pos: [-3, 2, 0.5], type: 3 }, { pos: [-0.5, 1.2, 0], type: 0 }, { pos: [6, -1, 1], type: 0, gainDb: -3 },
 ];
 const POINTS = [[0, 0, 0], [0.5, 1, 0], [-1, -0.5, 0.2]];
-const FREQ = [200, 900];
+const FREQ = [200, 900, 80]; // 80 Hz: below the crossover of the sub setups
 const SWEET = { centre: [0.1, -0.2, 0], radius: 0.4, margin: 0.3 };
 
 // the reference values, from wfsmodel.py (pf = 0: the field without the prefilter)
@@ -31,10 +32,8 @@ req = json.load(sys.stdin)
 out = []
 for f in req["files"]:
     S = wfsgen.build_setup(json.load(open(f)))
-    g = M.Globals(c=S["c"], ref=tuple(S["ref"]), dim=S["dim"], d0=S["d0"], rmin=S["rmin"], pf=0,
-                  flo=100.0, hyst=S["hyst"], fsoft=S["fsoft"], hull=[(n[0], n[1], n[2], d) for n, d in S["planes"]])
-    spks = [M.Speaker(*sp.pos, *wfsgen.unit(sp.normal), sp.weight * sp.taper * 10 ** (sp.gain_db / 20),
-                      wfsgen.dist(sp.pos, S["ref"]), sp.weight) for sp in S["spk"]]
+    # without subs the viewer leaves the prefilter out (one factor for all); with subs it filters per band
+    g, spks = M.from_setup(S, **({} if S["xover"] else dict(pf=0, flo=100.0)))
     ss = M.SweetSpot(tuple(req["sweet"]["centre"]), req["sweet"]["radius"], req["sweet"]["margin"])
     res = []
     for s in req["sources"]:
@@ -112,6 +111,29 @@ files.forEach((f, fi) => {
   console.log(`${bad.length ? "FAIL" : "ok  "} ${path.basename(f)} (${SOURCES.length} sources, ${sp.length} speakers)`);
   if (bad.length) { fail++; console.log("  " + bad.slice(0, 5).join("\n  ")); }
 });
+// the filters: prefilter and crossover responses against wfsmodel.py
+{
+  const fr = [30, 120, 700, 3000];
+  const want = JSON.parse(execFileSync(process.env.PY || "python3", ["-c", `
+import json, sys
+sys.path.insert(0, ${JSON.stringify(path.join(root, "tools"))})
+import wfsmodel as M
+out = []
+for f in ${JSON.stringify(fr)}:
+    r = [M.biquad_response(M.prefilter_sections(1, 100.0, 1559.1, 48000.0), f, 48000.0),
+         M.biquad_response(M.crossover_sections(120.0, 48000.0, False), f, 48000.0),
+         M.biquad_response(M.crossover_sections(120.0, 48000.0, True), f, 48000.0)]
+    out.append([[v.real, v.imag] for v in r])
+json.dump(out, sys.stdout)`]).toString());
+  const bad = [];
+  fr.forEach((f, k) => {
+    const got = [F.biquadResponse(F.prefilterSections(1, 100, 1559.1, 48000), f, 48000),
+      F.biquadResponse(F.crossoverSections(120, 48000, false), f, 48000), F.biquadResponse(F.crossoverSections(120, 48000, true), f, 48000)];
+    got.forEach((v, j) => { if (Math.hypot(v[0] - want[k][j][0], v[1] - want[k][j][1]) > 1e-9) bad.push(`filter ${j} at ${f} Hz: ${v} vs ${want[k][j]}`); });
+  });
+  console.log(`${bad.length ? "FAIL" : "ok  "} prefilter and crossover`);
+  if (bad.length) { fail++; console.log("  " + bad.join("\n  ")); }
+}
 // directivity (a viewer extra, not in wfsmodel.py): 2 J1(z) / z against its power series, and the field of
 // the first setup against a direct sum with the series
 {

@@ -58,7 +58,7 @@ mapping).
 | `tools/aliasing.py` | aliasing frequency of a setup at ref, in the listening area and in a sweet spot, with and without the sweet-spot selection, and the number of active taps |
 | `tools/pdpatch.py`, `tools/pdedit.py` | patch writer for the tests; small structural editor for the hand-made patches |
 | `setups/` | JSON setups (the `.wfs.txt` are generated, not in git): ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
-| `tests/` | `aliasingtest.py`: the aliasing model and the sweet-spot window (no Pd); Pd batch tests vs. the model (all source types), engine rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, JSON loader test, benchmarks |
+| `tests/` | `aliasingtest.py`: the aliasing model and the sweet-spot window (no Pd); `subtest.py`: subwoofers - crossover, alignment and level at ref (no Pd); Pd batch tests vs. the model (all source types), engine rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, JSON loader test, benchmarks |
 | `doc/` | [architecture](doc/architecture.md), [protocol](doc/protocol.md), [setup format](doc/setup-format.md), [CPU and memory estimator](doc/performance.md) |
 
 The patches `wfs~.pd`, `wfs~-help.pd` and those in `lib/` are maintained by hand. They are
@@ -112,7 +112,8 @@ matches `tools/wfsmodel.py` to about 1e-5.
 * `generated-files`: every setup must generate its `.wfs.txt`, the setups must match the viewer's JS port of the generator
   (`node tools/viewer/geomtest.js`), the viewer's driving functions must match `tools/wfsmodel.py`
   (`node tools/viewer/fieldtest.js`, also the aliasing model and the sweet spot), the aliasing model must
-  reproduce the classic criterion (`tests/aliasingtest.py`); overlapping boxes in the patches are reported.
+  reproduce the classic criterion (`tests/aliasingtest.py`), the subwoofer model must align and sum at ref
+  (`tests/subtest.py`); overlapping boxes in the patches are reported.
 * `pd-tests`: model (all source types), prefilter, engine rebuild (single and multi-core), JSON loader,
   I/O mapping and moving-source tests.
 

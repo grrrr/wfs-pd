@@ -268,7 +268,7 @@
     el("path", { d: `M${r[0] - 6},${r[1]}h12M${r[0]},${r[1] - 6}v12`, class: "ref" }, svg);
 
     // speakers (orbit: far ones first)
-    const wmax = Math.max(...S.spk.map((s) => s.weight));
+    const wmax = Math.max(...S.spk.filter((s) => !s.sub).map((s) => s.weight), 1e-9);
     const rmax = Math.max(3, Math.min(7, 0.6 * S.spacing * sc)); // circles of dense arrays stay apart
     const order = S.spk.map((s, i) => i);
     const proj = S.spk.map((s) => P(s.pos));
@@ -280,16 +280,17 @@
     for (const i of order) {
       const s = S.spk[i], [x, y] = proj[i];
       const n = P([s.pos[0] + s.normal[0], s.pos[1] + s.normal[1], s.pos[2] + s.normal[2]]);
-      const nl = Math.hypot(n[0] - x, n[1] - y);
+      const nl = s.sub ? 0 : Math.hypot(n[0] - x, n[1] - y); // subwoofers: no normal (they radiate around)
       if (nl > 1e-6) {
         const k = Math.min(14, nl) / nl;
         el("line", { x1: x, y1: y, x2: x + (n[0] - x) * k, y2: y + (n[1] - y) * k, class: "nrm" }, gs);
       }
       const col = COLORS[s.array % COLORS.length];
+      // subwoofers: a large ring (their weight is a share, not a spacing)
       const c = el("circle", {
-        cx: x.toFixed(1), cy: y.toFixed(1), r: (1.5 + (rmax - 1.5) * s.weight / wmax).toFixed(1),
-        fill: col, "fill-opacity": (0.1 + 0.9 * s.taper).toFixed(2), stroke: col,
-        class: "spk" + (i === hover ? " hi" : hoverArray >= 0 && s.array !== hoverArray ? " dim" : ""),
+        cx: x.toFixed(1), cy: y.toFixed(1), r: (s.sub ? rmax + 4 : 1.5 + (rmax - 1.5) * s.weight / wmax).toFixed(1),
+        fill: col, "fill-opacity": (s.sub ? 0.35 : 0.1 + 0.9 * s.taper).toFixed(2), stroke: col,
+        class: "spk" + (s.sub ? " sub" : "") + (i === hover ? " hi" : hoverArray >= 0 && s.array !== hoverArray ? " dim" : ""),
         "data-i": i,
       }, gs);
       c.addEventListener("mouseenter", (e) => setHover(i, e));
@@ -580,6 +581,9 @@
       ["to ref", `${fx(dref)} m`],
     ];
     if (s.contour !== undefined) rows.splice(1, 0, ["contour", String(s.contour)]);
+    if (s.sub) rows.splice(2, 5, ["role", `subwoofer, below ${f.S.xover} Hz (all sources, aligned at ref)`],
+      ["share", `${fx(s.weight, 3)} of the level at ref`], ["gain", `${fx(s.gainDb, 1)} dB`],
+      ["delay trim", `${fx(s.trim, 3)} ms`]);
     if (fld.view && f.src) {
       const [d, g] = WFSField.tap(WFSField.sourceParams(f.S, f.src), WFSField.speakers(f.S)[i]);
       rows.push(["source tap", g ? `${fx(d - f.S.d0, 3)} ms re d0, gain ${fx(g, 4)}` : "off"]);
@@ -619,6 +623,7 @@
       ["latency d0", `${S.d0} ms`],
       ["rmin", `${S.rmin} m`],
       ["prefilter", `${["off", "2.5D", "3D"][S.pf[0]]}, ${S.pf[1]}–${S.pf[2]} Hz`],
+      ...(S.xover ? [["subwoofers", `${S.spk.filter((s) => s.sub).length}, crossover ${S.xover} Hz (LR4)`]] : []),
       ["hysteresis", `${S.hyst} m`],
       ["focus softness", S.fsoft],
       ["hull planes", S.planes.length],
@@ -635,7 +640,7 @@
       const ch = sp.map((s) => s.channel);
       const chs = ch.length ? `ch ${Math.min(...ch)}–${Math.max(...ch)}` : "";
       h += `<tr class="arr" data-k="${k}"><td><span class="sw" style="background:${COLORS[k % COLORS.length]}"></span>${k}</td>` +
-        `<td>${esc(arrayName(a, k))}: ${sp.length} spk, ${chs}${a.gain ? `, ${a.gain} dB` : ""}</td></tr>`;
+        `<td>${esc(arrayName(a, k))}${a.role === "sub" ? " — subwoofers" : ""}: ${sp.length} spk, ${chs}${a.gain ? `, ${a.gain} dB` : ""}</td></tr>`;
     });
     h += "</table>";
     // the legend in short sections (one paragraph each, a bold lead word), so it reads more easily
@@ -667,7 +672,11 @@
         "over the margin (dashed circle); speakers within the radius of the source stay as well, so a source " +
         "at or inside the array keeps playing. It acts on every mode, so the error view shows what the selection " +
         "costs outside the area and at low frequencies.") +
-        sec("prefilter:", "left out (the same factor everywhere).") +
+        (S.xover ? sec("subwoofers:", `large rings. Every sub plays every source below the crossover (${S.xover} Hz, ` +
+          "Linkwitz-Riley 4th order), delayed so that it reaches ref with the wave front and with the virtual " +
+          "source's level there (tools/wfsmodel.py, sub_tap); the array gets the prefilter and the high pass. " +
+          "Below about 150 Hz the field shows how the two bands add up away from ref.")
+          : sec("prefilter:", "left out (the same factor everywhere).")) +
         sec("selection:", "in the sound-field view only the speakers that play for this source are filled " +
         "(faint outline: gain 0, i.e. outside WFS's secondary-source selection or outside the sweet spot); " +
         "in the sweet spot's taper the fill shows the window.");
