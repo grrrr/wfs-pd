@@ -6,7 +6,8 @@
 //   const src = WFSField.source({pos: [0, 4, 0], type: 0});      // wfsmodel.Source fields, camelCase
 //   const p = WFSField.sourceParams(S, src);                      // S = WFSGeom.buildSetup(spec)
 //   WFSField.tap(p, WFSField.speakers(S)[i])                      // [delay_ms, gain]
-//   WFSField.field(S, p, [x, y, z], f)                            // [re, im], without the prefilter
+//   WFSField.field(S, p, [x, y, z], f, null, {mode: 1, a: 0.03})  // [re, im], without the prefilter; optional
+//                                                                  // directivity of the speakers (see below)
 (function (root) {
   "use strict";
 
@@ -17,6 +18,43 @@
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const norm = (a) => Math.sqrt(dot(a, a));
   const unit = (a) => { const n = norm(a); return n > 1e-12 ? [a[0] / n, a[1] / n, a[2] / n] : [0, 1, 0]; };
+
+  // ---------------------------------------------------------------- speaker directivity
+  // NOT part of the reference model (tools/wfsmodel.py radiates with ideal monopoles, mode 0, the default):
+  // an optional extra of the viewer to show how real drivers radiate. D(theta) is a function of the angle
+  // theta between the speaker's normal and the direction to the listening point, ka = 2 pi f a / c.
+  //   mode 1  piston of radius a in a baffle: 2 J1(ka sin theta) / (ka sin theta) in front; behind the
+  //           speaker (theta > 90 deg) it is shadowed by 1 / (1 + ka^2) (continuous at 90 deg)
+  //   mode 2  cardioid (1 + cos theta) / 2, independent of frequency
+  const DIR_MONO = 0, DIR_PISTON = 1, DIR_CARDIOID = 2;
+  // 2 J1(z) / z by the polynomial approximations of Abramowitz & Stegun 9.4.4 / 9.4.6 (error < 1e-7);
+  // the same code is in the shader
+  function j1x(z) {
+    z = Math.abs(z);
+    if (z <= 3) {
+      const t = (z * z) / 9;
+      return 1 + t * (-1.1249997 + t * (0.42187146 + t * (-0.07908578 + t * (0.00886638 + t * (-0.00063522 + t * 0.00002218)))));
+    }
+    const u = 3 / z;
+    const f1 = 0.79788456 + u * (0.00000156 + u * (0.01659667 + u * (0.00017105 + u * (-0.00249511 + u * (0.00113653 - u * 0.00020033)))));
+    const th = z - 2.35619449 + u * (0.12499612 + u * (0.0000565 + u * (-0.00637879 + u * (0.00074348 + u * (0.00079824 - u * 0.00029166)))));
+    return (2 * f1 * Math.cos(th)) / (z * Math.sqrt(z));
+  }
+  function directivity(mode, ka, c) {
+    if (mode === DIR_CARDIOID) return 0.5 * (1 + c);
+    if (mode !== DIR_PISTON) return 1;
+    let d = j1x(ka * Math.sqrt(Math.max(1 - c * c, 0)));
+    if (c < 0) d *= 1 + (-c) * (1 / (1 + ka * ka) - 1);
+    return d;
+  }
+
+  // the plane of the sound-field view: axes 0 = xy (z = offset), 1 = xz (y = offset), 2 = yz (x = offset);
+  // a point is origin + u * U + v * V
+  const SLICES = [{ name: "xy", u: 0, v: 1, n: 2 }, { name: "xz", u: 0, v: 2, n: 1 }, { name: "yz", u: 1, v: 2, n: 0 }];
+  function slice(plane, offset) {
+    const d = SLICES[plane], e = (k) => [0, 1, 2].map((i) => (i === k ? 1 : 0));
+    return { origin: e(d.n).map((v) => v * offset), U: e(d.u), V: e(d.v), plane, offset };
+  }
 
   // a source with the defaults of wfsmodel.Source; sigma is the auto type's state (hysteresis)
   function source(o = {}) {
@@ -89,26 +127,30 @@
 
   // per speaker: position and the complex amplitude a * exp(-j w (delay - d0)) / (4 pi), for frequency f
   function coefficients(S, p, f, Arr = Float32Array) {
-    const sp = speakers(S), out = new Arr(sp.length * 8);
+    const sp = speakers(S), n = sp.length, out = new Arr(n * 12);
     sp.forEach((s, i) => {
       const [d, a] = tap(p, s), ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI);
       out.set([s.pos[0], s.pos[1], s.pos[2], 0], 4 * i);
-      out.set([A * Math.cos(ph), A * Math.sin(ph), 0, 0], 4 * (sp.length + i));
+      out.set([A * Math.cos(ph), A * Math.sin(ph), 0, 0], 4 * (n + i));
+      out.set([s.n[0], s.n[1], s.n[2], 0], 4 * (2 * n + i));
     });
-    return out; // rows: positions, coefficients (the layout of the renderer's texture)
+    return out; // rows: positions, coefficients, normals (the layout of the renderer's texture)
   }
 
   // monochromatic pressure at x synthesised by monopole speakers (wfsmodel.field without the prefilter,
   // which is the same complex factor everywhere)
-  function field(S, p, x, f, coef) {
-    const k = (TWO_PI * f) / S.c, n = S.spk.length;
+  function field(S, p, x, f, coef, dir) {
+    const k = (TWO_PI * f) / S.c, n = S.spk.length, dm = dir ? dir.mode : 0, ka = dir ? k * dir.a : 0;
     coef = coef || coefficients(S, p, f, Float64Array);
     let re = 0, im = 0;
     for (let i = 0; i < n; i++) {
       const ar = coef[4 * (n + i)], ai = coef[4 * (n + i) + 1];
       if (ar === 0 && ai === 0) continue;
-      const rr = Math.max(Math.hypot(x[0] - coef[4 * i], x[1] - coef[4 * i + 1], x[2] - coef[4 * i + 2]), 1e-6);
-      const c = Math.cos(-k * rr) / rr, s = Math.sin(-k * rr) / rr;
+      const dx = x[0] - coef[4 * i], dy = x[1] - coef[4 * i + 1], dz = x[2] - coef[4 * i + 2];
+      const rr = Math.max(Math.hypot(dx, dy, dz), 1e-6);
+      let D = 1;
+      if (dm) { const q = 4 * (2 * n + i); D = directivity(dm, ka, (dx * coef[q] + dy * coef[q + 1] + dz * coef[q + 2]) / rr); }
+      const c = (D * Math.cos(-k * rr)) / rr, s = (D * Math.sin(-k * rr)) / rr;
       re += ar * c - ai * s; im += ar * s + ai * c;
     }
     return [re, im];
@@ -131,10 +173,13 @@ void main() { vUV = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
   const FS = `#version 300 es
 precision highp float;
 in vec2 vUV; out vec4 outColor;
-uniform sampler2D uSpk;      // row 0: positions, row 1: complex coefficients
+uniform sampler2D uSpk;      // row 0: positions, row 1: complex coefficients, row 2: normals
 uniform int uN;
-uniform vec4 uRect;          // world x at left/right, y at bottom/top
-uniform float uZ, uK;
+uniform vec4 uRect;          // u at left/right, v at bottom/top of the view
+uniform vec3 uOrg, uU, uV;   // the slice: point = uOrg + u uU + v uV
+uniform float uK;
+uniform int uDir;            // 0 monopole, 1 piston, 2 cardioid (see directivity() in JS)
+uniform float uA;            // piston radius [m]
 uniform vec2 uNorm;          // 1 / p(ref) (complex)
 uniform vec2 uINorm;         // 1 / ideal(ref)
 uniform vec4 uIdeal;         // sigma, then source position (sigma != 0) or propagation direction
@@ -142,6 +187,23 @@ uniform vec2 uPhase;         // exp(j w t) for the animation
 uniform int uMode;           // 0 pressure, 1 level, 2 error
 uniform vec3 uMid;           // background colour (middle of the pressure scale)
 vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+float j1x(float z) {         // 2 J1(z) / z, Abramowitz & Stegun 9.4.4 / 9.4.6
+  z = abs(z);
+  if (z <= 3.0) {
+    float t = z * z / 9.0;
+    return 1.0 + t * (-1.1249997 + t * (0.42187146 + t * (-0.07908578 + t * (0.00886638 + t * (-0.00063522 + t * 0.00002218)))));
+  }
+  float u = 3.0 / z;
+  float f1 = 0.79788456 + u * (0.00000156 + u * (0.01659667 + u * (0.00017105 + u * (-0.00249511 + u * (0.00113653 - u * 0.00020033)))));
+  float th = z - 2.35619449 + u * (0.12499612 + u * (0.0000565 + u * (-0.00637879 + u * (0.00074348 + u * (0.00079824 - u * 0.00029166)))));
+  return 2.0 * f1 * cos(th) / (z * sqrt(z));
+}
+float directivity(float ka, float c) {
+  if (uDir == 2) return 0.5 * (1.0 + c);
+  float d = j1x(ka * sqrt(max(1.0 - c * c, 0.0)));
+  if (c < 0.0) d *= 1.0 + (-c) * (1.0 / (1.0 + ka * ka) - 1.0);
+  return d;
+}
 vec3 seq(float t) {          // perceptual sequential map (viridis-like)
   t = clamp(t, 0.0, 1.0);
   const vec3 c0 = vec3(0.2777, 0.0054, 0.3341), c1 = vec3(0.1051, 1.4046, 1.3846), c2 = vec3(-0.3309, 0.2148, 0.0951),
@@ -150,14 +212,16 @@ vec3 seq(float t) {          // perceptual sequential map (viridis-like)
   return c0 + t * (c1 + t * (c2 + t * (c3 + t * (c4 + t * (c5 + t * c6)))));
 }
 void main() {
-  vec3 x = vec3(mix(uRect.x, uRect.y, vUV.x), mix(uRect.z, uRect.w, vUV.y), uZ);
+  vec3 x = uOrg + mix(uRect.x, uRect.y, vUV.x) * uU + mix(uRect.z, uRect.w, vUV.y) * uV;
   vec2 p = vec2(0.0);
   for (int i = 0; i < uN; i++) {
     vec3 s = texelFetch(uSpk, ivec2(i, 0), 0).xyz;
     vec2 a = texelFetch(uSpk, ivec2(i, 1), 0).xy;
     float r = max(distance(x, s), 1e-3);
     float ph = -uK * r;
-    p += cmul(a, vec2(cos(ph), sin(ph))) / r;
+    float D = 1.0;
+    if (uDir != 0) D = directivity(uK * uA, dot(x - s, texelFetch(uSpk, ivec2(i, 2), 0).xyz) / r);
+    p += D * cmul(a, vec2(cos(ph), sin(ph))) / r;
   }
   p = cmul(p, uNorm);
   vec3 col;
@@ -203,21 +267,26 @@ void main() {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     const U = {};
-    for (const n of ["uSpk", "uN", "uRect", "uZ", "uK", "uNorm", "uINorm", "uIdeal", "uPhase", "uMode", "uMid"])
+    for (const n of ["uSpk", "uN", "uRect", "uOrg", "uU", "uV", "uDir", "uA", "uK", "uNorm", "uINorm", "uIdeal", "uPhase", "uMode", "uMid"])
       U[n] = gl.getUniformLocation(prog, n);
     gl.uniform1i(U.uSpk, 0);
     let ctx = null;
 
-    // o: {S, params, f, rect: [x0, x1, y0, y1], z, mode: 0|1|2, mid: [r, g, b]}
+    // o: {S, params, f, rect: [u0, u1, v0, v1], slice: slice(plane, offset), dir: {mode, a}, mode: 0|1|2, mid: [r, g, b]}
     function set(o) {
       const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f);
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 2, 0, gl.RGBA, gl.FLOAT, coef);
-      const xr = S.ref, pr = field(S, o.params, xr, o.f, coef), qr = ideal(S, o.params, xr, o.f);
-      ctx = Object.assign({}, o, { coef, norm: cdiv([1, 0], pr), inorm: cdiv([1, 0], qr), k: (TWO_PI * o.f) / S.c });
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 3, 0, gl.RGBA, gl.FLOAT, coef);
+      const dir = o.dir || { mode: 0, a: 0 }, xr = S.ref;
+      const pr = field(S, o.params, xr, o.f, coef, dir), qr = ideal(S, o.params, xr, o.f);
+      ctx = Object.assign({}, o, { dir, coef, norm: cdiv([1, 0], pr), inorm: cdiv([1, 0], qr), k: (TWO_PI * o.f) / S.c });
       gl.uniform1i(U.uN, n);
       gl.uniform4f(U.uRect, ...o.rect);
-      gl.uniform1f(U.uZ, o.z);
+      gl.uniform3f(U.uOrg, ...o.slice.origin);
+      gl.uniform3f(U.uU, ...o.slice.U);
+      gl.uniform3f(U.uV, ...o.slice.V);
+      gl.uniform1i(U.uDir, dir.mode);
+      gl.uniform1f(U.uA, dir.a);
       gl.uniform1f(U.uK, ctx.k);
       gl.uniform2f(U.uNorm, ...ctx.norm);
       gl.uniform2f(U.uINorm, ...ctx.inorm);
@@ -235,7 +304,7 @@ void main() {
     // level re p(ref) [dB] and error re the wanted field [dB] at x (CPU, for the readout)
     function probe(x) {
       if (!ctx) return null;
-      const p = cdiv(field(ctx.S, ctx.params, x, ctx.f, ctx.coef), cdiv([1, 0], ctx.norm));
+      const p = cdiv(field(ctx.S, ctx.params, x, ctx.f, ctx.coef, ctx.dir), cdiv([1, 0], ctx.norm));
       const q = ideal(ctx.S, ctx.params, x, ctx.f);
       const qn = [q[0] * ctx.inorm[0] - q[1] * ctx.inorm[1], q[0] * ctx.inorm[1] + q[1] * ctx.inorm[0]];
       const db = (v) => 20 * Math.log10(Math.max(Math.hypot(v[0], v[1]), 1e-6));
@@ -244,7 +313,7 @@ void main() {
     return { set, draw, probe };
   }
 
-  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, source, speakers, sourceParams, tap, coefficients, field, ideal, Renderer };
+  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, coefficients, field, ideal, Renderer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.WFSField = api;
 })(this);

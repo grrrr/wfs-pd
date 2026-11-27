@@ -73,5 +73,6 @@ the JSON file. It computes the geometry with `tools/viewer/wfsgeom.js`, a port o
 (`node tools/viewer/geomtest.js` checks it against the `.wfs.txt` files). Circle size = weight, fill = taper,
 colour = array, red = normal, shaded area = listening area (hull); hover a speaker for its values. Arrays
 may carry a `name` or `label`, which the viewer shows. The sound-field view (WebGL2) shows the monochromatic
-field of one source in the horizontal plane through `ref`, with the driving functions of `tools/wfsmodel.py`
-(ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`).
+field of one source in a plane (xy, xz or yz, by default through `ref`), with the driving functions of `tools/wfsmodel.py`
+(ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`). The speakers radiate as ideal monopoles, as in the model; the viewer can optionally add a piston or cardioid
+directivity around each speaker's normal, which is an extra of the viewer and not part of `wfsmodel.py`.

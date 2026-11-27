@@ -13,7 +13,7 @@
   let cur = -1, hover = -1, hoverArray = -1;
   let orbit = { az: -30, el: 25 };
   // sound field: shared settings, and one canvas + WebGL renderer reused across renders
-  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, canvas: null, gl: null, err: null, view: null };
+  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, plane: 0, dir: 0, a: 0.03, canvas: null, gl: null, err: null, view: null };
 
   // ---------------------------------------------------------------- loading
   function load(spec, filename) {
@@ -99,9 +99,11 @@
     const zs = S.spk.map((s) => s.pos[2]);
     const hasZ = Math.max(...zs) - Math.min(...zs) > 1e-6 || S.dim === 1;
     const v = [{ id: "top", title: "top view (x → , y ↑)", map: (p) => [p[0], p[1]], ax: ["x", "y"] }];
-    if ($("field").checked)
-      v.push({ id: "field", title: `sound field at z = ${+S.ref[2].toFixed(3)} m (drag the source)`, field: true,
-        map: (p) => [p[0], p[1]], ax: ["x", "y"] });
+    if ($("field").checked) {
+      const d = WFSField.SLICES[fld.plane];
+      v.push({ id: "field", title: `sound field, ${d.name} plane (drag the source)`, field: true,
+        map: (p) => [p[d.u], p[d.v]], ax: ["xyz"[d.u], "xyz"[d.v]] });
+    }
     if (hasZ) {
       v.push({ id: "orbit", title: "3D (drag to rotate)", orbit: true, map: orbitMap });
       v.push({ id: "front", title: "front view (x → , z ↑)", map: (p) => [p[0], p[2]], ax: ["x", "z"] });
@@ -258,7 +260,7 @@
       if (showLabels && (i % lstep === 0 || i === hover)) txt(showCh ? `${s.channel}` : `${i}`, x + 5, y - 5, "", gs);
     }
 
-    if (v.field) fieldOverlay(box, svg, f, X, Y);
+    if (v.field) fieldOverlay(box, svg, f, X, Y, v);
     // rotating redraws the svg, so the handlers sit on the box, which stays (and keeps the pointer capture)
     if (v.orbit && !box.dataset.drag) {
       box.dataset.drag = "1";
@@ -312,6 +314,7 @@
       f.freq = Math.max(50, Math.min(1000, Math.round(0.6 * f.S.c / (2 * f.S.spacing) / 10) * 10));
     }
     fld.f = f.freq;
+    if (!f.slice || f.slice.plane !== fld.plane) f.slice = { plane: fld.plane, off: f.S.ref[WFSField.SLICES[fld.plane].n] };
     if (!fld.canvas && !fld.err) {
       fld.canvas = document.createElement("canvas");
       try { fld.gl = WFSField.Renderer(fld.canvas); } catch (e) { fld.err = String(e.message || e); }
@@ -337,11 +340,12 @@
     // world rectangle of the box (inverse of X/Y in drawView)
     const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
     const params = WFSField.sourceParams(S, f.src);
-    fld.gl.set({ S, params, f: fld.f, rect, z: S.ref[2], mode: fld.mode, mid: cssColor("--bg") });
+    fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
+      mode: fld.mode, mid: cssColor("--bg") });
     fld.gl.draw(fld.phase || 0);
     const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
     const fal = S.c / (2 * S.spacing);
-    V.info.textContent = `source ${f.src.pos.slice(0, 2).map((v) => fx(v, 2)).join(", ")} m: ${sig} · ` +
+    V.info.textContent = `source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ` +
       `aliasing ≳ ${Math.round(fal)} Hz` + (V.probe ? " · " + V.probe : "");
   }
 
@@ -358,19 +362,23 @@
   }
 
   // source marker, controls, readout and dragging of the field view
-  function fieldOverlay(box, svg, f, X, Y) {
+  function fieldOverlay(box, svg, f, X, Y, v) {
     if (fld.err) return;
-    const V = fld.view, m = V.m, S = f.S;
+    const V = fld.view, m = V.m, S = f.S, d = WFSField.SLICES[fld.plane];
+    // the 3D point under the pointer (in the slice), and the source's position with the dragged axes replaced
     const world = (e) => {
-      const r = svg.getBoundingClientRect();
-      return [m.cu + (e.clientX - r.left - m.W / 2) / m.sc, m.cv + (m.H / 2 + 7 - (e.clientY - r.top)) / m.sc, S.ref[2]];
+      const r = svg.getBoundingClientRect(), sl = WFSField.slice(fld.plane, f.slice.off);
+      const u = m.cu + (e.clientX - r.left - m.W / 2) / m.sc, w = m.cv + (m.H / 2 + 7 - (e.clientY - r.top)) / m.sc;
+      return [0, 1, 2].map((k) => sl.origin[k] + u * sl.U[k] + w * sl.V[k]);
     };
+    const moved = (x) => { const q = f.src.pos.slice(); q[d.u] = x[d.u]; q[d.v] = x[d.v]; return q; };
     const mk = el("g", {}, svg);
     const place = () => {
       mk.textContent = "";
-      const [x, y] = [X(f.src.pos[0]), Y(f.src.pos[1])];
+      const [sx, sy] = v.map(f.src.pos), [rx, ry] = v.map(S.ref);
+      const [x, y] = [X(sx), Y(sy)];
       if (fld.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
-        const dx = X(S.ref[0]) - x, dy = Y(S.ref[1]) - y, l = Math.hypot(dx, dy) || 1;
+        const dx = X(rx) - x, dy = Y(ry) - y, l = Math.hypot(dx, dy) || 1;
         el("path", { d: `M${x},${y}l${(dx / l) * 30},${(dy / l) * 30}`, class: "srcdir" }, mk);
       }
       el("circle", { cx: x, cy: y, r: 6, class: "src" }, mk);
@@ -379,19 +387,36 @@
     const ctl = document.createElement("div");
     ctl.className = "fieldctl";
     const opt = (list, cur) => list.map((n, k) => `<option value="${k}"${k === cur ? " selected" : ""}>${n}</option>`).join("");
+    // range of the slice offset: the extent of the speakers (and ref) along the axis normal to the plane
+    const nz = S.spk.map((q) => q.pos[d.n]).concat([S.ref[d.n]]);
+    const pad = Math.max(0.5, 0.25 * (Math.max(...nz) - Math.min(...nz)));
+    const offLabel = () => `${"xyz"[d.n]} = ${fx(f.slice.off, 2)} m`;
     ctl.innerHTML = `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
       `<input data-k="f" type="range" min="0" max="1000" title="frequency" value="${Math.round(1000 * Math.log(fld.f / 50) / Math.log(100))}">` +
       `<span class="fval">${Math.round(fld.f)} Hz</span>` +
       `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error"], fld.mode)}</select>` +
-      `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>`;
+      `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>` +
+      `<span class="brk"></span>` +
+      `<select data-k="plane" title="plane of the slice">${opt(WFSField.SLICES.map((q) => q.name), fld.plane)}</select>` +
+      `<input data-k="off" type="range" min="${(Math.min(...nz) - pad).toFixed(2)}" max="${(Math.max(...nz) + pad).toFixed(2)}" step="0.01" ` +
+      `title="position of the plane" value="${f.slice.off}"><span class="oval">${offLabel()}</span>` +
+      `<select data-k="dir" title="radiation of the speakers (a viewer extra, not in tools/wfsmodel.py)">` +
+      `${opt(["monopole", "piston", "cardioid"], fld.dir)}</select>` +
+      `<input data-k="a" type="range" min="5" max="100" title="piston radius" value="${Math.round(fld.a * 1000)}">` +
+      `<span class="aval">r ${Math.round(fld.a * 1000)} mm</span>`;
     box.appendChild(ctl);
     ctl.addEventListener("input", (e) => {
       const k = e.target.dataset.k;
       if (k === "f") { fld.f = f.freq = 50 * 100 ** (e.target.value / 1000); ctl.querySelector(".fval").textContent = `${Math.round(fld.f)} Hz`; }
       else if (k === "anim") fld.anim = e.target.checked;
+      else if (k === "plane") { fld.plane = +e.target.value; render(); return; } // other axes: redraw the view
+      else if (k === "off") { f.slice.off = +e.target.value; ctl.querySelector(".oval").textContent = offLabel(); }
+      else if (k === "a") { fld.a = e.target.value / 1000; ctl.querySelector(".aval").textContent = `r ${e.target.value} mm`; }
       else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
+      ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
       fieldStart();
     });
+    ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
     V.info = document.createElement("div");
     V.info.className = "fieldinfo";
     box.appendChild(V.info);
@@ -399,13 +424,13 @@
     let drag = false;
     svg.addEventListener("pointerdown", (e) => {
       drag = true; svg.setPointerCapture(e.pointerId);
-      f.src.pos = world(e); place(); fieldUpdate();
+      f.src.pos = moved(world(e)); place(); fieldUpdate();
     });
     svg.addEventListener("pointermove", (e) => {
       const x = world(e);
-      if (drag) { f.src.pos = x; place(); }
+      if (drag) { f.src.pos = moved(x); place(); }
       const q = fld.gl.probe(x);
-      V.probe = q && `at ${fx(x[0], 2)}, ${fx(x[1], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB`;
+      V.probe = q && `at ${"xyz"[d.u]} ${fx(x[d.u], 2)}, ${"xyz"[d.v]} ${fx(x[d.v], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB`;
       fieldUpdate();
     });
     svg.addEventListener("pointerup", () => { drag = false; });
@@ -496,7 +521,10 @@
       "dashed = hull lines (2.5D). Hover a speaker for details, an array row to highlight it.</p>";
     if ($("field").checked)
       h += '<p class="legend">sound field: monochromatic field of one source, synthesised by monopoles with the ' +
-        "driving functions of tools/wfsmodel.py (port: wfsfield.js), in the horizontal plane through ref. " +
+        "driving functions of tools/wfsmodel.py (port: wfsfield.js), in a plane (xy, xz, yz) at an adjustable position, " +
+        "by default through ref. The speakers radiate as ideal monopoles like in the model; \"piston\" and \"cardioid\" " +
+        "add a directivity around each speaker's normal (a viewer extra: piston of the given radius in a baffle, " +
+        "which narrows with frequency, or a frequency-independent cardioid). " +
         "pressure = real part, ±1.5 × the value at ref (red/blue); level = dB re ref (−30…+10); error = dB of the " +
         "difference to the wanted field, both normalised at ref (−40…0; focused sources: wanted only beyond the focus). " +
         "Aliasing starts around c / (2 · spacing). The prefilter is left out (the same factor everywhere).</p>";

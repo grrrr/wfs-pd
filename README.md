@@ -28,7 +28,9 @@ python3 tools/wfsgen.py config setups/*.json
 To look at a setup, open `tools/viewer/index.html` in a browser (works from `file://`, no server) and
 pick or drop one or more JSON setups: top view, front/side/3D views for setups with height, hover info
 per speaker (position, weights, taper, output channel). With WebGL2 it also simulates the sound field
-of one source (pressure, level or error against the wanted field; drag the source, pick type and frequency).
+of one source (pressure, level or error against the wanted field; drag the source, pick type and frequency,
+choose the slice plane xy/xz/yz and its position, and optionally a speaker directivity: piston or cardioid
+instead of the model's ideal monopoles).
 
 ```
 [wfs~ wfs 4 16 400]           <- namespace nsrc nspk maxdelay-ms (nspk adapts to the loaded setup)

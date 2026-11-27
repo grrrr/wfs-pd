@@ -70,4 +70,33 @@ files.forEach((f, fi) => {
   console.log(`${bad.length ? "FAIL" : "ok  "} ${path.basename(f)} (${SOURCES.length} sources, ${sp.length} speakers)`);
   if (bad.length) { fail++; console.log("  " + bad.slice(0, 5).join("\n  ")); }
 });
+// directivity (a viewer extra, not in wfsmodel.py): 2 J1(z) / z against its power series, and the field of
+// the first setup against a direct sum with the series
+{
+  const J1 = (x) => { let t = x / 2, sum = 0; for (let m = 0; m < 60; m++) { sum += t; t *= -(x * x) / 4 / ((m + 1) * (m + 2)); } return sum; };
+  let worst = 0; // (the power series loses precision for large z)
+  for (let z = 0.001; z < 15; z += 0.0371) worst = Math.max(worst, Math.abs(F.j1x(z) - (2 * J1(z)) / z));
+  const bad = [];
+  if (worst > 2e-7) bad.push(`2 J1(z)/z: error ${worst}`);
+  const D = F.directivity;
+  if (Math.abs(D(1, 1.7, 1) - 1) > 1e-12 || Math.abs(D(2, 0, -1)) > 1e-12 || Math.abs(D(2, 0, 1) - 1) > 1e-12 || D(0, 3, -1) !== 1)
+    bad.push("directivity on axis / behind");
+  if (Math.abs(D(1, 2, 1e-9) - D(1, 2, -1e-9)) > 1e-6) bad.push("piston not continuous at 90 degrees");
+  const S = G.buildSetup(JSON.parse(fs.readFileSync(files[0], "utf8"))), sp = F.speakers(S);
+  const p = F.sourceParams(S, F.source({ pos: [0.3, 4, 0], type: 1 })), x = [0.4, 0.7, 0.1], fr = 700, a = 0.035;
+  const k = (2 * Math.PI * fr) / S.c;
+  let re = 0, im = 0;
+  sp.forEach((s) => {
+    const [d, g] = F.tap(p, s), ph = (-2 * Math.PI * fr * (d - S.d0)) / 1000;
+    const dv = [x[0] - s.pos[0], x[1] - s.pos[1], x[2] - s.pos[2]], r = Math.hypot(...dv);
+    const c = (dv[0] * s.n[0] + dv[1] * s.n[1] + dv[2] * s.n[2]) / r, ka = k * a;
+    const dd = (2 * J1(ka * Math.sqrt(1 - c * c))) / (ka * Math.sqrt(1 - c * c)) * (c < 0 ? 1 + (-c) * (1 / (1 + ka * ka) - 1) : 1);
+    const A = (g * dd) / (4 * Math.PI * r);
+    re += A * Math.cos(ph - k * r); im += A * Math.sin(ph - k * r);
+  });
+  const got = F.field(S, p, x, fr, null, { mode: 1, a });
+  if (Math.hypot(got[0] - re, got[1] - im) > 1e-6 * Math.max(Math.hypot(re, im), 1e-12)) bad.push(`piston field: ${got} vs ${re},${im}`);
+  console.log(`${bad.length ? "FAIL" : "ok  "} directivity`);
+  if (bad.length) { fail++; console.log("  " + bad.join("\n  ")); }
+}
 process.exit(fail ? 1 : 0);

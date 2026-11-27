@@ -77,3 +77,5 @@ text.axis { fill: var(--axis); }
 .fieldinfo { position: absolute; left: 6px; bottom: 18px; background: var(--panel); border: 1px solid var(--border);
   border-radius: 4px; padding: 2px 6px; font-size: 11px; color: var(--muted); pointer-events: none; opacity: 0.92; }
 .view.field h2 { top: 34px; }
+.fieldctl .brk { flex-basis: 100%; height: 0; }
+.fieldctl input:disabled { opacity: 0.4; }
