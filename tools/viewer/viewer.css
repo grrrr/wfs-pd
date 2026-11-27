@@ -69,6 +69,8 @@ text.axis { fill: var(--axis); }
 .view.field svg { cursor: crosshair; }
 .src { fill: var(--bg); stroke: var(--fg); stroke-width: 2; cursor: move; }
 .srcdir { stroke: var(--fg); stroke-width: 1.5; }
+.sweet { fill: none; stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
+.sweet.margin { stroke-dasharray: 4 3; stroke-width: 1; }
 .fieldctl { position: absolute; right: 6px; top: 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
   justify-content: flex-end; max-width: calc(100% - 12px); background: var(--panel); border: 1px solid var(--border);
   border-radius: 4px; padding: 2px 6px; font-size: 12px; opacity: 0.92; }

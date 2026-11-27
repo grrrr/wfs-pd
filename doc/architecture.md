@@ -264,10 +264,20 @@ trixie's arm64 build.
      gain expr this is one more window per tap, next to the focus window.
    - *Edge*: a cosine taper over the margin (a few speakers). Truncation diffraction otherwise. The margin
      also covers the Fresnel zone, which grows at low frequencies, so a too small area costs LF accuracy.
-   - *Estimates* (Δx = 11 cm): the whole array gives `f_al` ≈ 1.5–2 kHz in the middle (|Δk̂t| up to
-     ≈ 1.5–2). An area of r = 0.5 m at 2 m from the array keeps |Δk̂t| ≲ 0.5, i.e. ≈ 6 kHz. For a plane
-     wave on a ring of radius R only an arc of about 2(r + margin) is active, ≈ 10–15 % of the speakers for
-     r = 0.5 m, R = 2 m.
+   - *Computed* (`tools/aliasing.py`, `setups/modules8.json`: 64 drivers at 11 cm, octagon with 1.2 m
+     apothem; centre at ref, margin 0.3 m; min / median of `f_al` inside the disc):
+
+     | source | r | all speakers | selection | taps (of 64) |
+     | --- | --- | --- | --- | --- |
+     | plane wave from the front | 0.5 m | 1.7 / 2.2 kHz | 2.6 / 3.6 kHz | 14 instead of 26 |
+     | plane wave from the front | 0.25 m | 2.0 / 2.3 kHz | 4.3 / 5.7 kHz | 8 instead of 26 |
+     | point 4 m in front | 0.5 m | 1.5 / 2.0 kHz | 2.2 / 2.9 kHz | 10 instead of 24 |
+
+     The gain falls with the radius (a larger disc needs a wider fan of speakers). An earlier estimate
+     (≈ 6 kHz for r = 0.5 m) was too optimistic: it ignored that the rays of the selected speakers miss
+     the edge of the disc. The ray model sees no low-frequency errors; the viewer's error view (with
+     "sweet spot") shows those. Tools: `tools/aliasing.py`, viewer mode "aliasing", model in
+     `tools/wfsmodel.py` (`aliasing_frequency`, `sweet_window`).
    - *Consequences*: the prefilter's upper corner should follow the raised `f_al`. The speakers left out
      get gain 0, and `tapmatrix~` skips static taps with gain 0, so only their ramp to 0 costs. The
      selection must change smoothly when a source or the area moves (the taper does it).

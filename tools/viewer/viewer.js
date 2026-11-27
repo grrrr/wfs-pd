@@ -13,7 +13,12 @@
   let cur = -1, hover = -1, hoverArray = -1;
   let orbit = { az: -30, el: 25 };
   // sound field: shared settings, and one canvas + WebGL renderer reused across renders
-  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, plane: 0, dir: 0, a: 0.03, canvas: null, gl: null, err: null, view: null };
+  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, plane: 0, dir: 0, a: 0.03, canvas: null, gl: null, err: null, view: null,
+    // sweet-spot selection (roadmap item 8, tools/wfsmodel.py sweet_window): on/off, radius and taper margin [m],
+    // what a drag in the field view moves (0 source, 1 sweet-spot centre); the centre is kept per setup (f.sweet)
+    sweet: false, sr: 0.5, sm: 0.3, drag: 0 };
+  // the sweet spot of setup f as wfsfield.js wants it, or null when off
+  const sweetSpot = (f) => (fld.sweet && f.sweet ? { centre: f.sweet, radius: fld.sr, margin: fld.sm } : null);
 
   // ---------------------------------------------------------------- loading
   function load(spec, filename) {
@@ -339,14 +344,20 @@
     const { f, m } = V, S = f.S;
     // world rectangle of the box (inverse of X/Y in drawView)
     const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
-    const params = WFSField.sourceParams(S, f.src);
+    const params = WFSField.sourceParams(S, f.src), ss = sweetSpot(f);
     fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
-      mode: fld.mode, mid: cssColor("--bg") });
+      mode: fld.mode, mid: cssColor("--bg"), ss });
     fld.gl.draw(fld.phase || 0);
     const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
-    const fal = S.c / (2 * S.spacing);
-    V.info.textContent = `source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ` +
-      `aliasing ≳ ${Math.round(fal)} Hz` + (V.probe ? " · " + V.probe : "");
+    // the aliasing frequency at ref from the ray model (2.5D); 3D: only the rule of thumb c / (2 spacing)
+    const hz = (v) => (isFinite(v) ? `${Math.round(v)} Hz` : "–");
+    let al = S.dim ? `aliasing ≳ ${hz(S.c / (2 * S.spacing))} (c / 2dx)` : `aliasing at ref ${hz(WFSField.aliasingFrequency(S, params, S.ref, null))}`;
+    if (ss && !S.dim) {
+      // taps that cost CPU: tapmatrix~ skips static taps with gain 0
+      const n = (q) => WFSField.gains(S, params, q).filter((g) => g !== 0).length;
+      al += `, with sweet spot ${hz(WFSField.aliasingFrequency(S, params, S.ref, ss))} · taps ${n(ss)} of ${n(null)}`;
+    }
+    V.info.textContent = `source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ${al}` + (V.probe ? " · " + V.probe : "");
   }
 
   function fieldAnimate(t) {
@@ -372,9 +383,17 @@
       return [0, 1, 2].map((k) => sl.origin[k] + u * sl.U[k] + w * sl.V[k]);
     };
     const moved = (x) => { const q = f.src.pos.slice(); q[d.u] = x[d.u]; q[d.v] = x[d.v]; return q; };
+    if (!f.sweet) f.sweet = S.ref.slice(); // the sweet spot starts at ref
     const mk = el("g", {}, svg);
     const place = () => {
       mk.textContent = "";
+      // the sweet spot: radius (solid) and radius + margin (dashed, where the taper ends); a horizontal disc,
+      // so it is drawn in the xy plane only
+      if (fld.sweet && fld.plane === 0) {
+        const [cx, cy] = v.map(f.sweet), x0 = X(cx), y0 = Y(cy);
+        el("circle", { cx: x0, cy: y0, r: fld.sr * m.sc, class: "sweet" }, mk);
+        el("circle", { cx: x0, cy: y0, r: (fld.sr + fld.sm) * m.sc, class: "sweet margin" }, mk);
+      }
       const [sx, sy] = v.map(f.src.pos), [rx, ry] = v.map(S.ref);
       const [x, y] = [X(sx), Y(sy)];
       if (fld.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
@@ -394,7 +413,7 @@
     ctl.innerHTML = `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
       `<input data-k="f" type="range" min="0" max="1000" title="frequency" value="${Math.round(1000 * Math.log(fld.f / 50) / Math.log(100))}">` +
       `<span class="fval">${Math.round(fld.f)} Hz</span>` +
-      `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error"], fld.mode)}</select>` +
+      `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error", "aliasing"], fld.mode)}</select>` +
       `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>` +
       `<span class="brk"></span>` +
       `<select data-k="plane" title="plane of the slice">${opt(WFSField.SLICES.map((q) => q.name), fld.plane)}</select>` +
@@ -403,7 +422,15 @@
       `<select data-k="dir" title="radiation of the speakers (a viewer extra, not in tools/wfsmodel.py)">` +
       `${opt(["monopole", "piston", "cardioid"], fld.dir)}</select>` +
       `<input data-k="a" type="range" min="5" max="100" title="piston radius" value="${Math.round(fld.a * 1000)}">` +
-      `<span class="aval">r ${Math.round(fld.a * 1000)} mm</span>`;
+      `<span class="aval">r ${Math.round(fld.a * 1000)} mm</span>` +
+      `<span class="brk"></span>` +
+      `<label title="sweet-spot selection: only the speakers whose ray passes the area (roadmap item 8)">` +
+      `<input data-k="sweet" type="checkbox"${fld.sweet ? " checked" : ""}> sweet spot</label>` +
+      `<input data-k="sr" type="range" min="5" max="300" title="sweet-spot radius" value="${Math.round(fld.sr * 100)}">` +
+      `<span class="srval">r ${fx(fld.sr, 2)} m</span>` +
+      `<input data-k="sm" type="range" min="0" max="100" title="taper margin outside the radius" value="${Math.round(fld.sm * 100)}">` +
+      `<span class="smval">margin ${fx(fld.sm, 2)} m</span>` +
+      `<select data-k="drag" title="what a drag moves">${opt(["drag: source", "drag: sweet spot"], fld.drag)}</select>`;
     box.appendChild(ctl);
     ctl.addEventListener("input", (e) => {
       const k = e.target.dataset.k;
@@ -412,25 +439,39 @@
       else if (k === "plane") { fld.plane = +e.target.value; render(); return; } // other axes: redraw the view
       else if (k === "off") { f.slice.off = +e.target.value; ctl.querySelector(".oval").textContent = offLabel(); }
       else if (k === "a") { fld.a = e.target.value / 1000; ctl.querySelector(".aval").textContent = `r ${e.target.value} mm`; }
+      else if (k === "sweet") { fld.sweet = e.target.checked; place(); }
+      else if (k === "sr") { fld.sr = e.target.value / 100; ctl.querySelector(".srval").textContent = `r ${fx(fld.sr, 2)} m`; place(); }
+      else if (k === "sm") { fld.sm = e.target.value / 100; ctl.querySelector(".smval").textContent = `margin ${fx(fld.sm, 2)} m`; place(); }
       else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
-      ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
+      enable();
       fieldStart();
     });
-    ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
+    const enable = () => {
+      ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
+      for (const q of ["sr", "sm", "drag"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !fld.sweet;
+    };
+    enable();
     V.info = document.createElement("div");
     V.info.className = "fieldinfo";
     box.appendChild(V.info);
     f.src.type = fld.type;
     let drag = false;
+    // a drag moves the source or (sweet spot on, "drag: sweet spot", xy plane) the sweet-spot centre
+    const dragTo = (x) => {
+      if (fld.sweet && fld.drag === 1 && fld.plane === 0) { f.sweet = [x[0], x[1], f.sweet[2]]; }
+      else f.src.pos = moved(x);
+      place();
+    };
     svg.addEventListener("pointerdown", (e) => {
       drag = true; svg.setPointerCapture(e.pointerId);
-      f.src.pos = moved(world(e)); place(); fieldUpdate();
+      dragTo(world(e)); fieldUpdate();
     });
     svg.addEventListener("pointermove", (e) => {
       const x = world(e);
-      if (drag) { f.src.pos = moved(x); place(); }
+      if (drag) dragTo(x);
       const q = fld.gl.probe(x);
-      V.probe = q && `at ${"xyz"[d.u]} ${fx(x[d.u], 2)}, ${"xyz"[d.v]} ${fx(x[d.v], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB`;
+      V.probe = q && `at ${"xyz"[d.u]} ${fx(x[d.u], 2)}, ${"xyz"[d.v]} ${fx(x[d.v], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB` +
+        (isFinite(q.fal) ? `, aliasing ${Math.round(q.fal)} Hz` : "");
       fieldUpdate();
     });
     svg.addEventListener("pointerup", () => { drag = false; });
@@ -527,7 +568,14 @@
         "which narrows with frequency, or a frequency-independent cardioid). " +
         "pressure = real part, ±1.5 × the value at ref (red/blue); level = dB re ref (−30…+10); error = dB of the " +
         "difference to the wanted field, both normalised at ref (−40…0; focused sources: wanted only beyond the focus). " +
-        "Aliasing starts around c / (2 · spacing). The prefilter is left out (the same factor everywhere).</p>";
+        "aliasing = the spatial aliasing frequency of the ray model in tools/wfsmodel.py (2.5D, horizontal; " +
+        "Winter et al., DAGA 2018 / TASLP 2019): per point the lowest frequency at which an active speaker " +
+        "contributes an aliased wave front there, 100 Hz…20 kHz, the white line at the chosen frequency (below " +
+        "it, towards the array, the field is aliased). " +
+        "sweet spot = speaker selection for a restricted area (roadmap item 8): only the speakers whose ray (the " +
+        "virtual wave's direction at the speaker) passes within the radius stay, with a cosine taper over the margin " +
+        "(dashed circle); it acts on every mode, so the error view shows what the selection costs outside the area " +
+        "and at low frequencies. The prefilter is left out (the same factor everywhere).</p>";
     h += `<p class="legend">file: ${esc(f.name)}</p>`;
     side.innerHTML = h;
     side.querySelectorAll(".arr").forEach((r) => {

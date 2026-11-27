@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks the JS port of the driving functions (wfsfield.js) against tools/wfsmodel.py:
-// taps of point, focused, plane and auto sources, and the synthesised field at a few points.
+// taps of point, focused, plane and auto sources, and the synthesised field at a few points; the sweet-spot
+// window, the aliasing frequency (ray model) with and without the sweet spot, and the field with it.
 //   node tools/viewer/fieldtest.js [setups/*.json]     (python: $PY, default python3)
 "use strict";
 const fs = require("fs");
@@ -19,6 +20,7 @@ const SOURCES = [
 ];
 const POINTS = [[0, 0, 0], [0.5, 1, 0], [-1, -0.5, 0.2]];
 const FREQ = [200, 900];
+const SWEET = { centre: [0.1, -0.2, 0], radius: 0.4, margin: 0.3 };
 
 // the reference values, from wfsmodel.py (pf = 0: the field without the prefilter)
 const py = `
@@ -32,19 +34,25 @@ for f in req["files"]:
     g = M.Globals(c=S["c"], ref=tuple(S["ref"]), dim=S["dim"], d0=S["d0"], rmin=S["rmin"], pf=0,
                   flo=100.0, hyst=S["hyst"], fsoft=S["fsoft"], hull=[(n[0], n[1], n[2], d) for n, d in S["planes"]])
     spks = [M.Speaker(*sp.pos, *wfsgen.unit(sp.normal), sp.weight * sp.taper * 10 ** (sp.gain_db / 20),
-                      wfsgen.dist(sp.pos, S["ref"])) for sp in S["spk"]]
+                      wfsgen.dist(sp.pos, S["ref"]), sp.weight) for sp in S["spk"]]
+    ss = M.SweetSpot(tuple(req["sweet"]["centre"]), req["sweet"]["radius"], req["sweet"]["margin"])
     res = []
     for s in req["sources"]:
         src = M.Source(pos=tuple(s["pos"]), type=s["type"], gain_db=s.get("gainDb", 0.0), focuswidth=s.get("focuswidth", 180.0))
         p = M.source_params(g, src)
         fld = [[[v.real, v.imag] for v in (M.field(g, spks, p, x, fr) for x in req["points"])]
                for fr in req["freq"]]
-        res.append({"params": p, "taps": [M.tap(p, sp) for sp in spks], "field": fld})
+        al = [[M.aliasing_frequency(g, spks, p, x, q) for x in req["points"]] for q in (None, ss)]
+        fss = [[v.real, v.imag] for v in (M.field(g, spks, p, x, req["freq"][0], ss=ss) for x in req["points"])]
+        res.append({"params": p, "taps": [M.tap(p, sp) for sp in spks], "field": fld,
+                    "win": [M.sweet_window(p, sp, ss) for sp in spks],
+                    "alias": [[v if v != float("inf") else 1e300 for v in r] for r in al] if not g.dim else None,
+                    "fss": fss})
     out.append(res)
 json.dump(out, sys.stdout)
 `;
 const ref = JSON.parse(execFileSync(process.env.PY || "python3", ["-c", py],
-  { input: JSON.stringify({ files, sources: SOURCES, points: POINTS, freq: FREQ }), maxBuffer: 1 << 28 }).toString());
+  { input: JSON.stringify({ files, sources: SOURCES, points: POINTS, freq: FREQ, sweet: SWEET }), maxBuffer: 1 << 28 }).toString());
 
 const rel = (a, b, scale) => Math.abs(a - b) / Math.max(scale, 1e-12);
 let fail = 0;
@@ -59,6 +67,22 @@ files.forEach((f, fi) => {
       const [d, g] = F.tap(p, s), [dr, gr] = R.taps[i];
       if (Math.abs(d - dr) > 1e-9 || rel(g, gr, gmax) > 1e-9) bad.push(`src ${k} spk ${i}: ${d} ${g} vs ${dr} ${gr}`);
     });
+    // sweet spot and aliasing (python's inf comes as 1e300; NaN in 3D is skipped there: alias = null)
+    sp.forEach((s, i) => {
+      const w = F.sweetWindow(p, s, SWEET);
+      if (Math.abs(w - R.win[i]) > 1e-9) bad.push(`src ${k} spk ${i}: sweet window ${w} vs ${R.win[i]}`);
+    });
+    if (R.alias) [null, SWEET].forEach((q, m) => POINTS.forEach((x, j) => {
+      const a = F.aliasingFrequency(S, p, x, q), b = R.alias[m][j];
+      if (!(b >= 1e299 ? a === Infinity : rel(a, b, b) < 1e-9)) bad.push(`src ${k} aliasing ${m ? "sweet" : "all"} at ${x}: ${a} vs ${b}`);
+    }));
+    {
+      const pm = Math.max(...R.fss.map((v) => Math.hypot(...v)), 1e-12);
+      POINTS.forEach((x, j) => {
+        const v = F.field(S, p, x, FREQ[0], null, null, SWEET), w = R.fss[j];
+        if (Math.hypot(v[0] - w[0], v[1] - w[1]) / pm > 1e-6) bad.push(`src ${k} sweet field at ${x}: ${v} vs ${w}`);
+      });
+    }
     FREQ.forEach((fr, m) => {
       const pm = Math.max(...R.field[m].map((v) => Math.hypot(...v)), 1e-12);
       POINTS.forEach((x, j) => {

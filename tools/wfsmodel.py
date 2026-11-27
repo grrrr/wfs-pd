@@ -73,6 +73,17 @@ class Speaker:
     nz: float
     w: float      # spacing weight * taper * trim gain
     r2: float = 0.0
+    dx: float = 0.0   # spacing [m] for the aliasing model (0: take w, which is the spacing times taper and trim)
+
+
+@dataclass
+class SweetSpot:
+    """Restricted target area for sweet-spot-limited speaker selection (local WFS, roadmap item 8).
+
+    A disc in the horizontal plane; see sweet_window() and the block comment before it."""
+    centre: tuple = (0.0, 0.0, 0.0)
+    radius: float = 0.5       # [m]
+    margin: float = 0.3       # width of the cosine taper outside the radius [m]
 
 
 @dataclass
@@ -223,15 +234,139 @@ def biquad_response(secs: list, f: float, sr: float) -> complex:
     return h
 
 
+# ---------------------------------------------------------------- aliasing (ray model) and sweet spot
+#
+# Purpose: a number for "up to which frequency is the field at x free of spatial aliasing", per listening
+# position, so that the speaker selection for a restricted area (roadmap item 8 in doc/architecture.md,
+# "local WFS") can be judged and its parameters chosen before anything is built in Pd.
+#
+# Source: the geometric (ray) model of
+#   F. Winter, J. Ahrens, S. Spors, "A geometric model for spatial aliasing in wave field synthesis",
+#   DAGA 2018, Eqs. (18)-(22);
+#   F. Winter, F. Schultz, G. Firtha, S. Spors, "A geometric model for prediction of spatial aliasing in
+#   2.5D sound field synthesis", IEEE/ACM TASLP 27(6), 2019 (the same for arbitrary convex arrays).
+#
+# The reasoning, step by step:
+# 1. Stationary phase.  At high frequencies the WFS integral over the array is dominated by one speaker
+#    per listening point x: the "stationary" speaker x0 whose ray (start x0, direction kS(x0) = the
+#    propagation direction of the virtual field at x0) passes through x.  All the others cancel.
+# 2. Sampling.  Discrete speakers at spacing dx = the continuous driving function times a Dirac comb.
+#    Its Fourier series adds copies of the driving function with an extra phase slope 2 pi nu / dx along
+#    the array (nu = +-1, +-2, ...).  Copy nu of speaker x0 is again a ray, but in a tilted direction:
+#    its tangential component is <kS, t> + nu c / (dx f).  That ray only exists (is a propagating wave)
+#    while this component stays within [-1, 1]: below that frequency x0 radiates no aliasing at all.
+# 3. Aliasing at a point.  The copy nu = +-1 of x0 reaches x exactly when its tangential component
+#    equals that of kG (the unit vector from x0 to x), i.e. at
+#        f(x0, x) = c / (dx * |<kS(x0) - kG(x - x0), t>|)          (DAGA 2018, Eq. 22; higher nu: higher f)
+#    where t is the array's tangent at x0.  Intuitively: the speakers whose own ray (kS) points close to
+#    x (kS ~ kG) only alias at high frequencies; speakers whose ray misses x by a wide angle alias early.
+# 4. The aliasing frequency at x is the minimum of f(x0, x) over all *active* speakers (gain != 0):
+#    the first speaker that sends an aliased wave front to x decides.
+# 5. Consequence for the selection: removing the speakers whose ray misses the target area removes the
+#    small values of step 4, so the minimum - the aliasing frequency in the area - rises.  Removing them
+#    costs nothing at high frequencies (step 1: they do not contribute to the area there).
+#
+# Choices made here (and why):
+# * 2.5D only: the model is derived for horizontal propagation; all vectors are projected onto the
+#   horizontal plane (also kS of a source above or below the array).  3D (dim 1) returns nan.
+# * dx per speaker: the speaker's spacing weight (wfsgen: half the distance to both neighbours), so larger
+#   gaps (module corners) lower the frequency locally.  Not the median spacing.
+# * t from the speaker normal (rotated by 90 deg): the sign does not matter (|...|), and the normal is
+#   what the setup defines anyway; for a curved array it is the local tangent, as in TASLP 2019.
+# * "Active" = |gain| > gmin * the largest gain (gmin = 1e-3, -60 dB): exact zeros (the WFS secondary-
+#   source selection, the focus window, the sweet-spot window) are excluded, and so are speakers that are
+#   nearly off at the edge of a taper.  The model knows no amplitudes, so a speaker at -20 dB counts fully;
+#   the result is conservative (the true onset of audible aliasing can be somewhat higher).
+# * Limits: a high-frequency approximation.  It says nothing about low-frequency errors (truncation /
+#   diffraction at the end of the selection, the size of the Fresnel zone), which the field simulation
+#   (field(), the viewer's error view) shows.  The border between aliased and clean is gradual in reality.
+#
+# The sweet-spot window follows from steps 1 and 5: keep a speaker if its ray passes through the target
+# area.  The area is a disc (centre, radius) in the horizontal plane; the test is the distance of the
+# centre from the ray (the half-line from x0 along kS).  Outside radius the gain fades with a cos^2 taper
+# over margin (the same shape as the taper at open array ends in wfsgen) instead of switching off, because
+# a hard edge is a truncated array: diffraction from the last speakers, clicks when a source or the area
+# moves.  The margin must also cover the Fresnel zone around the stationary speaker, which widens at low
+# frequencies (roughly sqrt(lambda * distance)); a too small margin costs low-frequency accuracy.
+# Speakers whose ray points away from the centre (behind the speaker as seen along kS) get 0.
+# In Pd this would be one more factor in the gain expr of [pd calc] in wfs.mcvoice~ (roadmap item 8);
+# the CPU saving comes from tapmatrix~ skipping static taps with gain 0.
+
+def _hunit(v):
+    """Horizontal unit vector (z dropped); (0, 0, 0) for a vertical or zero vector."""
+    n = math.hypot(v[0], v[1])
+    return (v[0] / n, v[1] / n, 0.0) if n > 1e-12 else (0.0, 0.0, 0.0)
+
+
+def propagation(p: list, sp: Speaker) -> tuple:
+    """kS: horizontal unit propagation direction of the virtual field at the speaker.
+
+    Plane wave (sigma 0): the wave's direction, the same everywhere.  Point source (sigma +1): away from
+    the source, x0 - xs.  Focused source (sigma -1): the field converges towards the focus, so towards it,
+    xs - x0.  Both are sigma * (x0 - xs)."""
+    sig, X, Y, Z = p[0], p[1], p[2], p[3]
+    if sig == 0:
+        return _hunit((X, Y, Z))
+    return _hunit((sig * (sp.x - X), sig * (sp.y - Y), 0.0))
+
+
+def sweet_window(p: list, sp: Speaker, ss: SweetSpot | None) -> float:
+    """Selection gain of a speaker for the sweet spot ss (see the block comment above).
+
+    1 if its ray passes within radius of the centre, cos^2 taper over the margin, 0 beyond and for rays
+    that point away from the centre.  None or radius <= 0: no selection (1)."""
+    if ss is None or ss.radius <= 0:
+        return 1.0
+    k = propagation(p, sp)
+    vx, vy = ss.centre[0] - sp.x, ss.centre[1] - sp.y     # speaker -> centre
+    t = vx * k[0] + vy * k[1]                              # position of the centre along the ray
+    if t <= 0:                                             # the centre lies behind the ray's start
+        return 0.0
+    d = abs(vx * k[1] - vy * k[0])                         # distance of the centre from the ray (2D cross product)
+    e = (d - ss.radius) / max(ss.margin, 1e-9)            # 0 at the radius, 1 at radius + margin
+    return 1.0 if e <= 0 else 0.0 if e >= 1 else math.cos(0.5 * math.pi * e) ** 2
+
+
+def gains(p: list, spks: list, ss: SweetSpot | None = None) -> list:
+    """Tap gains with the optional sweet-spot selection (what Pd would send to tapmatrix~)."""
+    return [tap(p, sp)[1] * sweet_window(p, sp, ss) for sp in spks]
+
+
+def aliasing_frequency(g: Globals, spks: list, p: list, x, ss: SweetSpot | None = None,
+                       gmin: float = 1e-3) -> float:
+    """Spatial aliasing frequency [Hz] at x: step 4 of the block comment above.
+
+    The minimum of c / (dx |<kS - kG, t>|) over the speakers whose |gain| is above gmin x the largest
+    (with the sweet-spot selection ss if given).  inf if no speaker limits it (kS = kG for all active
+    ones), nan in 3D."""
+    if g.dim:
+        return math.nan
+    gs = [abs(v) for v in gains(p, spks, ss)]
+    gmax = max(gs, default=0.0)
+    f = math.inf
+    for sp, a in zip(spks, gs):
+        if a <= gmin * gmax or a == 0.0:
+            continue
+        k = propagation(p, sp)                             # the speaker's own ray
+        kg = _hunit((x[0] - sp.x, x[1] - sp.y, 0.0))       # the direction from the speaker to x
+        t = _hunit((-sp.ny, sp.nx, 0.0))                   # the array's tangent (normal rotated by 90 deg)
+        den = abs((k[0] - kg[0]) * t[0] + (k[1] - kg[1]) * t[1]) * (sp.dx or sp.w)
+        if den > 1e-12:
+            f = min(f, g.c / den)
+    return f
+
+
 # ---------------------------------------------------------------- simulation
 
-def field(g: Globals, spks: list, params: list, x, f: float, sr: float = 48000.0) -> complex:
-    """Monochromatic sound pressure at x synthesised by monopole speakers."""
+def field(g: Globals, spks: list, params: list, x, f: float, sr: float = 48000.0,
+          ss: SweetSpot | None = None) -> complex:
+    """Monochromatic sound pressure at x synthesised by monopole speakers (optional sweet-spot selection)."""
     k = TWO_PI * f / g.c
     H = biquad_response(prefilter_sections(g.pf, g.flo, g.fhi, sr), f, sr)
     p = 0j
     for sp in spks:
         d, a = tap(params, sp)
+        a *= sweet_window(params, sp, ss)
         if a == 0.0:
             continue
         rr = _norm(_sub(x, (sp.x, sp.y, sp.z)))

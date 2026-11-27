@@ -76,3 +76,7 @@ may carry a `name` or `label`, which the viewer shows. The sound-field view (Web
 field of one source in a plane (xy, xz or yz, by default through `ref`), with the driving functions of `tools/wfsmodel.py`
 (ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`). The speakers radiate as ideal monopoles, as in the model; the viewer can optionally add a piston or cardioid
 directivity around each speaker's normal, which is an extra of the viewer and not part of `wfsmodel.py`.
+The mode "aliasing" maps the spatial aliasing frequency of the ray model in `wfsmodel.py` (2.5D; white line:
+the chosen frequency), and "sweet spot" applies the speaker selection for a disc (radius, taper margin;
+drag the centre with "drag: sweet spot") to every mode, so the error view shows what it costs elsewhere.
+`python3 tools/aliasing.py <setup.json> --src X Y --sweet CX CY R` prints the same as numbers.

@@ -8,6 +8,8 @@
 //   WFSField.tap(p, WFSField.speakers(S)[i])                      // [delay_ms, gain]
 //   WFSField.field(S, p, [x, y, z], f, null, {mode: 1, a: 0.03})  // [re, im], without the prefilter; optional
 //                                                                  // directivity of the speakers (see below)
+//   const ss = {centre: [0, 0, 0], radius: 0.5, margin: 0.3};     // optional sweet-spot selection
+//   WFSField.aliasingFrequency(S, p, [x, y, z], ss)               // Hz, ray model (wfsmodel.aliasing_frequency)
 (function (root) {
   "use strict";
 
@@ -65,7 +67,7 @@
   // the speakers as the model sees them: unit normal, weight sent to Pd, distance to ref
   function speakers(S) {
     if (S._fieldSpk) return S._fieldSpk;
-    return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)) })));
+    return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)), dx: sp.weight })));
   }
 
   function hullDistance(S, p) {
@@ -125,23 +127,69 @@
     return [delay, G * w * ceff * phi * wf];
   }
 
-  // per speaker: position and the complex amplitude a * exp(-j w (delay - d0)) / (4 pi), for frequency f
-  function coefficients(S, p, f, Arr = Float32Array) {
-    const sp = speakers(S), n = sp.length, out = new Arr(n * 12);
+  // ---------------------------------------------------------------- aliasing (ray model) and sweet spot
+  // port of propagation(), sweet_window(), gains() and aliasing_frequency() in tools/wfsmodel.py; the
+  // reasoning (ray model of Winter et al., the selection criterion, the taper, the limits) is written down
+  // there and not repeated here.  In short: speaker x0 contributes aliasing to x above
+  // c / (dx |<kS(x0) - kG(x - x0), t>|), the aliasing frequency at x is the minimum over the active speakers,
+  // and the sweet spot keeps the speakers whose ray (x0, kS) passes the target area.
+  // tools/viewer/fieldtest.js checks these functions against the python reference.
+  const hunit = (v) => { const n = Math.hypot(v[0], v[1]); return n > 1e-12 ? [v[0] / n, v[1] / n, 0] : [0, 0, 0]; };
+  // horizontal propagation direction of the virtual field at the speaker
+  function propagation(p, sp) {
+    const sig = p[0];
+    if (sig === 0) return hunit([p[1], p[2], p[3]]);
+    return hunit([sig * (sp.pos[0] - p[1]), sig * (sp.pos[1] - p[2]), 0]);
+  }
+  // selection gain: 1 if the speaker's ray passes within radius of the centre (pointing towards it),
+  // a cosine taper over the margin, else 0
+  function sweetWindow(p, sp, ss) {
+    if (!ss || !(ss.radius > 0)) return 1;
+    const k = propagation(p, sp), vx = ss.centre[0] - sp.pos[0], vy = ss.centre[1] - sp.pos[1];
+    if (vx * k[0] + vy * k[1] <= 0) return 0;
+    const e = (Math.abs(vx * k[1] - vy * k[0]) - ss.radius) / Math.max(ss.margin, 1e-9);
+    return e <= 0 ? 1 : e >= 1 ? 0 : Math.cos(0.5 * Math.PI * e) ** 2;
+  }
+  function gains(S, p, ss) { return speakers(S).map((sp) => tap(p, sp)[1] * sweetWindow(p, sp, ss)); }
+  // the speakers that count for aliasing: |gain| above gmin x the largest (why: see aliasing_frequency in
+  // wfsmodel.py).  Computed once per source on the CPU, so the shader only reads a flag (dx = 0: inactive).
+  function activeMask(S, p, ss, gmin = 1e-3) {
+    const g = gains(S, p, ss).map(Math.abs), gmax = Math.max(0, ...g);
+    return g.map((a) => a !== 0 && a > gmin * gmax);
+  }
+  function aliasingFrequency(S, p, x, ss, gmin = 1e-3) {
+    if (S.dim) return NaN;
+    const sp = speakers(S), act = activeMask(S, p, ss, gmin);
+    let f = Infinity;
     sp.forEach((s, i) => {
-      const [d, a] = tap(p, s), ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI);
+      if (!act[i]) return;
+      const k = propagation(p, s), kg = hunit([x[0] - s.pos[0], x[1] - s.pos[1], 0]), t = hunit([-s.n[1], s.n[0], 0]);
+      const den = Math.abs((k[0] - kg[0]) * t[0] + (k[1] - kg[1]) * t[1]) * (s.dx || s.w);
+      if (den > 1e-12) f = Math.min(f, S.c / den);
+    });
+    return f;
+  }
+
+  // per speaker: position and the complex amplitude a * exp(-j w (delay - d0)) / (4 pi), for frequency f
+  // with the optional sweet-spot selection ss
+  function coefficients(S, p, f, Arr = Float32Array, ss = null) {
+    const sp = speakers(S), n = sp.length, out = new Arr(n * 16), act = activeMask(S, p, ss);
+    sp.forEach((s, i) => {
+      const [d, a0] = tap(p, s), a = a0 * sweetWindow(p, s, ss);
+      const ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI), k = propagation(p, s);
       out.set([s.pos[0], s.pos[1], s.pos[2], 0], 4 * i);
       out.set([A * Math.cos(ph), A * Math.sin(ph), 0, 0], 4 * (n + i));
       out.set([s.n[0], s.n[1], s.n[2], 0], 4 * (2 * n + i));
+      out.set([k[0], k[1], act[i] ? s.dx || s.w : 0, 0], 4 * (3 * n + i));
     });
-    return out; // rows: positions, coefficients, normals (the layout of the renderer's texture)
+    return out; // rows: positions, coefficients, normals, aliasing (kS, dx or 0 if inactive): the renderer's texture
   }
 
   // monochromatic pressure at x synthesised by monopole speakers (wfsmodel.field without the prefilter,
   // which is the same complex factor everywhere)
-  function field(S, p, x, f, coef, dir) {
+  function field(S, p, x, f, coef, dir, ss) {
     const k = (TWO_PI * f) / S.c, n = S.spk.length, dm = dir ? dir.mode : 0, ka = dir ? k * dir.a : 0;
-    coef = coef || coefficients(S, p, f, Float64Array);
+    coef = coef || coefficients(S, p, f, Float64Array, ss);
     let re = 0, im = 0;
     for (let i = 0; i < n; i++) {
       const ar = coef[4 * (n + i)], ai = coef[4 * (n + i) + 1];
@@ -173,7 +221,7 @@ void main() { vUV = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
   const FS = `#version 300 es
 precision highp float;
 in vec2 vUV; out vec4 outColor;
-uniform sampler2D uSpk;      // row 0: positions, row 1: complex coefficients, row 2: normals
+uniform sampler2D uSpk;      // row 0: positions, row 1: complex coefficients, row 2: normals, row 3: aliasing
 uniform int uN;
 uniform vec4 uRect;          // u at left/right, v at bottom/top of the view
 uniform vec3 uOrg, uU, uV;   // the slice: point = uOrg + u uU + v uV
@@ -184,7 +232,9 @@ uniform vec2 uNorm;          // 1 / p(ref) (complex)
 uniform vec2 uINorm;         // 1 / ideal(ref)
 uniform vec4 uIdeal;         // sigma, then source position (sigma != 0) or propagation direction
 uniform vec2 uPhase;         // exp(j w t) for the animation
-uniform int uMode;           // 0 pressure, 1 level, 2 error
+uniform int uMode;           // 0 pressure, 1 level, 2 error, 3 aliasing frequency
+uniform float uC;            // speed of sound
+uniform float uF;            // frequency (the line in the aliasing map)
 uniform vec3 uMid;           // background colour (middle of the pressure scale)
 vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
 float j1x(float z) {         // 2 J1(z) / z, Abramowitz & Stegun 9.4.4 / 9.4.6
@@ -213,6 +263,30 @@ vec3 seq(float t) {          // perceptual sequential map (viridis-like)
 }
 void main() {
   vec3 x = uOrg + mix(uRect.x, uRect.y, vUV.x) * uU + mix(uRect.z, uRect.w, vUV.y) * uV;
+  if (uMode == 3) {
+    // aliasing frequency, the same formula as aliasingFrequency() (wfsmodel.aliasing_frequency): per pixel
+    // the minimum of c / (dx |<kS - kG, t>|) over the active speakers; row 3 of the texture holds kS (xy)
+    // and dx (0 = inactive).  Horizontal model: only x.xy is used, so it means something in the xy slice.
+    // Colour: log scale 100 Hz (dark) .. 20 kHz (bright); white line: f_al = the chosen frequency, i.e.
+    // the border of the aliased region at that frequency (fwidth keeps the line about 2 pixels wide).
+    float fal = 1e9;
+    for (int i = 0; i < uN; i++) {
+      vec4 q = texelFetch(uSpk, ivec2(i, 3), 0);
+      if (q.z <= 0.0) continue;
+      vec2 s = texelFetch(uSpk, ivec2(i, 0), 0).xy, n = texelFetch(uSpk, ivec2(i, 2), 0).xy;
+      vec2 d = x.xy - s;
+      float l = length(d), ln = length(n);
+      if (l < 1e-6 || ln < 1e-6) continue;
+      vec2 t = vec2(-n.y, n.x) / ln;
+      float den = abs(dot(q.xy - d / l, t)) * q.z;
+      if (den > 1e-9) fal = min(fal, uC / den);
+    }
+    float lf = log(fal), w = max(fwidth(lf), 1e-4);
+    vec3 col = seq(log(fal / 100.0) / log(200.0));
+    if (abs(lf - log(uF)) < 1.2 * w) col = vec3(1.0);
+    outColor = vec4(col, 1.0);
+    return;
+  }
   vec2 p = vec2(0.0);
   for (int i = 0; i < uN; i++) {
     vec3 s = texelFetch(uSpk, ivec2(i, 0), 0).xyz;
@@ -267,16 +341,17 @@ void main() {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     const U = {};
-    for (const n of ["uSpk", "uN", "uRect", "uOrg", "uU", "uV", "uDir", "uA", "uK", "uNorm", "uINorm", "uIdeal", "uPhase", "uMode", "uMid"])
+    for (const n of ["uSpk", "uN", "uRect", "uOrg", "uU", "uV", "uDir", "uA", "uK", "uNorm", "uINorm", "uIdeal", "uPhase", "uMode", "uMid", "uC", "uF"])
       U[n] = gl.getUniformLocation(prog, n);
     gl.uniform1i(U.uSpk, 0);
     let ctx = null;
 
-    // o: {S, params, f, rect: [u0, u1, v0, v1], slice: slice(plane, offset), dir: {mode, a}, mode: 0|1|2, mid: [r, g, b]}
+    // o: {S, params, f, rect: [u0, u1, v0, v1], slice: slice(plane, offset), dir: {mode, a}, mode: 0..3,
+    //     mid: [r, g, b], ss: sweet spot or null}
     function set(o) {
-      const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f);
+      const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f, Float32Array, o.ss);
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 3, 0, gl.RGBA, gl.FLOAT, coef);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 4, 0, gl.RGBA, gl.FLOAT, coef);
       const dir = o.dir || { mode: 0, a: 0 }, xr = S.ref;
       const pr = field(S, o.params, xr, o.f, coef, dir), qr = ideal(S, o.params, xr, o.f);
       ctx = Object.assign({}, o, { dir, coef, norm: cdiv([1, 0], pr), inorm: cdiv([1, 0], qr), k: (TWO_PI * o.f) / S.c });
@@ -293,6 +368,8 @@ void main() {
       gl.uniform4f(U.uIdeal, o.params[0], o.params[1], o.params[2], o.params[3]);
       gl.uniform1i(U.uMode, o.mode);
       gl.uniform3f(U.uMid, ...o.mid);
+      gl.uniform1f(U.uC, S.c);
+      gl.uniform1f(U.uF, o.f);
     }
     // phase: w t of the animation (pressure mode)
     function draw(phase = 0) {
@@ -308,12 +385,12 @@ void main() {
       const q = ideal(ctx.S, ctx.params, x, ctx.f);
       const qn = [q[0] * ctx.inorm[0] - q[1] * ctx.inorm[1], q[0] * ctx.inorm[1] + q[1] * ctx.inorm[0]];
       const db = (v) => 20 * Math.log10(Math.max(Math.hypot(v[0], v[1]), 1e-6));
-      return { level: db(p), error: db([p[0] - qn[0], p[1] - qn[1]]) };
+      return { level: db(p), error: db([p[0] - qn[0], p[1] - qn[1]]), fal: aliasingFrequency(ctx.S, ctx.params, x, ctx.ss) };
     }
     return { set, draw, probe };
   }
 
-  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, coefficients, field, ideal, Renderer };
+  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, propagation, sweetWindow, gains, activeMask, aliasingFrequency, coefficients, field, ideal, Renderer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.WFSField = api;
 })(this);
