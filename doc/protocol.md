@@ -43,6 +43,8 @@ To the inlet of `[wfs~]` (or of `wfs.mcsystem~` / `wfs.pdsystem~` directly):
 | `spkrange <first> <count>` | use only the speakers first … first+count−1 of the setups (numbered from 0 in the engine); for splitting a large array over processes or machines (`wfs.mcsystem~`; default: all) |
 | `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |
 | `src <i> <message>` | to source i (see above) |
+| `sweet <cx> <cy> <r> [margin]` | sweet-spot area for the speaker selection (roadmap item 8 in [architecture.md](architecture.md)): a horizontal disc, centre and radius in m, margin = width of the cos² taper beyond `r` (default 0.3 m). Only sets the area |
+| `sweet on 0/1` | switch the selection off/on (default off), keeping the area: for A/B comparisons. On: a speaker stays active if its ray (from the speaker along the virtual wave's horizontal propagation direction) passes the disc; the others get gain 0 (tapmatrix~ skips them while the source is static). All sources are recomputed; their gains ramp to the new selection |
 
 ## Audio in and out
 
@@ -79,6 +81,7 @@ These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON s
 | `out i ch` | output channel of speaker i (used by `wfs.mcdac~`) |
 | `nhull K`, `hull k nx ny nz d` | convex listening area: inside ⇔ n·x − d ≥ 0 for all k |
 | `done` | load the speaker data and recompute all sources |
+| `sweet …` | as the system message `sweet` (it is passed on to here); kept in `[v <ns>-sweet-x/y/r/r0/m/on]` |
 
 ## Internal names
 

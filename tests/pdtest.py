@@ -44,6 +44,19 @@ CASES = [
     ("dome3d", "point-3d", ["pos 1 3 2"], dict(pos=(1, 3, 2))),
     ("dome3d", "focused-3d", ["pos 0.3 0.2 0.5"], dict(pos=(0.3, 0.2, 0.5))),
     ("dome3d", "plane-3d", ["type 3", "aed -60 30 5"], dict(pos=M.vec_from_aed(-60, 30, 5), type=3)),
+    # sweet-spot selection (roadmap item 8): "!" = a system message (not to the source); the model gets
+    # sweet=(cx, cy, r, margin) when the selection is on.  "sweet on 0" after "sweet on 1" must give plain WFS
+    # (A/B), and the area must survive switching off and on.
+    ("modules8", "sweet-point", ["!sweet 0.1 -0.2 0.4 0.3", "!sweet on 1", "pos 0.3 4 0"],
+     dict(pos=(0.3, 4, 0), sweet=(0.1, -0.2, 0.4, 0.3))),
+    ("modules8", "sweet-plane", ["!sweet -0.3 0.2 0.25", "!sweet on 1", "type 3", "aed 40 0 4"],
+     dict(pos=M.vec_from_aed(40, 0, 4), type=3, sweet=(-0.3, 0.2, 0.25, 0.3))),
+    ("ring16", "sweet-focused", ["!sweet 0 -0.5 0.3 0.5", "!sweet on 1", "pos 0.2 0.4 0"],
+     dict(pos=(0.2, 0.4, 0), sweet=(0, -0.5, 0.3, 0.5))),
+    ("modules8", "sweet-off", ["!sweet 0.1 -0.2 0.4 0.3", "!sweet on 1", "!sweet on 0", "pos 0.3 4 0"],
+     dict(pos=(0.3, 4, 0))),
+    ("modules8", "sweet-off-on", ["!sweet on 1", "!sweet 0.1 -0.2 0.4 0.3", "!sweet on 0", "!sweet on 1", "pos 0.3 4 0"],
+     dict(pos=(0.3, 4, 0), sweet=(0.1, -0.2, 0.4, 0.3))),
 ]
 
 
@@ -101,7 +114,7 @@ def build_patch(S, msgs, path, wav):
     p.connect(ld, 0, sysm, 0)
     d = p.obj(300, 10, "del 5")
     p.connect(lb, 0, d, 0)
-    m = p.msg(300, 40, ", ".join(f"src 0 {x}" for x in msgs))
+    m = p.msg(300, 40, ", ".join(x[1:] if x.startswith("!") else f"src 0 {x}" for x in msgs))
     p.connect(d, 0, m, 0)
     p.connect(m, 0, sysm, 0)
     st = p.msg(500, 40, "; pd dsp 1; rec-start bang")
@@ -141,9 +154,12 @@ def model(S, srckw):
         w = sp.weight * sp.taper * 10 ** (sp.gain_db / 20)
         n = wfsgen.unit(sp.normal)
         spks.append(M.Speaker(*sp.pos, *n, w, wfsgen.dist(sp.pos, S["ref"])))
+    srckw = dict(srckw)
+    sw = srckw.pop("sweet", None)  # (cx, cy, r, margin): the sweet-spot selection is on
+    ss = M.SweetSpot((sw[0], sw[1], 0.0), sw[2], sw[3]) if sw else None
     s = M.Source(**srckw)
     params = M.source_params(g, s)
-    return params, [M.tap(params, sp) for sp in spks]
+    return params, [(M.tap(params, sp)[0], M.tap(params, sp)[1] * M.sweet_window(params, sp, ss)) for sp in spks]
 
 
 def run_case(setup, name, msgs, srckw, outdir):

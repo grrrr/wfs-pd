@@ -250,7 +250,7 @@ trixie's arm64 build.
 7. Multi-machine split: each machine renders a subset of the speakers from the same source stream.
 8. **Sweet-spot-limited secondary-source selection** (local WFS): use only the speakers that serve a
    restricted target area (centre `c`, radius `r`, as globals or per source). It raises the aliasing
-   frequency there and **saves CPU**.
+   frequency there and can **save CPU** (measured below).
    - *Why it works* (Winter, Ahrens, Spors, DAGA 2018; Winter, Schultz, Firtha, Spors, IEEE/ACM TASLP 27(6),
      2019): in the ray model the field at a point x comes from the stationary speaker x0, whose ray
      (start x0, direction k̂S(x0) = the virtual field's propagation direction there) passes through x. The
@@ -278,8 +278,28 @@ trixie's arm64 build.
      the edge of the disc. The ray model sees no low-frequency errors; the viewer's error view (with
      "sweet spot") shows those. Tools: `tools/aliasing.py`, viewer mode "aliasing", model in
      `tools/wfsmodel.py` (`aliasing_frequency`, `sweet_window`).
+   - *Status*: implemented. Model `tools/wfsmodel.py` (`sweet_window`), map and numbers in step 1 above.
+     Pd: the system message `sweet <cx> <cy> <r> [margin]` / `sweet on 0/1` (A/B, default off) →
+     `wfs.config` keeps it in `[v <ns>-sweet-*]` → `[pd sweet]` in `[pd calc]` of `wfs.mcvoice~` multiplies
+     the window into every tap's gain; `wfs.pdsystem~` forwards it to its sub-processes and sends it again
+     after a rebuild. Tested against the model (`tests/pdtest.py` `sweet-*`, `scalabletest.py` with
+     `WFS_SWEET`). Open: the prefilter corner, per-source areas.
+   - *CPU, measured* (2026-11-27, Docker on aarch64, `tapmatrix~` external with NEON, `wfs.mcsystem~`,
+     modules8 with 64 speakers, 16 point sources around at 4 m, centre at ref, margin 0.3 m):
+
+     | sources | off | r = 0.5 m | r = 0.25 m |
+     | --- | --- | --- | --- |
+     | static | 3.5 % of a core | 3.1 % | 3.0 % |
+     | moving (update every 20 ms) | 19.8 % | 21.5 % | 21.5 % |
+
+     Static sources save about 10 %: the taps are only part of the cost (prefilters, voices, the bus),
+     and plain WFS already silences more than half of them. Moving sources save nothing yet:
+     `tapmatrix~` skips only *static* taps with gain 0, a tap whose delay ramps runs the moving kernel
+     even when both its gains are 0. To do in `tapmatrix~`: a moving tap with gain 0 at both ends of the
+     ramp only advances its delay. The extra cost when moving is presumably the window [expr] per tap and
+     update in `[pd calc]` (not measured separately).
    - *Consequences*: the prefilter's upper corner should follow the raised `f_al`. The speakers left out
-     get gain 0, and `tapmatrix~` skips static taps with gain 0, so only their ramp to 0 costs. The
+     get gain 0, and `tapmatrix~` skips static taps with gain 0 (moving ones: see *CPU, measured* above). The
      selection must change smoothly when a source or the area moves (the taper does it).
    - *Further*: local WFS with virtual secondary sources (focused sources densely around the area; Spors,
      Ahrens, AES 40th Conf. 2010) or by spatial band-limitation in the circular-harmonics domain (Hahn,
