@@ -248,14 +248,34 @@ trixie's arm64 build.
 5. Elevation for 2.5D multi-row setups (vertical panning between rows), alongside the full 3D mode.
 6. OSC front end and a GUI (positions, meters via `wfs.mcmon~`), a browser view of the setups.
 7. Multi-machine split: each machine renders a subset of the speakers from the same source stream.
-8. **Sweet-spot-limited secondary-source selection** (local WFS / local sound field synthesis): use only
-   the speakers whose contribution reaches a restricted target area. Inside that area the effective
-   spatial aliasing frequency rises. This fits the existing structure as an extra per-tap window in the
-   gain expr (target centre and radius as globals or per source), next to the focus window. The prefilter's
-   upper corner would then follow the reduced effective spacing. It also **saves CPU**: the speakers left
-   out get gain 0, and `tapmatrix~` skips static taps with gain 0 (only the ramp to 0 costs). To do: find
-   the literature (keywords "local sound field synthesis", "local WFS"; work by Spors, Ahrens, Winter and
-   others) and choose the selection criterion and the transition at the edge of the selection.
+8. **Sweet-spot-limited secondary-source selection** (local WFS): use only the speakers that serve a
+   restricted target area (centre `c`, radius `r`, as globals or per source). It raises the aliasing
+   frequency there and **saves CPU**.
+   - *Why it works* (Winter, Ahrens, Spors, DAGA 2018; Winter, Schultz, Firtha, Spors, IEEE/ACM TASLP 27(6),
+     2019): in the ray model the field at a point x comes from the stationary speaker x0, whose ray
+     (start x0, direction k̂S(x0) = the virtual field's propagation direction there) passes through x. The
+     aliasing frequency at x is `f_al(x) = min over the active x0 of c / (Δx · |k̂S,t(x0) − k̂G,t(x − x0)|)`,
+     where t is the tangential component (along the array) and k̂G is the unit vector from x0 to x. The
+     speakers whose ray direction differs much from their direction to the listener give the low
+     values. Dropping them leaves only small differences, so `f_al` rises in the area.
+   - *Criterion*: a speaker is active if its ray passes the area, i.e. the distance from `c` to the ray
+     (x0, k̂S) is at most `r + margin` and the ray points towards `c`. For a point source k̂S = (x0 − xs)/|x0 − xs|;
+     for a focused source it points away from the focus, as in the existing normal/focus selection. In the
+     gain expr this is one more window per tap, next to the focus window.
+   - *Edge*: a cosine taper over the margin (a few speakers). Truncation diffraction otherwise. The margin
+     also covers the Fresnel zone, which grows at low frequencies, so a too small area costs LF accuracy.
+   - *Estimates* (Δx = 11 cm): the whole array gives `f_al` ≈ 1.5–2 kHz in the middle (|Δk̂t| up to
+     ≈ 1.5–2). An area of r = 0.5 m at 2 m from the array keeps |Δk̂t| ≲ 0.5, i.e. ≈ 6 kHz. For a plane
+     wave on a ring of radius R only an arc of about 2(r + margin) is active, ≈ 10–15 % of the speakers for
+     r = 0.5 m, R = 2 m.
+   - *Consequences*: the prefilter's upper corner should follow the raised `f_al`. The speakers left out
+     get gain 0, and `tapmatrix~` skips static taps with gain 0, so only their ramp to 0 costs. The
+     selection must change smoothly when a source or the area moves (the taper does it).
+   - *Further*: local WFS with virtual secondary sources (focused sources densely around the area; Spors,
+     Ahrens, AES 40th Conf. 2010) or by spatial band-limitation in the circular-harmonics domain (Hahn,
+     Winter, Spors, AES 141st Conv. 2016; time domain: Winter, Hahn, Spors, EUSIPCO 2017). This goes much
+     further (TASLP 2019: 2.9–17.3 × the aliasing frequency of WFS in their scenario), but needs a
+     second rendering stage and saves no CPU.
 9. **VBAP** as an alternative panner on the same speaker configuration. The generator precomputes the
    triangulation (pairs in 2D, triplets in 3D) and its inverse matrices into tables. The source finds the active triangle with a loop, as with the hull test. The taps receive gains only (plus optional
    distance-compensation delays).
