@@ -259,16 +259,24 @@
     }
 
     if (v.field) fieldOverlay(box, svg, f, X, Y);
-    if (v.orbit) {
+    // rotating redraws the svg, so the handlers sit on the box, which stays (and keeps the pointer capture)
+    if (v.orbit && !box.dataset.drag) {
+      box.dataset.drag = "1";
       let drag = null;
-      svg.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, orbit.az, orbit.el]; svg.setPointerCapture(e.pointerId); });
-      svg.addEventListener("pointermove", (e) => {
+      box.addEventListener("pointerdown", (e) => {
+        drag = [e.clientX, e.clientY, orbit.az, orbit.el];
+        box.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      box.addEventListener("pointermove", (e) => {
         if (!drag) return;
         orbit.az = drag[2] - (e.clientX - drag[0]) * 0.5;
         orbit.el = Math.max(-90, Math.min(90, drag[3] + (e.clientY - drag[1]) * 0.5));
         redrawView("orbit");
       });
-      svg.addEventListener("pointerup", () => { drag = null; });
+      const end = () => { drag = null; };
+      box.addEventListener("pointerup", end);
+      box.addEventListener("pointercancel", end);
     }
   }
 
