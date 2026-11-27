@@ -189,6 +189,7 @@
     const S = f.S, spec = f.spec;
     const W = box.clientWidth, H = box.clientHeight;
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
+    box.insertBefore(svg, box.firstChild); // under the controls and the readout, which a redraw keeps
     // bounds: speakers and ref (orbit: a sphere around them, so rotating doesn't rescale)
     const pts = S.spk.map((s) => s.pos).concat([S.ref]);
     let u0, u1, v0, v1;
@@ -452,6 +453,28 @@
       el("circle", { cx: x, cy: y, r: 6, class: "src" }, mk);
     };
     place();
+    // the controls and the readout are made once per view box; a redraw of the view alone (zoom) keeps them,
+    // so a slider being dragged stays alive.  Their handlers reach the current drawing through box.ov.
+    box.ov = { place };
+    if (box.querySelector(".fieldctl")) {
+      V.info = box.querySelector(".fieldinfo");
+    } else fieldControls(box, f, d);
+    fieldPointer(box, svg, f, d, world, moved);
+    fieldStart();
+  }
+
+  // zoom: redraw only the field view (the slider keeps working while dragged); the wheel batches its steps
+  // into one redraw per animation frame
+  function setZoom(z, ctl) {
+    fld.zoom = Math.max(0.25, Math.min(4, z));
+    ctl.querySelector(".zval").textContent = `zoom ${zoomLabel()}`;
+    const r = ctl.querySelector('[data-k="zoom"]'), v = Math.round(100 * Math.log2(fld.zoom));
+    if (+r.value !== v) r.value = v;
+    if (!fld.zraf) fld.zraf = requestAnimationFrame(() => { fld.zraf = 0; redrawView("field"); });
+  }
+
+  function fieldControls(box, f, d) {
+    const S = f.S, V = fld.view, place = () => box.ov.place();
     const ctl = document.createElement("div");
     ctl.className = "fieldctl";
     const opt = (list, cur) => list.map((n, k) => `<option value="${k}"${k === cur ? " selected" : ""}>${n}</option>`).join("");
@@ -492,24 +515,14 @@
       else if (k === "a") { fld.a = e.target.value / 1000; ctl.querySelector(".aval").textContent = `r ${e.target.value} mm`; }
       else if (k === "sweet") { fld.sweet = e.target.checked; place(); }
       else if (k === "sr") { fld.sr = e.target.value / 100; ctl.querySelector(".srval").textContent = `r ${fx(fld.sr, 2)} m`; place(); }
-      else if (k === "zoom") { // redraw only on release (the redraw replaces the slider being dragged)
-        fld.zoom = 2 ** (e.target.value / 100); ctl.querySelector(".zval").textContent = `zoom ${zoomLabel()}`; return;
-      }
+      else if (k === "zoom") { setZoom(2 ** (e.target.value / 100), ctl); return; }
       else if (k === "sm") { fld.sm = e.target.value / 100; ctl.querySelector(".smval").textContent = `margin ${fx(fld.sm, 2)} m`; place(); }
       else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
       enable();
       fieldStart();
     });
-    ctl.querySelector('[data-k="zoom"]').addEventListener("change", render);
-    ctl.querySelector(".zval").addEventListener("dblclick", () => { fld.zoom = 1; render(); });
-    // mouse wheel: zoom in steps, redrawn once the wheel rests
-    box.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      fld.zoom = Math.max(0.25, Math.min(4, fld.zoom * Math.exp(-0.0015 * e.deltaY)));
-      ctl.querySelector(".zval").textContent = `zoom ${zoomLabel()}`;
-      ctl.querySelector('[data-k="zoom"]').value = Math.round(100 * Math.log2(fld.zoom));
-      clearTimeout(fld.wt); fld.wt = setTimeout(render, 150);
-    }, { passive: false });
+    ctl.querySelector(".zval").addEventListener("dblclick", () => setZoom(1, ctl));
+    box.addEventListener("wheel", (e) => { e.preventDefault(); setZoom(fld.zoom * Math.exp(-0.0015 * e.deltaY), ctl); }, { passive: false });
     const enable = () => {
       ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
       for (const q of ["sr", "sm", "drag"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !fld.sweet;
@@ -519,6 +532,11 @@
     V.info.className = "fieldinfo";
     box.appendChild(V.info);
     f.src.type = fld.type;
+  }
+
+  // dragging the source / the sweet spot, and the readout under the pointer: bound to each new svg
+  function fieldPointer(box, svg, f, d, world, moved) {
+    const V = fld.view, place = () => box.ov.place();
     let drag = false;
     // a drag moves the source or (sweet spot on, "drag: sweet spot", xy plane) the sweet-spot centre
     const dragTo = (x) => {
@@ -540,7 +558,6 @@
     });
     svg.addEventListener("pointerup", () => { drag = false; });
     svg.addEventListener("pointerleave", () => { V.probe = null; });
-    fieldStart();
   }
 
   // ---------------------------------------------------------------- hover
