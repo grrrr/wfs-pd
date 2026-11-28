@@ -245,7 +245,7 @@ trixie's arm64 build.
 ## Roadmap / open points
 
 1. Better fractional delay (e.g. windowed-sinc / Thiran allpass / oversampled Lagrange) in `tapmatrix~`.
-2. Optional dual-reader tap for true normal↔focused and static crossfades (desktop).
+2. ~~Optional dual-reader tap for true normal↔focused and static crossfades (desktop).~~ Done: `tapmatrix~` message `xfademode 1` (a `jump` then fades the old tap out at its old delay while the new one fades in, no dip); `xfademode 0/1` on `wfs.mcsystem~` / `wfs.pdsystem~`. Needs the compiled external; tested by `ext/tapmatrix/tests/msgtest.py` and the `rampx` events of `tests/timetest.py`.
 3. **Subwoofers.** The 4FE32 modules are LF-limited.
    - *Design* (`sub_tap` in `tools/wfsmodel.py`): not a second WFS array - with one to four subs the WFS
      selection would often keep none (one sub in front, the source behind) and the aliasing-free band of

@@ -5,6 +5,7 @@ the model's expectation:
 
 * ramp  : the gains go linearly from the old to the new values in `ramp` ms, no dip (small delay change)
 * dip   : the gains fade to 0 and up to the new values in 2 * xfade ms (jumps, doppler 0, normal <-> focused)
+* rampx : with `xfademode 1` (the two readers of tapmatrix~) a jump is a crossfade over xfade ms, linear, no dip
 * the auto type's hysteresis: a source less than `hyst` inside the listening area stays normal (ramp), deeper
   it switches to focused (dip); on its way back it stays focused (ramp) until it is outside (dip)
 
@@ -15,6 +16,7 @@ and the gains after the transition equal the model's (`source_params`, `tap`) wi
 
 from __future__ import annotations
 
+import glob
 import os
 import subprocess
 import sys
@@ -66,7 +68,17 @@ def main():
         (["pos %g %g 0" % (x0, yb)], "dip", "0.3 m inside: focused"),
         (["pos %g %g 0" % (x0, ya)], "ramp", "back to 0.1 m: stays focused (hysteresis)"),
         (["pos %g %g 0" % (x0, yo)], "dip", "outside: normal again"),
+        # xfademode 1: tapmatrix~'s two readers: a jump is a crossfade over xfade ms, without a dip
+        (["!xfademode 1", "doppler 0", "pos 0.3 3 0"], "rampx", "xfademode 1: first jump (two xfades in one block)"),
+        (["pos 0.3 4 0"], "rampx", "xfademode 1: doppler 0 jump = crossfade"),
+        (["pos %g %g 0" % (x0, yb)], "rampx", "xfademode 1: 0.3 m inside: focused, crossfade"),
+        (["!xfademode 0", "pos 0.3 4 0"], "dip", "xfademode 0: dip-and-jump again"),
     ]
+    # the abstraction fallback of tapmatrix~ has no second reader: the crossfades need the compiled external
+    if not glob.glob(os.path.join(ROOT, "ext", "tapmatrix", "tapmatrix~.pd_*")) and \
+            not glob.glob(os.path.join(ROOT, "ext", "tapmatrix", "tapmatrix~.*.so")):
+        print("SKIP rampx (xfademode 1): no compiled tapmatrix~ external in ext/tapmatrix")
+        ev = [e for e in ev if e[1] != "rampx" and not any("xfademode" in m for m in e[0])]
     out = os.path.join(ROOT, "build", "test", "time")
     os.makedirs(out, exist_ok=True)
     wfsgen.write_txt(S, os.path.join(out, "setup.wfs.txt"))
@@ -100,7 +112,7 @@ def main():
     for k, (msgs, _, _) in enumerate(ev):
         dk = p.obj(600, 60 + 40 * k, f"del {1000 * (T0 + DT * k):g}")
         p.connect(lb, 0, dk, 0)
-        m = p.msg(760, 60 + 40 * k, ", ".join(f"src 0 {x}" for x in msgs))
+        m = p.msg(760, 60 + 40 * k, ", ".join(f"src 0 {x}" if x[0] != "!" else x[1:] for x in msgs))
         p.connect(dk, 0, m, 0)
         p.connect(m, 0, sysm, 0)
     dq = p.obj(10, 600, f"del {1000 * dur + 100:g}")
@@ -134,6 +146,8 @@ def main():
     print(f"hull distance: 0.1 m inside y={ya:.3f}, 0.3 m inside y={yb:.3f}, 0.3 m outside y={yo:.3f}")
     for k, (msgs, kind, label) in enumerate(ev):
         for m in msgs:
+            if m[0] == "!":
+                continue
             a = m.split()
             if a[0] == "pos":
                 s.pos = (float(a[1]), float(a[2]), float(a[3]))
@@ -176,7 +190,7 @@ def main():
                 devs.append(float(np.max(np.abs(seg - ln))) / gmax)
             fin = max(fin, float(np.max(np.abs(x[int((t + 0.25) * SR):int((t + 0.30) * SR), j] - gn[j]))) / gmax)
         dmin, dmax = (min(durs), max(durs)) if durs else (0, 0)
-        fx = {"ramp": state["ramp"], "ramp40": state["ramp"], "ramp?": state["ramp"],
+        fx = {"ramp": state["ramp"], "ramp40": state["ramp"], "ramp?": state["ramp"], "rampx": state["xfade"],
               "dip": 2 * state["xfade"], "dip40": 2 * state["xfade"]}[kind]
         if kind.startswith("dip") and both:
             fx /= 2          # half-depth width of the dip = xfade
@@ -193,7 +207,7 @@ def main():
         print(f"{'PASS' if good else 'FAIL'} {label}: {kind}, {len(sel)} speakers, transition {dmin:.1f}..{dmax:.1f} ms "
               f"(expected {fx:g}), final dev {fin:.1e}, sigma {sigma:+d}"
               + (f", min {max(mins):.3f} of max gain" if kind.startswith("dip") and mins else "")
-              + (f", linearity {max(devs):.3f}" if devs else ""))
+              + (f", linearity {max(devs):.3f}" if devs else "") + (f", undershoot {min(mins):.3f}" if mins and not kind.startswith("dip") else ""))
         prev = new
     sys.exit(0 if ok else 1)
 

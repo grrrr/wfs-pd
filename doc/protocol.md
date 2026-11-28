@@ -24,7 +24,7 @@ sub-processes).
 | `ramp ms` | smoothing time for delays and gains | 20 |
 | `doppler 0/1` | 1: delay changes are ramped (Doppler); 0: every change is a dip-and-jump (WFSCollider *static*) | 1 |
 | `maxdoppler r` | largest delay slope (ms/ms) that is still ramped; larger jumps use dip-and-jump | 0.5 |
-| `xfade ms` | dip time for jumps and normal↔focused switches | 10 |
+| `xfade ms` | dip time for jumps and normal↔focused switches (with `xfademode 1`: crossfade time) | 10 |
 | `focusdir az [el]` | fixed radiation direction of a focused source | |
 | `focusauto` | focused source radiates towards the reference point | (on) |
 | `focuswidth deg` | full opening angle of the secondary sources used for a focused source | 180 |
@@ -41,6 +41,7 @@ To the inlet of `[wfs~]` (or of `wfs.mcsystem~` / `wfs.pdsystem~` directly):
 | `loadabs <path>` | the same with an absolute path |
 | `reload` | read the last setup again |
 | `spkrange <first> <count>` | use only the speakers first … first+count−1 of the setups (numbered from 0 in the engine); for splitting a large array over processes or machines (`wfs.mcsystem~`; default: all) |
+| `xfademode 0/1` | 1: jumps and normal↔focused switches are true crossfades (old and new tap sound together for `xfade` ms, no dip) instead of dip-and-jump; sent to `tapmatrix~` (`xfademode`), which needs the compiled external (the abstraction fallback ignores it). Lost on an engine rebuild: send it again | 0 |
 | `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |
 | `src <i> <message>` | to source i (see above) |
 | `sweet <cx> <cy> <r> [margin]` | sweet-spot area for the speaker selection (roadmap item 8 in [architecture.md](architecture.md)): a horizontal disc, centre and radius in m, margin = width of the cos² taper beyond `r` (default 0.3 m). Only sets the area |
