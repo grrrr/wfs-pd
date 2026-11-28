@@ -99,6 +99,19 @@ class SweetSpot:
 
 
 @dataclass
+class Hybrid:
+    """High-frequency branch of the hybrid (local WFS above the aliasing frequency, roadmap item 14).
+
+    Below freq every array speaker plays as plain WFS (or with the sweet spot, if on); above it only the
+    speakers selected by spot, a sweet-spot window with a small radius.  See hybrid_bands() and the block
+    comment before it."""
+    freq: float = 1500.0      # crossover frequency [Hz] (Linkwitz-Riley 4th order); about the aliasing frequency
+    spot: SweetSpot = field(default_factory=lambda: SweetSpot(radius=0.25))   # the high band's area ("window")
+    mode: str = "window"      # high band: "window" (local WFS: the speakers whose ray passes spot) or "vbap"
+                              # (a VBAP pair in the source's direction seen from ref, with the WFS delays)
+
+
+@dataclass
 class Source:
     pos: tuple = (0.0, 2.0, 0.0)
     type: int = TYPE_AUTO
@@ -502,11 +515,132 @@ def aliasing_frequency(g: Globals, spks: list, p: list, x, ss: SweetSpot | None 
 
 # ---------------------------------------------------------------- simulation
 
+# ---------------------------------------------------------------- hybrid: local WFS at high frequencies
+#
+# Why: above the aliasing frequency (modules8: about 1.5-2 kHz, c / 2dx) plain WFS of the whole array is no
+# longer a good synthesis of the wave front: every speaker adds an aliased wave front, the field at a point is
+# a sum of many contributions with erratic phases - coloration and an unsharp image.  The ray model (see
+# aliasing_frequency) says which speakers matter at a listening position x: for the area around the sweet spot
+# only those whose own ray passes it; the others only add aliasing.  The sweet-spot selection (sweet_window)
+# does exactly that, but applied to the whole band it costs the low frequencies (truncation and Fresnel zone:
+# a few speakers cannot synthesise a long wavelength; modules8, r 0.25 m, 500 Hz: error -13 dB instead of
+# -19 dB).  The hybrid applies the selection to the high band only: low band = every speaker as usual,
+# high band = the selected few.  It is the idea of OPSI (Wittek, IRT: WFS below, a phantom source from a
+# few speakers above), but with the timing of WFS: the selected speakers keep their own WFS delays, so the high
+# band arrives with the low band, and for point and focused sources it also works at small distances.
+#
+# How: a Linkwitz-Riley 4th-order crossover at freq splits every source; both bands go to the same speakers
+# with the same delays, the low band with the gain of the normal (or sweet-spot) selection, the high band with
+# the gain times the window of a small area (Hybrid.spot).  Since both bands have the same delay and position,
+# a speaker's complex gain at f is simply
+#     a (LP(f) w_lf + HP(f) w_hf),     w_hf = min(w_lf, window of Hybrid.spot)
+# (hybrid_bands() gives LP and HP).  With w_hf = w_lf this is a (x allpass) = the plain field: LP + HP is an
+# allpass, so no notch or bump at the crossover; a common allpass phase on all array speakers is harmless,
+# but it shifts the array against subwoofers by its group delay 2 sqrt(2) / (2 pi freq), 0.3 ms at 1.5 kHz
+# (to be added to the subs' delay when the hybrid is on in Pd).
+#
+# What it brings (tests/hybridtest.py, modules8, disc r 0.5 m, LS-fitted error to the wanted field,
+# point source 4 m, crossover 1.5 kHz, high-band radius 0.25 m):
+#     frequency        0.5 kHz    1.5 kHz    3 kHz    4 kHz    6 kHz    8 kHz
+#     full WFS         -19.1 dB   -10.6 dB   -1.7 dB  +0.6 dB  +4.1 dB  +5.7 dB
+#     hybrid           -19.1 dB   -11.9 dB   -10.5 dB -9.3 dB  -2.4 dB  +0.4 dB
+# and the coloration (std of the level over the area) 3-4.5 kHz: 5.2 -> 3.0 dB, 4.5-7 kHz: 5.6 -> 4.2 dB.
+# Choices:
+# * crossover about the aliasing frequency (the prefilter's upper corner fhi): 1.5 kHz is better than 2.5 kHz,
+#   because the plain WFS has already degraded by then;
+# * radius 0.25 m: 0.12 m (2-3 speakers) is worse (a few speakers radiate a beam; the area is too small for the
+#   Fresnel zone), 0.5 m helps less; with the margin (0.3 m) of the sweet spot;
+# * the area's centre is the sweet spot's (one centre for both bands); w_hf <= w_lf, so the hybrid never adds
+#   speakers to the selection.
+# Limits: above about 6-7 kHz the window alone brings little (the error stays at 0 dB, the coloration
+# 5.8 -> 5.3 dB): even a few speakers interfere there.  The waveform error is not the right measure at these
+# frequencies anyway (4 cm wavelength); coloration and level are.
+#
+# VBAP as the high band (Hybrid.mode = "vbap", see vbap_gains): instead of the window, two speakers - the pair
+# that brackets the source's direction seen from ref - play the high band, with vector-base amplitude panning
+# gains (energy-normalised) but with their WFS delays, so the high band still arrives with the low band.  Two
+# speakers give a phantom source in the right direction and almost no interference (no stationary-phase sum of
+# many aliased contributions): the coloration over the disc (tests/hybridtest.py; modules8, point source 4 m,
+# crossover 1.5 kHz; std of the level in dB):
+#     high band         1.5-2.5 kHz   3-4.5 kHz   4.5-7 kHz   7-11 kHz
+#     plain WFS            3.0           5.2         5.6         5.8
+#     window (0.25 m)      2.3           3.0         4.2         5.3
+#     VBAP pair            1.5           2.7         3.3         3.4
+# (a window up to 5 kHz and VBAP above, in two high bands, was worse than either alone: 2.6 / 4.3 / 5.1 / 3.5 -
+# the two speaker sets are not coherent where they cross over).  Choices:
+# * the pair is found in the horizontal plane from the angles of the speakers around ref (2.5D); in 3D
+#   setups the mode falls back to the window.  Several speakers at one angle (stacked rows) share the gain;
+# * gain c_i = A 4 pi r_i g_i / |H| (A: the virtual source's amplitude at ref, r_i: the speaker's distance from ref,
+#   g_i: the energy-normalised VBAP gain, H: the prefilter above its upper corner), the calibration of the
+#   subwoofers (sub_tap) plus the prefilter: the prefilter's sqrt(f) rise compensates the stationary-phase sum
+#   of the many speakers of WFS, which two speakers do not have (without the division the pair would be 12 dB
+#   too loud above the corner in modules8: |H| = 3.9).  The power at ref then matches the plain WFS within
+#   a few dB, so the two bands meet at the crossover without a level step;
+# * the weight b = min(R / 0.5 m, 1) fades the VBAP out for a source nearer than 0.5 m to ref (R: its horizontal
+#   distance), where its direction is undefined; the high band then returns to the plain WFS selection:
+#   a_hf = b c_i + (1 - b) a w_lf.  Plane waves: b = 1, the direction they come from;
+# * if no pair brackets the direction (a gap of more than 2 rad in an open array, or a single speaker exactly in
+#   the direction) the nearest speaker plays alone;
+# * like any VBAP it is exact for a listener at ref: elsewhere the image shifts towards the nearer speaker.
+
+def vbap_gains(g: Globals, params: list, spks: list) -> tuple:
+    """(c, b): the VBAP high band's gain c[i] of every speaker (0 but for the pair or the nearest speaker) and
+    the weight b of the VBAP against the plain selection (1: only VBAP; 0: the source is at ref).  The text
+    above gives the reasoning."""
+    c = [0.0] * len(spks)
+    # the prefilter's magnitude above its upper corner (flat there): the pair is not a stationary-phase sum
+    hpf = abs(biquad_response(prefilter_sections(g.pf, g.flo, g.fhi, 48000.0), g.fhi, 48000.0)) if g.pf else 1.0
+    if params[0] == 0:                                     # plane wave: the direction it comes from
+        u, b = (-params[1], -params[2]), 1.0
+    else:
+        u = (params[1] - g.ref[0], params[2] - g.ref[1])
+        b = min(math.hypot(*u) / 0.5, 1.0)
+    un = math.hypot(*u)
+    if un < 1e-9 or b <= 0.0:
+        return c, 0.0
+    ua = math.atan2(u[1], u[0])
+
+    def wrap(a):
+        return (a + math.pi) % (2 * math.pi) - math.pi
+    groups: dict = {}                                      # speakers at the same angle (stacked rows) share a gain
+    for i, sp in enumerate(spks):
+        if sp.sub or math.hypot(sp.x - g.ref[0], sp.y - g.ref[1]) < 1e-6:
+            continue
+        a = round(math.atan2(sp.y - g.ref[1], sp.x - g.ref[0]), 6)
+        groups.setdefault(a, []).append(i)
+    if not groups:
+        return c, 0.0
+    left = min((a for a in groups if wrap(a - ua) >= 0), key=lambda a: wrap(a - ua), default=None)    # counter-clockwise
+    right = min((a for a in groups if wrap(a - ua) <= 0), key=lambda a: -wrap(a - ua), default=None)  # clockwise
+    if left is None or right is None or left == right or wrap(left - right) > 2.0:
+        near = min(groups, key=lambda a: abs(wrap(a - ua)))   # no pair: the nearest speaker alone
+        gv = {near: 1.0}
+    else:
+        det = math.cos(left) * math.sin(right) - math.cos(right) * math.sin(left)
+        gl = (u[0] * math.sin(right) - u[1] * math.cos(right)) / det / un
+        gr = (math.cos(left) * u[1] - math.sin(left) * u[0]) / det / un
+        gl, gr = max(gl, 0.0), max(gr, 0.0)
+        nrm = math.hypot(gl, gr) or 1.0
+        gv = {left: gl / nrm, right: gr / nrm}
+    for a, gn in gv.items():
+        idx = groups[a]
+        for i in idx:
+            c[i] = params[14] * 4.0 * math.pi * spks[i].r2 * gn / math.sqrt(len(idx)) / hpf
+    return c, b
+
+
+def hybrid_bands(hy: Hybrid, f: float, sr: float = 48000.0) -> tuple:
+    """(LP, HP): the complex responses of the hybrid's Linkwitz-Riley crossover at f."""
+    return (biquad_response(crossover_sections(hy.freq, sr, False), f, sr),
+            biquad_response(crossover_sections(hy.freq, sr, True), f, sr))
+
+
 def field(g: Globals, spks: list, params: list, x, f: float, sr: float = 48000.0,
-          ss: SweetSpot | None = None) -> complex:
+          ss: SweetSpot | None = None, hy: Hybrid | None = None) -> complex:
     """Monochromatic sound pressure at x synthesised by monopole speakers (optional sweet-spot selection).
 
-    With a crossover (g.xover > 0) the array gets the prefilter and the high pass, the subs the low pass."""
+    With a crossover (g.xover > 0) the array gets the prefilter and the high pass, the subs the low pass.
+    hy: the hybrid (local WFS in the high band), see the block comment above."""
     k = TWO_PI * f / g.c
     H = biquad_response(prefilter_sections(g.pf, g.flo, g.fhi, sr), f, sr)
     Hs = 0j
@@ -514,9 +648,21 @@ def field(g: Globals, spks: list, params: list, x, f: float, sr: float = 48000.0
         H *= biquad_response(crossover_sections(g.xover, sr, True), f, sr)
         Hs = biquad_response(crossover_sections(g.xover, sr, False), f, sr)
     p = 0j
-    for sp in spks:
+    lp = hp = 0j
+    vb, vbb = None, 0.0
+    if hy is not None:
+        lp, hp = hybrid_bands(hy, f, sr)
+        if hy.mode == "vbap" and not g.dim:
+            vb, vbb = vbap_gains(g, params, spks)
+    for i, sp in enumerate(spks):
         d, a = tap(params, sp)
-        a *= sweet_window(params, sp, ss)
+        wl = sweet_window(params, sp, ss)
+        if hy is None or sp.sub:                  # (the subs play the low band only: no hybrid)
+            a *= wl
+        elif vb is not None:                      # VBAP high band: b c + (1 - b) a w_lf (see vbap_gains)
+            a = lp * a * wl + hp * (vbb * vb[i] + (1.0 - vbb) * a * wl)
+        else:
+            a *= lp * wl + hp * min(wl, sweet_window(params, sp, hy.spot))
         if a == 0.0:
             continue
         rr = _norm(_sub(x, (sp.x, sp.y, sp.z)))

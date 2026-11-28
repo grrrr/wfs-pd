@@ -378,3 +378,57 @@ trixie's arm64 build.
    reflection point must lie on the finite wall). Moving sources move their images; a dip-and-jump
    when an image appears or disappears. Late reverberation as a few decorrelated plane waves. CPU:
    each image source costs as much as a source (M taps), so this is where item 8 helps most.
+14. **Hybrid: local WFS in the high band** (the idea of OPSI, Wittek / IRT, with the timing of WFS). Above the
+   aliasing frequency plain WFS of the whole array gives coloration and an unsharp image, and the sweet-spot
+   selection (item 8) over the whole band costs the low frequencies. So the selection applies to the high band
+   only: a Linkwitz-Riley 4th-order crossover splits every source (about at the aliasing frequency, the
+   prefilter's upper corner); below it every speaker plays as usual, above it only the speakers whose ray
+   passes a small area (radius ≈ 0.25 m around the sweet spot's centre), with their own WFS delays and gains,
+   so the high band arrives with the low band. LP + HP is an allpass: no notch at the crossover.
+   - *Computed* (`tests/hybridtest.py`, `tools/wfsmodel.py` `Hybrid`; modules8, point source 4 m, disc of r = 0.5 m,
+     crossover 1.5 kHz, high-band radius 0.25 m; error to the wanted field, least-squares fitted per frequency):
+
+     | frequency | 0.5 kHz | 1.5 kHz | 3 kHz | 4 kHz | 6 kHz | 8 kHz |
+     | --- | --- | --- | --- | --- | --- | --- |
+     | plain WFS | −19.1 dB | −10.6 dB | −1.7 dB | +0.6 dB | +4.1 dB | +5.7 dB |
+     | hybrid | −19.1 dB | −11.9 dB | −10.5 dB | −9.3 dB | −2.4 dB | +0.4 dB |
+     | sweet spot, whole band | −13.4 dB | −9.0 dB | −10.2 dB | −9.2 dB | −2.4 dB | +0.4 dB |
+
+     The coloration (standard deviation of the level over the disc) falls from 5.2 to 3.0 dB at 3–4.5 kHz and from
+     5.6 to 4.2 dB at 4.5–7 kHz, little above (5.8 → 5.3 dB at 7–11 kHz). The crossover at 1.5 kHz is better than
+     at 2.5 kHz; a radius of 0.12 m (2–3 speakers) is worse than 0.25 m, 0.5 m helps less. The aliasing frequency
+     inside the disc rises from 1.8 / 2.0 kHz (min / median, 25 active speakers) to 4.1 / 5.7 kHz with 7 speakers
+     (`tools/aliasing.py --hybrid 1500 0.25`). Above 6–7 kHz even a few speakers interfere: that needs one or two
+     speakers per ray, a panner (item 9) as a further band.
+   - *VBAP as the high band* (`Hybrid.mode = "vbap"`): instead of the window, two speakers - the pair that brackets
+     the source's direction seen from ref - play the high band with VBAP gains (energy-normalised) and their WFS
+     delays, so it still arrives with the low band. Over the same disc (standard deviation of the level, dB):
+
+     | high band | 1.5–2.5 kHz | 3–4.5 kHz | 4.5–7 kHz | 7–11 kHz |
+     | --- | --- | --- | --- | --- |
+     | plain WFS | 3.0 | 5.2 | 5.6 | 5.8 |
+     | window (r = 0.25 m) | 2.3 | 3.0 | 4.2 | 5.3 |
+     | VBAP pair | 1.5 | 2.7 | 3.3 | 3.4 |
+
+     The VBAP pair is better in every band, above 7 kHz clearly. A window up to 5 kHz with VBAP above was worse than
+     either alone (the two speaker sets are not coherent where they cross). Calibration: the gain of a speaker is
+     A · 4π r · g / |H|, the subwoofers' formula divided by the prefilter's magnitude above its corner (the sqrt(f)
+     rise compensates the stationary-phase sum of WFS, which two speakers lack; without it the pair would be 12 dB too
+     loud); the mean power over the disc at 5–8 kHz is then +1.7 dB against plain WFS. A source nearer than 0.5 m to
+     ref fades the pan out (the plain selection returns); plane waves use the direction they come from; an open
+     array without a bracketing pair uses the nearest speaker; stacked rows at one angle share the gain. 2.5D only (the
+     pair is found in the horizontal plane; 3D setups use the window). Like any VBAP it is exact at ref: elsewhere the
+     image shifts towards the nearer speaker (not measured here: the coloration says nothing about direction).
+   - *Status*: model (`wfsmodel.Hybrid`, `vbap_gains`, `field(..., hy=)`), viewer (checkbox "hybrid", mode window / VBAP,
+     crossover and radius; the field, error and level views and the speaker marks show the band that counts at the
+     chosen frequency, the aliasing map that of the window), `tools/aliasing.py --hybrid` (window), tests. The hybrid
+     is a runtime setting, not part of the setup file.
+   - *Open*: Pd. A third band per source (`wfs.xover~` splits the array band at the hybrid frequency); the high band
+     goes with the subwoofers' low band into the second `tapmatrix~` (2N inputs; silent taps cost almost nothing).
+     Window mode: the high rows hold the WFS gains times the window. VBAP mode: the rows hold the pair's gains
+     (`wfs.config` gets the speaker angles around ref from the generator, ordered like the VBAP of item 9; the
+     source finds its pair once per update, as the hull test does) and the high band must bypass the prefilter,
+     or its gain stays divided by |H|. A message `hybrid <Hz> <r> [window|vbap]` (0: off) next to `sweet`, the centre
+     and margin from the sweet spot. The subs' delay gets the crossover's group delay (2 √2 / (2π f) = 0.3 ms at
+     1.5 kHz) added, so that they stay aligned with the array. A further result to take along: in window mode the
+     prefilter's upper corner could follow the high band's higher aliasing frequency.

@@ -41,6 +41,7 @@ generated-files:
     - node tools/viewer/fieldtest.js  # ... and of the driving functions (tools/wfsmodel.py)
     - python3 tests/aliasingtest.py  # the aliasing ray model and the sweet-spot window (no Pd)
     - python3 tests/subtest.py  # subwoofers: crossover, alignment and level at ref (no Pd)
+    - python3 tests/hybridtest.py  # the hybrid (local WFS in the high band): model and its claim (no Pd)
     - python3 tests/layouttest.py || true  # hand-made patches: report only
 
 pd-tests:

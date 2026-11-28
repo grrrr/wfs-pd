@@ -239,14 +239,83 @@
     return [[pf[0] * hp[0] - pf[1] * hp[1], pf[0] * hp[1] + pf[1] * hp[0]], biquadResponse(crossoverSections(S.xover, sr, false), f, sr)];
   }
 
+  // the hybrid (wfsmodel.Hybrid, local WFS in the high band; the reasoning is there): hy = {freq, centre, radius,
+  // margin}, its area (centre, radius, margin) like a sweet spot.  LP, HP: the crossover's responses at f.
+  function hybridBands(hy, f, sr = 48000) {
+    return [biquadResponse(crossoverSections(hy.freq, sr, false), f, sr), biquadResponse(crossoverSections(hy.freq, sr, true), f, sr)];
+  }
+  // the VBAP high band (wfsmodel.vbap_gains, where the reasoning is): the gain c[i] of every speaker (0 but for the pair
+  // or the nearest speaker), and b = the weight of the VBAP against the plain selection (0: the source is at ref)
+  function vbapGains(S, p) {
+    const sp = speakers(S), c = new Array(sp.length).fill(0);
+    let hpf = 1; // the prefilter's magnitude above its upper corner
+    if (S.pf[0]) { const h = biquadResponse(prefilterSections(S.pf[0], S.pf[1], S.pf[2], 48000), S.pf[2], 48000); hpf = Math.hypot(h[0], h[1]); }
+    let u, b;
+    if (p[0] === 0) { u = [-p[1], -p[2]]; b = 1; } else { u = [p[1] - S.ref[0], p[2] - S.ref[1]]; b = Math.min(Math.hypot(u[0], u[1]) / 0.5, 1); }
+    const un = Math.hypot(u[0], u[1]);
+    if (un < 1e-9 || b <= 0) return { c, b: 0 };
+    const ua = Math.atan2(u[1], u[0]), wrap = (a) => ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    const groups = new Map(); // speakers at the same angle (stacked rows) share a gain
+    sp.forEach((q, i) => {
+      if (q.sub || Math.hypot(q.pos[0] - S.ref[0], q.pos[1] - S.ref[1]) < 1e-6) return;
+      const a = Math.round(Math.atan2(q.pos[1] - S.ref[1], q.pos[0] - S.ref[0]) * 1e6) / 1e6;
+      if (!groups.has(a)) groups.set(a, []);
+      groups.get(a).push(i);
+    });
+    if (!groups.size) return { c, b: 0 };
+    let left = null, right = null;
+    for (const a of groups.keys()) {
+      const w = wrap(a - ua);
+      if (w >= 0 && (left === null || w < wrap(left - ua))) left = a;
+      if (w <= 0 && (right === null || -w < -wrap(right - ua))) right = a;
+    }
+    let gv;
+    if (left === null || right === null || left === right || wrap(left - right) > 2.0) {
+      let near = null;
+      for (const a of groups.keys()) if (near === null || Math.abs(wrap(a - ua)) < Math.abs(wrap(near - ua))) near = a;
+      gv = [[near, 1]];
+    } else {
+      const det = Math.cos(left) * Math.sin(right) - Math.cos(right) * Math.sin(left);
+      let gl = (u[0] * Math.sin(right) - u[1] * Math.cos(right)) / det / un, gr = (Math.cos(left) * u[1] - Math.sin(left) * u[0]) / det / un;
+      gl = Math.max(gl, 0); gr = Math.max(gr, 0);
+      const nrm = Math.hypot(gl, gr) || 1;
+      gv = [[left, gl / nrm], [right, gr / nrm]];
+    }
+    for (const [a, gn] of gv) { const idx = groups.get(a); for (const i of idx) c[i] = (p[14] * 4 * Math.PI * sp[i].r2 * gn) / Math.sqrt(idx.length) / hpf; }
+    return { c, b };
+  }
+  // the selection that counts for the aliasing map at f: above the crossover the high band's (or the sweet
+  // spot's, if that is smaller), below it the sweet spot's
+  function aliasSpot(ss, hy, f) {
+    if (!hy || hy.mode === "vbap" || !(hy.radius > 0) || f < hy.freq) return ss; // (VBAP: no ray-model aliasing, the map keeps the sweet spot's)
+    return ss && ss.radius > 0 && ss.radius < hy.radius ? ss : hy;
+  }
+  // the selection gain of the array speakers in the band that counts at f (for marking the speakers that play)
+  function bandWindow(p, sp, ss, hy, f) {
+    const wl = sweetWindow(p, sp, ss);
+    return hy && !sp.sub && f >= hy.freq ? Math.min(wl, sweetWindow(p, sp, hy)) : wl;
+  }
+
   // per speaker: position and the complex amplitude H a exp(-j w (delay - d0)) / (4 pi), for frequency f
-  // with the optional sweet-spot selection ss (H: the band's filters, see bandFactors)
-  function coefficients(S, p, f, Arr = Float32Array, ss = null) {
-    const sp = speakers(S), n = sp.length, out = new Arr(n * 16), act = activeMask(S, p, ss), H = bandFactors(S, f);
+  // with the optional sweet-spot selection ss and hybrid hy (H: the band's filters, see bandFactors)
+  function coefficients(S, p, f, Arr = Float32Array, ss = null, hy = null) {
+    const sp = speakers(S), n = sp.length, out = new Arr(n * 16), act = activeMask(S, p, aliasSpot(ss, hy, f)), H = bandFactors(S, f);
+    const hb = hy ? hybridBands(hy, f) : null, vb = hy && hy.mode === "vbap" && !S.dim ? vbapGains(S, p) : null;
     sp.forEach((s, i) => {
-      const [d, a0] = tap(p, s), a = a0 * sweetWindow(p, s, ss);
+      const [d, a0] = tap(p, s), wl = sweetWindow(p, s, ss);
+      let a = a0 * wl, hr = 0, hi = 0; // hybrid: a (LP w_lf + HP w_hf), complex
+      if (hb && !s.sub) {
+        if (vb) { // VBAP high band: b c + (1 - b) a w_lf (wfsmodel.field)
+          const aHf = vb.b * vb.c[i] + (1 - vb.b) * a;
+          hr = hb[0][0] * a + hb[1][0] * aHf; hi = hb[0][1] * a + hb[1][1] * aHf; a = 1;
+        } else {
+          const wh = Math.min(wl, sweetWindow(p, s, hy));
+          hr = hb[0][0] * wl + hb[1][0] * wh; hi = hb[0][1] * wl + hb[1][1] * wh; a = a0;
+        }
+      }
       const ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI), k = propagation(p, s), h = H[s.sub ? 1 : 0];
-      const cr = A * Math.cos(ph), ci = A * Math.sin(ph);
+      let cr = A * Math.cos(ph), ci = A * Math.sin(ph);
+      if (hb && !s.sub) [cr, ci] = [cr * hr - ci * hi, cr * hi + ci * hr];
       out.set([s.pos[0], s.pos[1], s.pos[2], 0], 4 * i);
       out.set([cr * h[0] - ci * h[1], cr * h[1] + ci * h[0], 0, 0], 4 * (n + i));
       // w: 0 an array speaker (the viewer's optional directivity), 1 + a a sub with its own pattern a + (1 - a) cos
@@ -258,9 +327,9 @@
 
   // monochromatic pressure at x synthesised by monopole speakers (wfsmodel.field; without subs without the
   // prefilter, which is then the same complex factor everywhere)
-  function field(S, p, x, f, coef, dir, ss) {
+  function field(S, p, x, f, coef, dir, ss, hy) {
     const k = (TWO_PI * f) / S.c, n = S.spk.length, dm = dir ? dir.mode : 0, ka = dir ? k * dir.a : 0;
-    coef = coef || coefficients(S, p, f, Float64Array, ss);
+    coef = coef || coefficients(S, p, f, Float64Array, ss, hy);
     let re = 0, im = 0;
     for (let i = 0; i < n; i++) {
       const ar = coef[4 * (n + i)], ai = coef[4 * (n + i) + 1];
@@ -471,11 +540,11 @@ void main() {
     // o: {S, params, f, rect: [u0, u1, v0, v1], slice: slice(plane, offset), dir: {mode, a}, mode: 0..3,
     //     mid: [r, g, b], ss: sweet spot or null}
     function set(o) {
-      const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f, Float32Array, o.ss);
+      const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f, Float32Array, o.ss, o.hy);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 4, 0, gl.RGBA, gl.FLOAT, coef);
       const dir = o.dir || { mode: 0, a: 0 };
-      ctx = Object.assign({}, o, { dir, coef, k: (TWO_PI * o.f) / S.c }, normalisation(S, o.params, o.f, coef, dir));
+      ctx = Object.assign({}, o, { dir, coef, ssA: aliasSpot(o.ss, o.hy, o.f), k: (TWO_PI * o.f) / S.c }, normalisation(S, o.params, o.f, coef, dir));
       gl.uniform1i(U.uN, n);
       gl.uniform4f(U.uRect, ...o.rect);
       gl.uniform3f(U.uOrg, ...o.slice.origin);
@@ -506,12 +575,12 @@ void main() {
       const q = ideal(ctx.S, ctx.params, x, ctx.f);
       const qn = [q[0] * ctx.inorm[0] - q[1] * ctx.inorm[1], q[0] * ctx.inorm[1] + q[1] * ctx.inorm[0]];
       const db = (v) => 20 * Math.log10(Math.max(Math.hypot(v[0], v[1]), 1e-6));
-      return { level: db(p), error: db([p[0] - qn[0], p[1] - qn[1]]), fal: aliasingFrequency(ctx.S, ctx.params, x, ctx.ss) };
+      return { level: db(p), error: db([p[0] - qn[0], p[1] - qn[1]]), fal: aliasingFrequency(ctx.S, ctx.params, x, ctx.ssA) };
     }
     return { set, draw, probe };
   }
 
-  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, propagation, sweetWindow, gains, activeMask, aliasingFrequency, prefilterSections, crossoverSections, biquadResponse, bandFactors, coefficients, field, ideal, areaPoints, normalisation, Renderer };
+  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, propagation, sweetWindow, gains, activeMask, aliasingFrequency, hybridBands, vbapGains, aliasSpot, bandWindow, prefilterSections, crossoverSections, biquadResponse, bandFactors, coefficients, field, ideal, areaPoints, normalisation, Renderer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.WFSField = api;
 })(this);

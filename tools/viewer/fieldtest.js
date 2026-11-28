@@ -22,6 +22,8 @@ const SOURCES = [
 const POINTS = [[0, 0, 0], [0.5, 1, 0], [-1, -0.5, 0.2]];
 const FREQ = [200, 900, 80]; // 80 Hz: below the crossover of the sub setups
 const SWEET = { centre: [0.1, -0.2, 0], radius: 0.4, margin: 0.3 };
+const HYB = { freq: 1500, centre: [0.1, -0.2, 0], radius: 0.25, margin: 0.3 }; // the hybrid's area; at HFREQ (crossover 1500 Hz)
+const HFREQ = [900, 2500, 6000];
 
 // the reference values, from wfsmodel.py (pf = 0: the field without the prefilter)
 const py = `
@@ -43,15 +45,25 @@ for f in req["files"]:
                for fr in req["freq"]]
         al = [[M.aliasing_frequency(g, spks, p, x, q) for x in req["points"]] for q in (None, ss)]
         fss = [[v.real, v.imag] for v in (M.field(g, spks, p, x, req["freq"][0], ss=ss) for x in req["points"])]
+        # the hybrid with the setup's own prefilter (the VBAP gains are divided by it); the viewer leaves the prefilter
+        # out unless there are subs, so without subs it is divided out here
+        gp, spp = M.from_setup(S)
+        def noh(fr):
+            return 1.0 if S["xover"] else M.biquad_response(M.prefilter_sections(gp.pf, gp.flo, gp.fhi, 48000.0), fr, 48000.0)
+        sp_ = M.SweetSpot(tuple(req["hy"]["centre"]), req["hy"]["radius"], req["hy"]["margin"])
+        def hyb(mode, q=None):
+            h = M.Hybrid(req["hy"]["freq"], sp_, mode)
+            return [[[(v / noh(fr)).real, (v / noh(fr)).imag] for v in (M.field(gp, spp, p, x, fr, ss=q, hy=h) for x in req["points"])] for fr in req["hfreq"]]
+        fhy, fhs, fhv, fhvs = hyb("window"), hyb("window", ss), hyb("vbap"), hyb("vbap", ss)
         res.append({"params": p, "taps": [M.tap(p, sp) for sp in spks], "field": fld,
                     "win": [M.sweet_window(p, sp, ss) for sp in spks],
                     "alias": [[v if v != float("inf") else 1e300 for v in r] for r in al] if not g.dim else None,
-                    "fss": fss})
+                    "fss": fss, "fhy": fhy, "fhs": fhs, "fhv": fhv, "fhvs": fhvs})
     out.append(res)
 json.dump(out, sys.stdout)
 `;
 const ref = JSON.parse(execFileSync(process.env.PY || "python3", ["-c", py],
-  { input: JSON.stringify({ files, sources: SOURCES, points: POINTS, freq: FREQ, sweet: SWEET }), maxBuffer: 1 << 28 }).toString());
+  { input: JSON.stringify({ files, sources: SOURCES, points: POINTS, freq: FREQ, sweet: SWEET, hy: HYB, hfreq: HFREQ }), maxBuffer: 1 << 28 }).toString());
 
 const rel = (a, b, scale) => Math.abs(a - b) / Math.max(scale, 1e-12);
 let fail = 0;
@@ -82,6 +94,15 @@ files.forEach((f, fi) => {
         if (Math.hypot(v[0] - w[0], v[1] - w[1]) / pm > 1e-6) bad.push(`src ${k} sweet field at ${x}: ${v} vs ${w}`);
       });
     }
+    // the hybrid (and with a sweet spot): the viewer's field with LP / HP weights against wfsmodel.field
+    // (the VBAP mode too, at HFREQ; 3D setups fall back to the window)
+    HFREQ.forEach((fr, m) => [["fhy", null, null], ["fhs", SWEET, null], ["fhv", null, "vbap"], ["fhvs", SWEET, "vbap"]].forEach(([key, q, mode]) => {
+      const pm = Math.max(...R[key][m].map((v) => Math.hypot(...v)), 1e-12);
+      POINTS.forEach((x, j) => {
+        const v = F.field(S, p, x, fr, null, null, q, mode ? Object.assign({ mode }, HYB) : HYB), w = R[key][m][j];
+        if (Math.hypot(v[0] - w[0], v[1] - w[1]) / pm > 1e-6) bad.push(`src ${k} hybrid ${key} field ${fr} Hz at ${x}: ${v} vs ${w}`);
+      });
+    }));
     FREQ.forEach((fr, m) => {
       const pm = Math.max(...R.field[m].map((v) => Math.hypot(...v)), 1e-12);
       POINTS.forEach((x, j) => {

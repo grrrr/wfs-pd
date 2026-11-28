@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 PY=${PY:-venv/bin/python}
 $PY tests/aliasingtest.py
 $PY tests/subtest.py
+$PY tests/hybridtest.py
 $PY tests/pdtest.py
 $PY tests/prefiltertest.py
 $PY tests/subpdtest.py

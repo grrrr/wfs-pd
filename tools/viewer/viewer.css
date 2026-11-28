@@ -90,3 +90,4 @@ text.axis { fill: var(--axis); }
 .spk.off { opacity: 0.35; }
 .view.field .spk:not(.off):not(.hi) { stroke: var(--fg); stroke-width: 1.8; }
 .fieldctl .zval { cursor: default; user-select: none; }
+.sweet.hf { stroke: var(--hi); }
