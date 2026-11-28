@@ -382,9 +382,51 @@
     box.insertBefore(fld.canvas, svg);
   }
 
+  // The colour bar of the field view: what the colours mean, with the scale and its unit.  The colours are those of the
+  // shader in wfsfield.js (pressure: red / blue around the background, level / error / aliasing: the sequential map).
+  const MINUS = "\u2212";
+  const CBARS = [
+    { title: "pressure (× RMS)", min: -1.5, max: 1.5, ticks: [-1.5, -0.75, 0, 0.75, 1.5], t: (v) => (v + 1.5) / 3,
+      label: (v) => (v < 0 ? MINUS : v > 0 ? "+" : "") + Math.abs(v).toString(), note: "real part of p, re the RMS over the listening area" },
+    { title: "level (dB re RMS)", min: -30, max: 10, ticks: [-30, -20, -10, 0, 10], t: (v) => (v + 30) / 40,
+      label: (v) => (v < 0 ? MINUS : v > 0 ? "+" : "") + Math.abs(v), note: "" },
+    { title: "error (dB re wanted field)", min: -40, max: 0, ticks: [-40, -30, -20, -10, 0], t: (v) => (v + 40) / 40,
+      label: (v) => (v < 0 ? MINUS : "") + Math.abs(v), note: "difference to the fitted wanted field" },
+    { title: "aliasing frequency (Hz, log)", min: 100, max: 20000, ticks: [100, 200, 500, 1000, 2000, 5000, 10000, 20000],
+      t: (v) => Math.log(v / 100) / Math.log(200), label: (v) => (v >= 1000 ? `${v / 1000}k` : `${v}`),
+      note: "hatched: aliased at the chosen frequency" },
+  ];
+  function colorbar(V) {
+    if (!V.cb) return;
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg"), key = fld.mode + bg;
+    if (V.cbKey === key) return; // only when the mode or the colour theme changed
+    V.cbKey = key;
+    const cb = CBARS[fld.mode], W = 220, H = 12, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cv = document.createElement("canvas");
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+    const g = cv.getContext("2d"), img = g.createImageData(cv.width, cv.height);
+    const mid = cssColor("--bg"), pos = [0.80, 0.16, 0.13], neg = [0.13, 0.38, 0.80];
+    for (let x = 0; x < cv.width; x++) {
+      const t = (x + 0.5) / cv.width;
+      let rgb;
+      if (fld.mode === 0) { // as the shader: mix(background, red or blue, |v|^0.8), v = value / 1.5
+        const v = Math.max(-1, Math.min(1, -1 + 2 * t)), k = Math.abs(v) ** 0.8, tgt = v > 0 ? pos : neg;
+        rgb = [0, 1, 2].map((i) => mid[i] + (tgt[i] - mid[i]) * k);
+      } else rgb = WFSField.seqColor(t);
+      for (let y = 0; y < cv.height; y++) img.data.set([...rgb.map((c) => Math.round(c * 255)), 255], 4 * (y * cv.width + x));
+    }
+    g.putImageData(img, 0, 0);
+    const ticks = cb.ticks.map((v) => `<span style="left:${(100 * cb.t(v)).toFixed(1)}%">${cb.label(v)}</span>`).join("");
+    V.cb.innerHTML = `<div class="cbtitle">${cb.title}</div>`;
+    V.cb.appendChild(cv);
+    V.cb.insertAdjacentHTML("beforeend", `<div class="cbticks" style="width:${W}px">${ticks}</div>` +
+      (cb.note ? `<div class="cbnote">${cb.note}</div>` : ""));
+  }
+
   function fieldUpdate() {
     const V = fld.view;
     if (!V || fld.err || !V.box.isConnected) return;
+    colorbar(V);
     const { f, m } = V, S = f.S;
     // world rectangle of the box (inverse of X/Y in drawView)
     const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
@@ -489,6 +531,7 @@
     box.ov = { place };
     if (box.querySelector(".fieldctl")) {
       V.info = box.querySelector(".fieldinfo");
+      V.cb = box.querySelector(".cbar"); // (the bar is redrawn by fieldUpdate)
     } else fieldControls(box, f, d);
     fieldPointer(box, svg, f, d, world, moved);
     fieldStart();
@@ -578,6 +621,9 @@
     V.info = document.createElement("div");
     V.info.className = "fieldinfo";
     box.appendChild(V.info);
+    V.cb = document.createElement("div");
+    V.cb.className = "cbar";
+    box.appendChild(V.cb);
     f.src.type = fld.type;
   }
 
@@ -707,6 +753,9 @@
         sec("directivity:", "the speakers radiate as ideal monopoles like in the model; \"piston\" and " +
         "\"cardioid\" add a directivity around each speaker's normal (a viewer extra: piston of the given radius " +
         "in a baffle, which narrows with frequency, or a frequency-independent cardioid).") +
+        sec("colour bar:", "bottom right of the field view: the scale of what the colours mean, with its unit - pressure in " +
+        "multiples of the RMS (linear, red / blue), level in dB re the RMS, error in dB re the fitted wanted field, " +
+        "aliasing in Hz (log scale).") +
         sec("normalised:", "to an RMS of 1 over the listening area (inside the hull, at the height of ref), " +
         "so moving the source does not change the overall level of the picture.") +
         sec("pressure:", "real part, ±1.5 × that RMS (red/blue).") +
