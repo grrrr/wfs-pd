@@ -31,6 +31,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .view h2 { position: absolute; left: 8px; top: 4px; margin: 0; font-size: 12px; font-weight: 600; color: var(--muted);
   pointer-events: none; }
 .view svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.view.orbit { touch-action: none; }
 .view.orbit svg { cursor: grab; }
 #empty { grid-column: 1 / -1; background: var(--bg); display: flex; flex-direction: column; align-items: center;
   justify-content: center; color: var(--muted); }
@@ -45,7 +46,8 @@ main { flex: 1; display: flex; min-height: 0; }
 #side .arr:hover td { background: var(--bg); }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
 .err { color: var(--normal); }
-.legend { color: var(--muted); font-size: 12px; }
+.legend { color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+.legend b { color: var(--fg, inherit); font-weight: 600; }
 text { font: 10px system-ui, sans-serif; fill: var(--muted); }
 text.axis { fill: var(--axis); }
 .grid { stroke: var(--grid); stroke-width: 1; }
@@ -68,6 +70,8 @@ text.axis { fill: var(--axis); }
 .view.field svg { cursor: crosshair; }
 .src { fill: var(--bg); stroke: var(--fg); stroke-width: 2; cursor: move; }
 .srcdir { stroke: var(--fg); stroke-width: 1.5; }
+.sweet { fill: none; stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
+.sweet.margin { stroke-dasharray: 4 3; stroke-width: 1; }
 .fieldctl { position: absolute; right: 6px; top: 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
   justify-content: flex-end; max-width: calc(100% - 12px); background: var(--panel); border: 1px solid var(--border);
   border-radius: 4px; padding: 2px 6px; font-size: 12px; opacity: 0.92; }
@@ -76,3 +80,13 @@ text.axis { fill: var(--axis); }
 .fieldinfo { position: absolute; left: 6px; bottom: 18px; background: var(--panel); border: 1px solid var(--border);
   border-radius: 4px; padding: 2px 6px; font-size: 11px; color: var(--muted); pointer-events: none; opacity: 0.92; }
 .view.field h2 { top: 34px; }
+.fieldctl .brk { flex-basis: 100%; height: 0; }
+.fieldctl input:disabled { opacity: 0.4; }
+#views { position: relative; }
+.split { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 5; touch-action: none; }
+.split:hover, .split:active { background: rgba(80, 140, 220, 0.35); }
+#legend summary { cursor: pointer; user-select: none; margin: 12px 0 4px; }
+#legend summary h3 { display: inline; margin: 0; }
+.spk.off { opacity: 0.35; }
+.view.field .spk:not(.off):not(.hi) { stroke: var(--fg); stroke-width: 1.8; }
+.fieldctl .zval { cursor: default; user-select: none; }

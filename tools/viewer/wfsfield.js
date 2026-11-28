@@ -6,7 +6,10 @@
 //   const src = WFSField.source({pos: [0, 4, 0], type: 0});      // wfsmodel.Source fields, camelCase
 //   const p = WFSField.sourceParams(S, src);                      // S = WFSGeom.buildSetup(spec)
 //   WFSField.tap(p, WFSField.speakers(S)[i])                      // [delay_ms, gain]
-//   WFSField.field(S, p, [x, y, z], f)                            // [re, im], without the prefilter
+//   WFSField.field(S, p, [x, y, z], f, null, {mode: 1, a: 0.03})  // [re, im], without the prefilter; optional
+//                                                                  // directivity of the speakers (see below)
+//   const ss = {centre: [0, 0, 0], radius: 0.5, margin: 0.3};     // optional sweet-spot selection
+//   WFSField.aliasingFrequency(S, p, [x, y, z], ss)               // Hz, ray model (wfsmodel.aliasing_frequency)
 (function (root) {
   "use strict";
 
@@ -18,6 +21,43 @@
   const norm = (a) => Math.sqrt(dot(a, a));
   const unit = (a) => { const n = norm(a); return n > 1e-12 ? [a[0] / n, a[1] / n, a[2] / n] : [0, 1, 0]; };
 
+  // ---------------------------------------------------------------- speaker directivity
+  // NOT part of the reference model (tools/wfsmodel.py radiates with ideal monopoles, mode 0, the default):
+  // an optional extra of the viewer to show how real drivers radiate. D(theta) is a function of the angle
+  // theta between the speaker's normal and the direction to the listening point, ka = 2 pi f a / c.
+  //   mode 1  piston of radius a in a baffle: 2 J1(ka sin theta) / (ka sin theta) in front; behind the
+  //           speaker (theta > 90 deg) it is shadowed by 1 / (1 + ka^2) (continuous at 90 deg)
+  //   mode 2  cardioid (1 + cos theta) / 2, independent of frequency
+  const DIR_MONO = 0, DIR_PISTON = 1, DIR_CARDIOID = 2;
+  // 2 J1(z) / z by the polynomial approximations of Abramowitz & Stegun 9.4.4 / 9.4.6 (error < 1e-7);
+  // the same code is in the shader
+  function j1x(z) {
+    z = Math.abs(z);
+    if (z <= 3) {
+      const t = (z * z) / 9;
+      return 1 + t * (-1.1249997 + t * (0.42187146 + t * (-0.07908578 + t * (0.00886638 + t * (-0.00063522 + t * 0.00002218)))));
+    }
+    const u = 3 / z;
+    const f1 = 0.79788456 + u * (0.00000156 + u * (0.01659667 + u * (0.00017105 + u * (-0.00249511 + u * (0.00113653 - u * 0.00020033)))));
+    const th = z - 2.35619449 + u * (0.12499612 + u * (0.0000565 + u * (-0.00637879 + u * (0.00074348 + u * (0.00079824 - u * 0.00029166)))));
+    return (2 * f1 * Math.cos(th)) / (z * Math.sqrt(z));
+  }
+  function directivity(mode, ka, c) {
+    if (mode === DIR_CARDIOID) return 0.5 * (1 + c);
+    if (mode !== DIR_PISTON) return 1;
+    let d = j1x(ka * Math.sqrt(Math.max(1 - c * c, 0)));
+    if (c < 0) d *= 1 + (-c) * (1 / (1 + ka * ka) - 1);
+    return d;
+  }
+
+  // the plane of the sound-field view: axes 0 = xy (z = offset), 1 = xz (y = offset), 2 = yz (x = offset);
+  // a point is origin + u * U + v * V
+  const SLICES = [{ name: "xy", u: 0, v: 1, n: 2 }, { name: "xz", u: 0, v: 2, n: 1 }, { name: "yz", u: 1, v: 2, n: 0 }];
+  function slice(plane, offset) {
+    const d = SLICES[plane], e = (k) => [0, 1, 2].map((i) => (i === k ? 1 : 0));
+    return { origin: e(d.n).map((v) => v * offset), U: e(d.u), V: e(d.v), plane, offset };
+  }
+
   // a source with the defaults of wfsmodel.Source; sigma is the auto type's state (hysteresis)
   function source(o = {}) {
     return Object.assign({ pos: [0, 2, 0], type: TYPE_AUTO, gainDb: 0, rolloffDb: -6.0206, maxamp: 1,
@@ -27,7 +67,10 @@
   // the speakers as the model sees them: unit normal, weight sent to Pd, distance to ref
   function speakers(S) {
     if (S._fieldSpk) return S._fieldSpk;
-    return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)) })));
+    return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)), dx: sp.weight,
+      sub: !!sp.sub, trim: sp.trim || 0, da: sp.dirA == null ? 1 : sp.dirA,
+      pan: sp.sub ? S.subpan || 0 : 0, ref: S.ref,
+      grp: sp.sub ? S.spk.filter((q) => q.sub).map((q) => { const v = sub(q.pos, S.ref), n = norm(v) || 1e-9; return [v[0] / n, v[1] / n, v[2] / n]; }) : [] })));
   }
 
   function hullDistance(S, p) {
@@ -40,19 +83,20 @@
     return S.dim ? 2 * klo : 2 * Math.sqrt(TWO_PI * klo);
   }
 
-  // the 14-element list wfs.src~ sends to the voice (wfsmodel.source_params; flo = 100 Hz as in the tests)
+  // the 16-element list wfs.src~ sends to the voice (wfsmodel.source_params; flo = 100 Hz as in the tests):
+  // 0..13 for the array, 14 A (the virtual source's amplitude at ref) and 15 T (its wave front at ref) for the subs
   function sourceParams(S, s) {
     const K = 1000 / S.c, level = 10 ** (s.gainDb / 20) * (s.on ? 1 : 0), C = wfsConstant(S);
     if (s.type === TYPE_PLANE) {
       const v = sub(S.ref, s.pos), n = Math.max(norm(v), 1e-6), u = [v[0] / n, v[1] / n, v[2] / n];
-      return [0, u[0], u[1], u[2], C * level, 0, 0, 0, 0, S.fsoft, K, S.d0 - K * dot(u, S.ref), S.dim, S.rmin];
+      return [0, u[0], u[1], u[2], C * level, 0, 0, 0, 0, S.fsoft, K, S.d0 - K * dot(u, S.ref), S.dim, S.rmin, level, S.d0];
     }
     if (s.type === TYPE_POINT) s.sigma = 1;
     else if (s.type === TYPE_FOCUS) s.sigma = -1;
     else {
       const hd = hullDistance(S, s.pos);
       if (hd > S.hyst) s.sigma = -1;
-      else if (hd < -S.hyst) s.sigma = 1;
+      else if (hd < 0) s.sigma = 1; // band on the inside only (see source_params in wfsmodel.py)
     }
     const R = norm(sub(s.pos, S.ref)), alpha = s.rolloffDb / DB_PER_DOUBLING, Rm = Math.max(s.maxamp, 0.01);
     const G = C * level * Math.max(R, 0.1) * (Math.max(R, Rm) / Rm) ** alpha;
@@ -62,11 +106,32 @@
       F = n > 1e-3 ? [v[0] / n, v[1] / n, v[2] / n] : [0, 1, 0];
     }
     const FC = Math.cos(((Math.min(Math.max(s.focuswidth, 0), 360) * Math.PI) / 180) / 2);
-    return [s.sigma, s.pos[0], s.pos[1], s.pos[2], G, F[0], F[1], F[2], FC, S.fsoft, K, S.d0, S.dim, S.rmin];
+    return [s.sigma, s.pos[0], s.pos[1], s.pos[2], G, F[0], F[1], F[2], FC, S.fsoft, K, S.d0, S.dim, S.rmin,
+      G / (C * Math.max(R, 0.1)), S.d0 + K * R];
+  }
+
+  // direction-dependent weight of a sub for this source (wfsmodel.sub_weight, where the reasoning is)
+  function subWeight(p, sp) {
+    if (!(sp.pan > 0) || !sp.grp.length) return 1;
+    let d, b;
+    if (p[0] === 0) { d = [-p[1], -p[2], -p[3]]; b = sp.pan; }
+    else {
+      const v = [p[1] - sp.ref[0], p[2] - sp.ref[1], p[3] - sp.ref[2]], R = norm(v);
+      d = R > 1e-9 ? [v[0] / R, v[1] / R, v[2] / R] : [0, 0, 0];
+      b = sp.pan * Math.min(R / 0.5, 1);
+    }
+    const w = (u) => Math.max(0, 1 - b + b * (u[0] * d[0] + u[1] * d[1] + u[2] * d[2]));
+    const tot = sp.grp.reduce((a, u) => a + w(u), 0);
+    if (tot <= 1e-9) return 1;
+    const r = sp.r2 || 1e-9;
+    return (sp.grp.length * w([(sp.pos[0] - sp.ref[0]) / r, (sp.pos[1] - sp.ref[1]) / r, (sp.pos[2] - sp.ref[2]) / r])) / tot;
   }
 
   // [delay_ms, gain] of one tap (wfsmodel.tap, i.e. the [expr]s in [pd calc] of wfs.mcvoice~)
   function tap(p, sp) {
+    // subwoofers (wfsmodel.sub_tap): every sub plays every source, so that it reaches ref with the wave front
+    // (at T) and all subs together give the amplitude A there
+    if (sp.sub) return [p[15] - p[10] * sp.r2 + sp.trim, p[14] * 4 * Math.PI * sp.r2 * sp.w * subWeight(p, sp)];
     const [sig, X, Y, Z, G, FX, FY, FZ, FC, FS, K, D0, dim, rmin] = p;
     const [x0, y0, z0] = sp.pos, [nx, ny, nz] = sp.n, w = sp.w, r2 = sp.r2;
     if (sig === 0) {
@@ -87,28 +152,126 @@
     return [delay, G * w * ceff * phi * wf];
   }
 
-  // per speaker: position and the complex amplitude a * exp(-j w (delay - d0)) / (4 pi), for frequency f
-  function coefficients(S, p, f, Arr = Float32Array) {
-    const sp = speakers(S), out = new Arr(sp.length * 8);
+  // ---------------------------------------------------------------- aliasing (ray model) and sweet spot
+  // port of propagation(), sweet_window(), gains() and aliasing_frequency() in tools/wfsmodel.py; the
+  // reasoning (ray model of Winter et al., the selection criterion, the taper, the limits) is written down
+  // there and not repeated here.  In short: speaker x0 contributes aliasing to x above
+  // c / (dx |<kS(x0) - kG(x - x0), t>|), the aliasing frequency at x is the minimum over the active speakers,
+  // and the sweet spot keeps the speakers whose ray (x0, kS) passes the target area.
+  // tools/viewer/fieldtest.js checks these functions against the python reference.
+  const hunit = (v) => { const n = Math.hypot(v[0], v[1]); return n > 1e-12 ? [v[0] / n, v[1] / n, 0] : [0, 0, 0]; };
+  // horizontal propagation direction of the virtual field at the speaker
+  function propagation(p, sp) {
+    const sig = p[0];
+    if (sig === 0) return hunit([p[1], p[2], p[3]]);
+    return hunit([sig * (sp.pos[0] - p[1]), sig * (sp.pos[1] - p[2]), 0]);
+  }
+  // selection gain: the larger of the ray term (1 if the speaker's ray passes within radius of the centre,
+  // pointing towards it) and the near term (1 if the speaker is within radius of the virtual source, not for
+  // plane waves: there the ray direction means nothing, see sweet_window in wfsmodel.py); each with a cosine
+  // taper over the margin, else 0
+  function sweetWindow(p, sp, ss) {
+    if (!ss || !(ss.radius > 0) || sp.sub) return 1; // the subs are not selected
+    const taper = (d) => { const e = (d - ss.radius) / Math.max(ss.margin, 1e-9); return e <= 0 ? 1 : e >= 1 ? 0 : Math.cos(0.5 * Math.PI * e) ** 2; };
+    const k = propagation(p, sp), vx = ss.centre[0] - sp.pos[0], vy = ss.centre[1] - sp.pos[1];
+    const ray = vx * k[0] + vy * k[1] > 0 ? taper(Math.abs(vx * k[1] - vy * k[0])) : 0;
+    const near = p[0] !== 0 ? taper(Math.hypot(sp.pos[0] - p[1], sp.pos[1] - p[2])) : 0;
+    return Math.max(ray, near);
+  }
+  function gains(S, p, ss) { return speakers(S).map((sp) => tap(p, sp)[1] * sweetWindow(p, sp, ss)); }
+  // the speakers that count for aliasing: |gain| above gmin x the largest (why: see aliasing_frequency in
+  // wfsmodel.py).  Computed once per source on the CPU, so the shader only reads a flag (dx = 0: inactive).
+  function activeMask(S, p, ss, gmin = 1e-3) {
+    const sp = speakers(S), g = gains(S, p, ss).map(Math.abs), gmax = Math.max(0, ...g.filter((a, i) => !sp[i].sub));
+    return g.map((a, i) => !sp[i].sub && a !== 0 && a > gmin * gmax); // the subs play below the crossover only
+  }
+  function aliasingFrequency(S, p, x, ss, gmin = 1e-3) {
+    if (S.dim) return NaN;
+    const sp = speakers(S), act = activeMask(S, p, ss, gmin);
+    let f = Infinity;
     sp.forEach((s, i) => {
-      const [d, a] = tap(p, s), ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI);
-      out.set([s.pos[0], s.pos[1], s.pos[2], 0], 4 * i);
-      out.set([A * Math.cos(ph), A * Math.sin(ph), 0, 0], 4 * (sp.length + i));
+      if (!act[i]) return;
+      const k = propagation(p, s), kg = hunit([x[0] - s.pos[0], x[1] - s.pos[1], 0]), t = hunit([-s.n[1], s.n[0], 0]);
+      const den = Math.abs((k[0] - kg[0]) * t[0] + (k[1] - kg[1]) * t[1]) * (s.dx || s.w);
+      if (den > 1e-12) f = Math.min(f, S.c / den);
     });
-    return out; // rows: positions, coefficients (the layout of the renderer's texture)
+    return f;
   }
 
-  // monochromatic pressure at x synthesised by monopole speakers (wfsmodel.field without the prefilter,
-  // which is the same complex factor everywhere)
-  function field(S, p, x, f, coef) {
-    const k = (TWO_PI * f) / S.c, n = S.spk.length;
-    coef = coef || coefficients(S, p, f, Float64Array);
+  // ---------------------------------------------------------------- filters (wfsmodel.py)
+  // the prefilter and the Linkwitz-Riley crossover as biquads [fb1, fb2, ff1, ff2, ff3] (Pd biquad~), and
+  // their complex response at f
+  function prefilterSections(pf, flo, fhi, sr) {
+    const e = (f) => Math.exp((-TWO_PI * f) / sr), rho = (fhi / flo) ** (1 / 16), out = [];
+    for (let b = 0; b < 4; b++) {
+      let z1 = 0, p1 = 0, z2 = 0, p2 = 0;
+      if (pf === 1) { z1 = e(flo * rho ** (4 * b)); p1 = e(flo * rho ** (4 * b + 1)); z2 = e(flo * rho ** (4 * b + 2)); p2 = e(flo * rho ** (4 * b + 3)); }
+      else if (pf === 2 && b === 0) { z1 = e(flo); p1 = e(fhi); }
+      const g = ((1 - p1) * (1 - p2)) / ((1 - z1) * (1 - z2));
+      out.push([p1 + p2, -p1 * p2, g, -g * (z1 + z2), g * z1 * z2]);
+    }
+    return out;
+  }
+  function crossoverSections(f, sr, high) {
+    const w = (TWO_PI * f) / sr, cw = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al;
+    const b = high ? [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2] : [(1 - cw) / 2, 1 - cw, (1 - cw) / 2];
+    const sec = [(2 * cw) / a0, -(1 - al) / a0, b[0] / a0, b[1] / a0, b[2] / a0];
+    return [sec, sec.slice()];
+  }
+  function biquadResponse(secs, f, sr) {
+    const zr = Math.cos((TWO_PI * f) / sr), zi = -Math.sin((TWO_PI * f) / sr); // z^-1
+    const z2r = zr * zr - zi * zi, z2i = 2 * zr * zi;
+    let hr = 1, hi = 0;
+    for (const [fb1, fb2, ff1, ff2, ff3] of secs) {
+      const nr = ff1 + ff2 * zr + ff3 * z2r, ni = ff2 * zi + ff3 * z2i;
+      const dr = 1 - fb1 * zr - fb2 * z2r, di = -fb1 * zi - fb2 * z2i, dd = dr * dr + di * di;
+      const qr = (nr * dr + ni * di) / dd, qi = (ni * dr - nr * di) / dd;
+      [hr, hi] = [hr * qr - hi * qi, hr * qi + hi * qr];
+    }
+    return [hr, hi];
+  }
+  // the filters per band at f: without subs none (the prefilter is the same factor everywhere and left out);
+  // with subs (S.xover) the array gets prefilter x high pass and the subs the low pass, as in wfsmodel.field
+  function bandFactors(S, f, sr = 48000) {
+    if (!S.xover) return [[1, 0], [0, 0]];
+    const pf = biquadResponse(prefilterSections(S.pf[0], S.pf[1], S.pf[2], sr), f, sr);
+    const hp = biquadResponse(crossoverSections(S.xover, sr, true), f, sr);
+    return [[pf[0] * hp[0] - pf[1] * hp[1], pf[0] * hp[1] + pf[1] * hp[0]], biquadResponse(crossoverSections(S.xover, sr, false), f, sr)];
+  }
+
+  // per speaker: position and the complex amplitude H a exp(-j w (delay - d0)) / (4 pi), for frequency f
+  // with the optional sweet-spot selection ss (H: the band's filters, see bandFactors)
+  function coefficients(S, p, f, Arr = Float32Array, ss = null) {
+    const sp = speakers(S), n = sp.length, out = new Arr(n * 16), act = activeMask(S, p, ss), H = bandFactors(S, f);
+    sp.forEach((s, i) => {
+      const [d, a0] = tap(p, s), a = a0 * sweetWindow(p, s, ss);
+      const ph = (-TWO_PI * f * (d - S.d0)) / 1000, A = a / (4 * Math.PI), k = propagation(p, s), h = H[s.sub ? 1 : 0];
+      const cr = A * Math.cos(ph), ci = A * Math.sin(ph);
+      out.set([s.pos[0], s.pos[1], s.pos[2], 0], 4 * i);
+      out.set([cr * h[0] - ci * h[1], cr * h[1] + ci * h[0], 0, 0], 4 * (n + i));
+      // w: 0 an array speaker (the viewer's optional directivity), 1 + a a sub with its own pattern a + (1 - a) cos
+      out.set([s.n[0], s.n[1], s.n[2], s.sub ? 1 + s.da : 0], 4 * (2 * n + i));
+      out.set([k[0], k[1], act[i] ? s.dx || s.w : 0, 0], 4 * (3 * n + i));
+    });
+    return out; // rows: positions, coefficients, normals, aliasing (kS, dx or 0 if inactive): the renderer's texture
+  }
+
+  // monochromatic pressure at x synthesised by monopole speakers (wfsmodel.field; without subs without the
+  // prefilter, which is then the same complex factor everywhere)
+  function field(S, p, x, f, coef, dir, ss) {
+    const k = (TWO_PI * f) / S.c, n = S.spk.length, dm = dir ? dir.mode : 0, ka = dir ? k * dir.a : 0;
+    coef = coef || coefficients(S, p, f, Float64Array, ss);
     let re = 0, im = 0;
     for (let i = 0; i < n; i++) {
       const ar = coef[4 * (n + i)], ai = coef[4 * (n + i) + 1];
       if (ar === 0 && ai === 0) continue;
-      const rr = Math.max(Math.hypot(x[0] - coef[4 * i], x[1] - coef[4 * i + 1], x[2] - coef[4 * i + 2]), 1e-6);
-      const c = Math.cos(-k * rr) / rr, s = Math.sin(-k * rr) / rr;
+      const dx = x[0] - coef[4 * i], dy = x[1] - coef[4 * i + 1], dz = x[2] - coef[4 * i + 2];
+      const rr = Math.max(Math.hypot(dx, dy, dz), 1e-6);
+      let D = 1;
+      const q = 4 * (2 * n + i), sa = coef[q + 3] - 1, cs = (dx * coef[q] + dy * coef[q + 1] + dz * coef[q + 2]) / rr;
+      if (sa >= 0) D = sa + (1 - sa) * cs; // a sub: its pattern (wfsmodel.field)
+      else if (dm) D = directivity(dm, ka, cs);
+      const c = (D * Math.cos(-k * rr)) / rr, s = (D * Math.sin(-k * rr)) / rr;
       re += ar * c - ai * s; im += ar * s + ai * c;
     }
     return [re, im];
@@ -131,17 +294,39 @@ void main() { vUV = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
   const FS = `#version 300 es
 precision highp float;
 in vec2 vUV; out vec4 outColor;
-uniform sampler2D uSpk;      // row 0: positions, row 1: complex coefficients
+uniform sampler2D uSpk;      // row 0: positions, row 1: complex coefficients, row 2: normals, row 3: aliasing
 uniform int uN;
-uniform vec4 uRect;          // world x at left/right, y at bottom/top
-uniform float uZ, uK;
-uniform vec2 uNorm;          // 1 / p(ref) (complex)
-uniform vec2 uINorm;         // 1 / ideal(ref)
+uniform vec4 uRect;          // u at left/right, v at bottom/top of the view
+uniform vec3 uOrg, uU, uV;   // the slice: point = uOrg + u uU + v uV
+uniform float uK;
+uniform int uDir;            // 0 monopole, 1 piston, 2 cardioid (see directivity() in JS)
+uniform float uA;            // piston radius [m]
+uniform vec2 uNorm;          // field -> RMS 1 over the listening area, real at ref (see normalisation())
+uniform vec2 uINorm;         // wanted field -> least-squares fit to the normalised field over the area
 uniform vec4 uIdeal;         // sigma, then source position (sigma != 0) or propagation direction
 uniform vec2 uPhase;         // exp(j w t) for the animation
-uniform int uMode;           // 0 pressure, 1 level, 2 error
+uniform int uMode;           // 0 pressure, 1 level, 2 error, 3 aliasing frequency
+uniform float uC;            // speed of sound
+uniform float uF;            // frequency (the line in the aliasing map)
 uniform vec3 uMid;           // background colour (middle of the pressure scale)
 vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+float j1x(float z) {         // 2 J1(z) / z, Abramowitz & Stegun 9.4.4 / 9.4.6
+  z = abs(z);
+  if (z <= 3.0) {
+    float t = z * z / 9.0;
+    return 1.0 + t * (-1.1249997 + t * (0.42187146 + t * (-0.07908578 + t * (0.00886638 + t * (-0.00063522 + t * 0.00002218)))));
+  }
+  float u = 3.0 / z;
+  float f1 = 0.79788456 + u * (0.00000156 + u * (0.01659667 + u * (0.00017105 + u * (-0.00249511 + u * (0.00113653 - u * 0.00020033)))));
+  float th = z - 2.35619449 + u * (0.12499612 + u * (0.0000565 + u * (-0.00637879 + u * (0.00074348 + u * (0.00079824 - u * 0.00029166)))));
+  return 2.0 * f1 * cos(th) / (z * sqrt(z));
+}
+float directivity(float ka, float c) {
+  if (uDir == 2) return 0.5 * (1.0 + c);
+  float d = j1x(ka * sqrt(max(1.0 - c * c, 0.0)));
+  if (c < 0.0) d *= 1.0 + (-c) * (1.0 / (1.0 + ka * ka) - 1.0);
+  return d;
+}
 vec3 seq(float t) {          // perceptual sequential map (viridis-like)
   t = clamp(t, 0.0, 1.0);
   const vec3 c0 = vec3(0.2777, 0.0054, 0.3341), c1 = vec3(0.1051, 1.4046, 1.3846), c2 = vec3(-0.3309, 0.2148, 0.0951),
@@ -150,23 +335,55 @@ vec3 seq(float t) {          // perceptual sequential map (viridis-like)
   return c0 + t * (c1 + t * (c2 + t * (c3 + t * (c4 + t * (c5 + t * c6)))));
 }
 void main() {
-  vec3 x = vec3(mix(uRect.x, uRect.y, vUV.x), mix(uRect.z, uRect.w, vUV.y), uZ);
+  vec3 x = uOrg + mix(uRect.x, uRect.y, vUV.x) * uU + mix(uRect.z, uRect.w, vUV.y) * uV;
+  if (uMode == 3) {
+    // aliasing frequency, the same formula as aliasingFrequency() (wfsmodel.aliasing_frequency): per pixel
+    // the minimum of c / (dx |<kS - kG, t>|) over the active speakers; row 3 of the texture holds kS (xy)
+    // and dx (0 = inactive).  Horizontal model: only x.xy is used, so it means something in the xy slice.
+    // Colour: log scale 100 Hz (dark) .. 20 kHz (bright); white line: f_al = the chosen frequency, i.e.
+    // the border of the aliased region at that frequency (fwidth keeps the line about 2 pixels wide); the
+    // region itself is hatched.
+    float fal = 1e9;
+    for (int i = 0; i < uN; i++) {
+      vec4 q = texelFetch(uSpk, ivec2(i, 3), 0);
+      if (q.z <= 0.0) continue;
+      vec2 s = texelFetch(uSpk, ivec2(i, 0), 0).xy, n = texelFetch(uSpk, ivec2(i, 2), 0).xy;
+      vec2 d = x.xy - s;
+      float l = length(d), ln = length(n);
+      if (l < 1e-6 || ln < 1e-6) continue;
+      vec2 t = vec2(-n.y, n.x) / ln;
+      float den = abs(dot(q.xy - d / l, t)) * q.z;
+      if (den > 1e-9) fal = min(fal, uC / den);
+    }
+    float lf = log(fal), w = max(fwidth(lf), 1e-4);
+    vec3 col = seq(log(fal / 100.0) / log(200.0));
+    // the aliased region (f_al < the chosen frequency): diagonal white hatching, 2 of every 8 pixels, in screen
+    // space so it keeps its width when zooming
+    if (fal < uF && mod(gl_FragCoord.x + gl_FragCoord.y, 8.0) < 2.0) col = mix(col, vec3(1.0), 0.55);
+    if (abs(lf - log(uF)) < 1.2 * w) col = vec3(1.0);
+    outColor = vec4(col, 1.0);
+    return;
+  }
   vec2 p = vec2(0.0);
   for (int i = 0; i < uN; i++) {
     vec3 s = texelFetch(uSpk, ivec2(i, 0), 0).xyz;
     vec2 a = texelFetch(uSpk, ivec2(i, 1), 0).xy;
     float r = max(distance(x, s), 1e-3);
     float ph = -uK * r;
-    p += cmul(a, vec2(cos(ph), sin(ph))) / r;
+    float D = 1.0;
+    vec4 nq = texelFetch(uSpk, ivec2(i, 2), 0);
+    if (nq.w > 0.5) D = (nq.w - 1.0) + (2.0 - nq.w) * dot(x - s, nq.xyz) / r;   // a sub: a + (1 - a) cos, a = w - 1
+    else if (uDir != 0) D = directivity(uK * uA, dot(x - s, nq.xyz) / r);
+    p += D * cmul(a, vec2(cos(ph), sin(ph))) / r;
   }
   p = cmul(p, uNorm);
   vec3 col;
   if (uMode == 0) {
-    float v = clamp(dot(p, uPhase) / 1.5, -1.0, 1.0);   // Re(p exp(jwt)), +-1.5 x |p(ref)|
+    float v = clamp(dot(p, uPhase) / 1.5, -1.0, 1.0);   // Re(p exp(jwt)), +-1.5 x the RMS over the area
     vec3 pos = vec3(0.80, 0.16, 0.13), neg = vec3(0.13, 0.38, 0.80);
     col = mix(uMid, v > 0.0 ? pos : neg, pow(abs(v), 0.8));
   } else if (uMode == 1) {
-    float db = 20.0 * log(max(length(p), 1e-6)) / log(10.0);   // -30 .. +10 dB re ref
+    float db = 20.0 * log(max(length(p), 1e-6)) / log(10.0);   // -30 .. +10 dB re the RMS over the area
     col = seq((db + 30.0) / 40.0);
   } else {
     float r, ph;
@@ -178,6 +395,49 @@ void main() {
   }
   outColor = vec4(col, 1.0);
 }`;
+
+  // Normalisation of the shown field.  Normalising at the single point ref made the picture jump when the
+  // source moves: ref may sit in an interference dip (above the aliasing frequency, or behind a focus), and the
+  // 2.5D level falls off from the array, so the same |p(ref)| = 1 means a different level everywhere else
+  // (modules8: the RMS over the listening area is 1.6 .. 7.4 dB above |p(ref)|, depending on the source).
+  // Instead:
+  // * the field is scaled so that its RMS over the listening area is 1 (points inside the hull, at the height
+  //   of ref, on a grid of ~20 x 20; without a hull: ref alone), its phase so that it is real at ref (only
+  //   matters for the still picture);
+  // * the wanted field q is fitted to it over the same points: alpha = sum(p conj(q)) / sum(|q|^2), the
+  //   least-squares complex factor, so the error |p - alpha q| does not depend on one point either.
+  function areaPoints(S) {
+    if (S._areaPts) return S._areaPts;
+    const pts = [];
+    if (S.planes.length) {
+      const xs = S.spk.map((s) => s.pos[0]), ys = S.spk.map((s) => s.pos[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const st = Math.max(x1 - x0, y1 - y0, 0.1) / 20;
+      for (let y = y0 + st / 2; y < y1; y += st)
+        for (let x = x0 + st / 2; x < x1; x += st) {
+          const q = [x, y, S.ref[2]];
+          if (hullDistance(S, q) > 0) pts.push(q);
+        }
+    }
+    if (!pts.length) pts.push(S.ref.slice());
+    return (S._areaPts = pts);
+  }
+  function normalisation(S, params, f, coef, dir) {
+    const pts = areaPoints(S);
+    let e = 0, pq = [0, 0], qq = 0;
+    const P = pts.map((x) => field(S, params, x, f, coef, dir));
+    P.forEach((v) => { e += v[0] * v[0] + v[1] * v[1]; });
+    const rms = Math.sqrt(e / pts.length) || 1e-30;
+    const pr = field(S, params, S.ref, f, coef, dir), ar = Math.hypot(pr[0], pr[1]);
+    const norm = ar > 1e-30 ? [pr[0] / ar / rms, -pr[1] / ar / rms] : [1 / rms, 0]; // conj(phase) / rms
+    pts.forEach((x, i) => {
+      const p = cmulj(P[i], norm), q = ideal(S, params, x, f);
+      pq = [pq[0] + p[0] * q[0] + p[1] * q[1], pq[1] + p[1] * q[0] - p[0] * q[1]]; // p conj(q)
+      qq += q[0] * q[0] + q[1] * q[1];
+    });
+    return { norm, inorm: [pq[0] / (qq || 1e-30), pq[1] / (qq || 1e-30)] };
+  }
+  const cmulj = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
 
   function Renderer(canvas) {
     const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
@@ -203,27 +463,34 @@ void main() {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     const U = {};
-    for (const n of ["uSpk", "uN", "uRect", "uZ", "uK", "uNorm", "uINorm", "uIdeal", "uPhase", "uMode", "uMid"])
+    for (const n of ["uSpk", "uN", "uRect", "uOrg", "uU", "uV", "uDir", "uA", "uK", "uNorm", "uINorm", "uIdeal", "uPhase", "uMode", "uMid", "uC", "uF"])
       U[n] = gl.getUniformLocation(prog, n);
     gl.uniform1i(U.uSpk, 0);
     let ctx = null;
 
-    // o: {S, params, f, rect: [x0, x1, y0, y1], z, mode: 0|1|2, mid: [r, g, b]}
+    // o: {S, params, f, rect: [u0, u1, v0, v1], slice: slice(plane, offset), dir: {mode, a}, mode: 0..3,
+    //     mid: [r, g, b], ss: sweet spot or null}
     function set(o) {
-      const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f);
+      const S = o.S, n = S.spk.length, coef = coefficients(S, o.params, o.f, Float32Array, o.ss);
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 2, 0, gl.RGBA, gl.FLOAT, coef);
-      const xr = S.ref, pr = field(S, o.params, xr, o.f, coef), qr = ideal(S, o.params, xr, o.f);
-      ctx = Object.assign({}, o, { coef, norm: cdiv([1, 0], pr), inorm: cdiv([1, 0], qr), k: (TWO_PI * o.f) / S.c });
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n, 4, 0, gl.RGBA, gl.FLOAT, coef);
+      const dir = o.dir || { mode: 0, a: 0 };
+      ctx = Object.assign({}, o, { dir, coef, k: (TWO_PI * o.f) / S.c }, normalisation(S, o.params, o.f, coef, dir));
       gl.uniform1i(U.uN, n);
       gl.uniform4f(U.uRect, ...o.rect);
-      gl.uniform1f(U.uZ, o.z);
+      gl.uniform3f(U.uOrg, ...o.slice.origin);
+      gl.uniform3f(U.uU, ...o.slice.U);
+      gl.uniform3f(U.uV, ...o.slice.V);
+      gl.uniform1i(U.uDir, dir.mode);
+      gl.uniform1f(U.uA, dir.a);
       gl.uniform1f(U.uK, ctx.k);
       gl.uniform2f(U.uNorm, ...ctx.norm);
       gl.uniform2f(U.uINorm, ...ctx.inorm);
       gl.uniform4f(U.uIdeal, o.params[0], o.params[1], o.params[2], o.params[3]);
       gl.uniform1i(U.uMode, o.mode);
       gl.uniform3f(U.uMid, ...o.mid);
+      gl.uniform1f(U.uC, S.c);
+      gl.uniform1f(U.uF, o.f);
     }
     // phase: w t of the animation (pressure mode)
     function draw(phase = 0) {
@@ -232,19 +499,19 @@ void main() {
       gl.uniform2f(U.uPhase, Math.cos(phase), -Math.sin(phase));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    // level re p(ref) [dB] and error re the wanted field [dB] at x (CPU, for the readout)
+    // level re the area RMS [dB] and error re the fitted wanted field [dB] at x (CPU, for the readout)
     function probe(x) {
       if (!ctx) return null;
-      const p = cdiv(field(ctx.S, ctx.params, x, ctx.f, ctx.coef), cdiv([1, 0], ctx.norm));
+      const p = cdiv(field(ctx.S, ctx.params, x, ctx.f, ctx.coef, ctx.dir), cdiv([1, 0], ctx.norm));
       const q = ideal(ctx.S, ctx.params, x, ctx.f);
       const qn = [q[0] * ctx.inorm[0] - q[1] * ctx.inorm[1], q[0] * ctx.inorm[1] + q[1] * ctx.inorm[0]];
       const db = (v) => 20 * Math.log10(Math.max(Math.hypot(v[0], v[1]), 1e-6));
-      return { level: db(p), error: db([p[0] - qn[0], p[1] - qn[1]]) };
+      return { level: db(p), error: db([p[0] - qn[0], p[1] - qn[1]]), fal: aliasingFrequency(ctx.S, ctx.params, x, ctx.ss) };
     }
     return { set, draw, probe };
   }
 
-  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, source, speakers, sourceParams, tap, coefficients, field, ideal, Renderer };
+  const api = { TYPE_AUTO, TYPE_POINT, TYPE_FOCUS, TYPE_PLANE, DIR_MONO, DIR_PISTON, DIR_CARDIOID, SLICES, slice, j1x, directivity, source, speakers, sourceParams, tap, propagation, sweetWindow, gains, activeMask, aliasingFrequency, prefilterSections, crossoverSections, biquadResponse, bandFactors, coefficients, field, ideal, areaPoints, normalisation, Renderer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.WFSField = api;
 })(this);

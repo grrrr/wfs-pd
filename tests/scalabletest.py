@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wfsgen  # noqa: E402
+import wfsmodel as M  # noqa: E402
 from pdpatch import Patch  # noqa: E402
 from pdtest import PD, SR, model, read_wav_float, recorder  # noqa: E402
 
@@ -47,6 +48,12 @@ def main():
     rng = [int(v) for v in os.environ.get("WFS_SPKRANGE", "").split()]
     sp0, nspk = (rng[0], min(rng[1], nspk - rng[0])) if rng else (0, nspk)
     pos0 = (0.3, 5.0, 0.0)
+    # WFS_SWEET="cx cy r margin": the sweet-spot selection on (system messages; with wfs.pdsystem~ they must reach
+    # every sub-process).  WFS_SWEET_EARLY=1: sent before the load, which rebuilds the engine (wfs.pdsystem~
+    # starts new sub-processes and must send them the stored state again)
+    sweet = [float(v) for v in os.environ.get("WFS_SWEET", "").split()]
+    pre = [f"sweet {' '.join('%g' % v for v in sweet)}", "sweet on 1"] if sweet else []
+    early = bool(os.environ.get("WFS_SWEET_EARLY"))
     p = Patch()
     engine = "wfs~" if top else "wfs.pdsystem~" if pdm else "wfs.mcsystem~"
     procs = f" {os.environ['WFS_PD_PROCS']}" if pdm and os.environ.get("WFS_PD_PROCS") else ""  # processes
@@ -54,7 +61,7 @@ def main():
         procs = " 2"                # [wfs~] needs the processes argument to take wfs.pdsystem~
     sysm = p.obj(10, 100, f"{engine} sa 3 4 400{procs}")  # system under test; wrong nspk on purpose
     lb = p.obj(10, 10, "loadbang")
-    m = p.msg(10, 40, (f"spkrange {sp0} {nspk}, " if rng else "")
+    m = p.msg(10, 40, "".join(x + ", " for x in pre if early) + (f"spkrange {sp0} {nspk}, " if rng else "")
               + ("load setup.json" if use_json else "load setup.wfs.txt"))  # relative to this patch
     p.connect(lb, 0, m, 0)
     p.connect(m, 0, sysm, 0)
@@ -75,7 +82,7 @@ def main():
     # the source under test (WFS_TEST_SRC, default 0; with wfs.pdsystem~ on 2 processes 0/1 run in group 0,
     # 2 in group 1); the other two get audio too but are switched off
     act = int(os.environ.get("WFS_TEST_SRC", "0"))
-    m2 = p.msg(300, 40, ", ".join([f"src {act} pos %g %g %g" % pos0]
+    m2 = p.msg(300, 40, ", ".join((pre if not early else []) + [f"src {act} pos %g %g %g" % pos0]
                                   + [f"src {i} pos -0.5 1.5 0, src {i} on 0" for i in range(3) if i != act]))
     p.connect(d, 0, m2, 0)
     p.connect(m2, 0, sysm, 0)
@@ -116,7 +123,7 @@ def main():
     ref = parts[0][:n, -1]
     x = np.concatenate([q[:n, :-1] for q in parts], axis=1).astype(float)
     t0 = int(np.argmax(np.abs(ref)))
-    _, exp = model(S, dict(pos=pos0))
+    _, exp = model(S, dict(pos=pos0, sweet=tuple(sweet)) if sweet else dict(pos=pos0))
     exp = exp[sp0:sp0 + nspk]
     gmax = max(abs(g) for _, g in exp)
     offs, wg = [], 0.0
@@ -132,7 +139,14 @@ def main():
     blk = 64 / SR * 1000
     ok = (x.shape[1] == nspk and wg < 2e-3 and np.ptp(offs) < 0.05
           and abs(offs.mean() / blk - round(offs.mean() / blk)) < 0.05 and np.all(np.isfinite(x)))
-    print(f"{'PASS' if ok else 'FAIL'} scalable{tag}{' json' if use_json else ''} {setup}: {x.shape[1]} speakers after rebuild, max|dgain|={wg:.1e} (rel), "
+    if S["xover"]:
+        # with subwoofers the taps are band-filtered (crossover): compare in the frequency domain instead
+        from subpdtest import compare
+        ss = M.SweetSpot((sweet[0], sweet[1], 0.0), sweet[2], sweet[3]) if sweet else None
+        (worst, blocks, j), _, _ = compare(S, ref, x, dict(pos=pos0), sp0, ss)
+        ok = x.shape[1] == nspk and worst < 1e-2 and np.all(np.isfinite(x))
+        wg, offs = worst, np.array([blocks * blk])
+    print(f"{'PASS' if ok else 'FAIL'} scalable{tag}{' json' if use_json else ''}{(' sweet early' if early else ' sweet') if sweet else ''} {setup}: {x.shape[1]} speakers after rebuild, max|dgain|={wg:.1e} (rel), "
           f"delay offset {offs.mean():.3f} ms (= {offs.mean() / blk:.2f} blocks, spread {np.ptp(offs):.4f} ms)")
     for ln in msgs[:15]:
         print("   pd:", ln)

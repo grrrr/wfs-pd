@@ -113,13 +113,15 @@ by sources over 2 processes 63 % / 163 %, over 4 processes 74 % / 239 %. Speaker
 ### Per source (`wfs.src~`)
 
 ```
-inlet~ -> wfs.prefilter~ -> lop~ (air damping) -> outlet~ (-> tapmatrix~ input i)
+inlet~ -> wfs.xover~ -> high: wfs.prefilter~ -> lop~ (air damping) -> outlet~ (-> tapmatrix~ input i)
+                     -> low (subwoofers; off without them) -> right outlet~ (-> the second tapmatrix~)
 control -> state [pack] (30 values) -> pass 1: hull distance, normal/focused decision (hysteresis)
                                     -> pass 2: one list per update  [s <ns>-<i>-tap]
 ```
 
 All source-level math (distance law, focus direction, plane-wave direction, normalisation constant)
-happens once per update in `[expr]`s fed by the state list. The voice receives a single 14-element list.
+happens once per update in `[expr]`s fed by the state list. The voice receives a single 16-element list
+(14 for the array, A and T for the subwoofers).
 
 ### Per source × speaker (`[pd calc]` in `wfs.mcvoice~`)
 
@@ -164,7 +166,9 @@ These are implemented identically in `tools/wfsmodel.py` (the reference) and the
   on or near the array audible on the nearest speakers (≈ ±2.5 dB level error with rmin ≈ 2 × spacing).
 * **Overlap area**: in the "wrong" half space the delay is continued as σ(2l − r), where l is the lateral
   distance (the WFSCollider trick). Delays stay continuous while a source crosses the array, and the
-  normal/focused switch happens with hysteresis away from the array.
+  normal/focused switch has its hysteresis band on the inside of the array: focused only once the source
+  is `hyst` inside, normal as soon as it is outside (a focused source behind the array has no speaker in
+  front of it and would be silent).
 * **Focused sources**: the active speakers lie behind the source, as seen along the focus direction F
   (default: towards xref). The window is clip((⟨xs − x0, F⟩/r − cos(width/2)) / fsoft, 0, 1).
 
@@ -242,17 +246,111 @@ trixie's arm64 build.
 
 1. Better fractional delay (e.g. windowed-sinc / Thiran allpass / oversampled Lagrange) in `tapmatrix~`.
 2. Optional dual-reader tap for true normal↔focused and static crossfades (desktop).
-3. Subwoofer management (crossover in `wfs.src~` or per output, sub sends). The 4FE32 modules are
-   LF-limited.
+3. **Subwoofers.** The 4FE32 modules are LF-limited.
+   - *Design* (`sub_tap` in `tools/wfsmodel.py`): not a second WFS array - with one to four subs the WFS
+     selection would often keep none (one sub in front, the source behind) and the aliasing-free band of
+     metre spacings lies below any crossover. Instead a Linkwitz-Riley 4th-order crossover per source (LP + HP
+     = allpass): the high pass goes through the prefilter to the array, the low pass to every sub, with
+     delay `T − r_s / c + trim` and gain `A · 4π r_s · share`, where T and A are the time and amplitude of the
+     virtual wave front at ref (two more elements of the source's parameter list). So every sub arrives at
+     ref with the wave front and the subs together give the source's level there; elsewhere the bands drift
+     apart by the path differences, as in any bass management.
+   - *Step 1, done*: setup format (`"role": "sub"`, `crossover`, `delay`), generator and its ports (pdlua,
+     viewer), model with crossover (`crossover_sections`), viewer (subs drawn as rings, the field with both
+     bands and their filters). `tests/subtest.py`: the crossover sums to an allpass, the subs arrive at ref at T
+     with amplitude A, and at ref the level with subs stays within 2.3 dB of plain WFS from 40 to 400 Hz
+     (modules8sub; the deviation is the 2.5D WFS level at ref against A, no notch at the crossover).
+   - *Directional subs*: `directivity` (first-order pattern a + (1 − a) cos θ, e.g. cardioid) and `facing`. The
+     generator divides each sub's weight by the pattern towards ref, so Pd is unchanged; the model and the
+     viewer radiate with it. modules8sub (cardioid, facing ref) at 40/60/90 Hz: 4–9 dB less outside the array
+     (r 2.6 m), the same inside (`tests/subtest.py`).
+   - *Direction-dependent weights* (`crossover.pan` = b): per source v_s = max(0, 1 − b + b cos φ_s), φ_s the
+     angle between source and sub seen from ref, normalised to N v_s / Σv, so the sum at ref stays A; faded out
+     within 0.5 m of ref. In Pd: `[pd pan]` in `[pd sub]` of `wfs.mcvoice~` (the source direction once per
+     update, Σv over `[text <ns>-subdirs]`, which holds all subs also when `spkrange` / `wfs.pdsystem~` give a
+     process only some of them; per speaker the factor for its own position). Tested with b = 0.5
+     (modules8sub) in `subpdtest.py`, also with a range holding two of the four subs.
+   - *Step 2, done*: Pd. `wfs.xover~` (in `wfs.src~`, before the prefilter) splits every source; `wfs.src~`
+     gets a second `outlet~` (the low band) and its tap list two more elements (A, T). `wfs.config` stages
+     `xover` and `sub` and takes them over at `done` (`<ns>-ssub`, `<ns>-strim`, `[v <ns>-xover]`), so a
+     configuration without them has no subs. In `[pd calc]` of `wfs.mcvoice~`, `[pd sub]` replaces delay and
+     gain of the subs (gain into `$0-gS`, 0 in the array row); `[pd subrow]` sends the same `row`/`jump` with
+     `$0-gS` to `<ns>-tms`. `wfs.mcsystem~` creates a **second `tapmatrix~`** for the low bands (the voices'
+     right outlets, rows from `<ns>-tms`, summed into the same bus) only when the setup has `xover`: the
+     rebuild check after a load compares the number of speakers and the presence of subs. Setups without subs
+     cost nothing extra. The subs stay speakers in the same index space (outputs, `spkrange` with the `sub`
+     lines, the split of `wfs.pdsystem~`). Tests: `tests/subpdtest.py` (every speaker against the model in its
+     band, within 5e-4 of the band's largest gain; switching to a setup without subs), `scalabletest.py
+     modules8sub` (rebuild, `wfs.pdsystem~`, `spkrange`, JSON, sweet spot), `dyntest.py modules8sub`.
 4. Per-segment automatic pausing in the scalable variant (skip taps with zero gain).
 5. Elevation for 2.5D multi-row setups (vertical panning between rows), alongside the full 3D mode.
 6. OSC front end and a GUI (positions, meters via `wfs.mcmon~`), a browser view of the setups.
 7. Multi-machine split: each machine renders a subset of the speakers from the same source stream.
-8. **Sweet-spot-limited secondary-source selection** (local WFS / local sound field synthesis): use only
-   the speakers whose contribution reaches a restricted target area. Inside that area the effective
-   spatial aliasing frequency rises. This fits the existing structure as an extra per-tap window in the
-   gain expr (target centre and radius as globals or per source), next to the focus window. The prefilter's
-   upper corner would then follow the reduced effective spacing.
+8. **Sweet-spot-limited secondary-source selection** (local WFS): use only the speakers that serve a
+   restricted target area (centre `c`, radius `r`, as globals or per source). It raises the aliasing
+   frequency there and can **save CPU** (measured below).
+   - *Why it works* (Winter, Ahrens, Spors, DAGA 2018; Winter, Schultz, Firtha, Spors, IEEE/ACM TASLP 27(6),
+     2019): in the ray model the field at a point x comes from the stationary speaker x0, whose ray
+     (start x0, direction k̂S(x0) = the virtual field's propagation direction there) passes through x. The
+     aliasing frequency at x is `f_al(x) = min over the active x0 of c / (Δx · |k̂S,t(x0) − k̂G,t(x − x0)|)`,
+     where t is the tangential component (along the array) and k̂G is the unit vector from x0 to x. The
+     speakers whose ray direction differs much from their direction to the listener give the low
+     values. Dropping them leaves only small differences, so `f_al` rises in the area.
+   - *Criterion*: a speaker is active if its ray passes the area, i.e. the distance from `c` to the ray
+     (x0, k̂S) is at most `r + margin` and the ray points towards `c`. For a point source k̂S = (x0 − xs)/|x0 − xs|;
+     for a focused source it points away from the focus, as in the existing normal/focus selection. In the
+     gain expr this is one more window per tap, next to the focus window.
+   - *Edge*: a cosine taper over the margin (a few speakers). Truncation diffraction otherwise. The margin
+     also covers the Fresnel zone, which grows at low frequencies, so a too small area costs LF accuracy.
+   - *Near the source*: the ray test alone silences a source that crosses the array (modules8, r 0.5 m:
+     no speaker left while the source is between 1.0 and 1.2 m from the centre, the array at 1.2 m). Its
+     rays through the neighbouring speakers run along the array, or point outwards once it is inside. But
+     the speakers next to a source play it into all directions; the ray direction means nothing there.
+     So a speaker closer to the virtual source than `r` (horizontally, the same taper over the margin)
+     is kept as well; the window is the larger of the two terms. Plane waves keep the ray test alone.
+   - *Computed* (`tools/aliasing.py`, `setups/modules8.json`: 64 drivers at 11 cm, octagon with 1.2 m
+     apothem; centre at ref, margin 0.3 m; min / median of `f_al` inside the disc):
+
+     | source | r | all speakers | selection | taps (of 64) |
+     | --- | --- | --- | --- | --- |
+     | plane wave from the front | 0.5 m | 1.7 / 2.2 kHz | 2.6 / 3.6 kHz | 14 instead of 26 |
+     | plane wave from the front | 0.25 m | 2.0 / 2.3 kHz | 4.3 / 5.7 kHz | 8 instead of 26 |
+     | point 4 m in front | 0.5 m | 1.5 / 2.0 kHz | 2.2 / 2.9 kHz | 10 instead of 24 |
+
+     The gain falls with the radius (a larger disc needs a wider fan of speakers). An earlier estimate
+     (≈ 6 kHz for r = 0.5 m) was too optimistic: it ignored that the rays of the selected speakers miss
+     the edge of the disc. The ray model sees no low-frequency errors; the viewer's error view (with
+     "sweet spot") shows those. Tools: `tools/aliasing.py`, viewer mode "aliasing", model in
+     `tools/wfsmodel.py` (`aliasing_frequency`, `sweet_window`).
+   - *Status*: implemented. Model `tools/wfsmodel.py` (`sweet_window`), map and numbers in step 1 above.
+     Pd: the system message `sweet <cx> <cy> <r> [margin]` / `sweet on 0/1` (A/B, default off) →
+     `wfs.config` keeps it in `[v <ns>-sweet-*]` → `[pd sweet]` in `[pd calc]` of `wfs.mcvoice~` multiplies
+     the window into every tap's gain; `wfs.pdsystem~` forwards it to its sub-processes and sends it again
+     after a rebuild. Tested against the model (`tests/pdtest.py` `sweet-*`, `scalabletest.py` with
+     `WFS_SWEET`). Open: the prefilter corner, per-source areas.
+   - *CPU, measured* (2026-11-27, Docker on aarch64, `tapmatrix~` external with NEON, `wfs.mcsystem~`,
+     modules8 with 64 speakers, 16 point sources around at 4 m, centre at ref, margin 0.3 m):
+
+     | sources | off | r = 0.5 m | r = 0.25 m |
+     | --- | --- | --- | --- |
+     | static | 3.5 % of a core | 3.1 % | 3.0 % |
+     | moving (update every 20 ms) | 19.8 % | 21.5 % | 21.5 % |
+
+     Static sources save about 10 %: the taps are only part of the cost (prefilters, voices, the bus),
+     and plain WFS already silences more than half of them. Moving sources save nothing yet:
+     `tapmatrix~` skips only *static* taps with gain 0, a tap whose delay ramps runs the moving kernel
+     even when both its gains are 0. To do in `tapmatrix~`: a moving tap with gain 0 at both ends of the
+     ramp only advances its delay. Done since (`ext/tapmatrix` at df37581: moving taps that are silent over the
+     block skip the kernel); not re-measured here yet. The extra cost when moving is presumably the window [expr] per tap and
+     update in `[pd calc]` (not measured separately).
+   - *Consequences*: the prefilter's upper corner should follow the raised `f_al`. The speakers left out
+     get gain 0, and `tapmatrix~` skips static taps with gain 0 (moving ones: see *CPU, measured* above). The
+     selection must change smoothly when a source or the area moves (the taper does it).
+   - *Further*: local WFS with virtual secondary sources (focused sources densely around the area; Spors,
+     Ahrens, AES 40th Conf. 2010) or by spatial band-limitation in the circular-harmonics domain (Hahn,
+     Winter, Spors, AES 141st Conv. 2016; time domain: Winter, Hahn, Spors, EUSIPCO 2017). This goes much
+     further (TASLP 2019: 2.9–17.3 × the aliasing frequency of WFS in their scenario), but needs a
+     second rendering stage and saves no CPU.
 9. **VBAP** as an alternative panner on the same speaker configuration. The generator precomputes the
    triangulation (pairs in 2D, triplets in 3D) and its inverse matrices into tables. The source finds the active triangle with a loop, as with the hull test. The taps receive gains only (plus optional
    distance-compensation delays).
@@ -272,3 +370,11 @@ trixie's arm64 build.
    its own speakers for all sources (16 sources → 128 taps, outputs via I2S/TDM), with the source signals
    distributed over the network and the nodes kept synchronous (network audio, PTP). This is a
    finer-grained form of item 7.
+13. **WFS reverberation with image sources.** Reflections from boundaries given by the architecture
+   (walls, floor, ceiling as planes with absorption, e.g. a `room` section in the JSON setup): every
+   image source of a source is one more WFS source (point source behind the wall, mirrored position,
+   delay and level from the path length, a filter for the absorption), rendered by the same engine.
+   First order (6 images for a shoebox) to begin with; higher orders with a visibility test (the
+   reflection point must lie on the finite wall). Moving sources move their images; a dip-and-jump
+   when an image appears or disappears. Late reverberation as a few decorrelated plane waves. CPU:
+   each image source costs as much as a source (M taps), so this is where item 8 helps most.

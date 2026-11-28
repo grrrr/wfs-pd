@@ -358,7 +358,18 @@ local function build_setup(spec)
     end
     ch = mx + 1
     for _, sp in ipairs(flat) do spks[#spks + 1] = sp end
-    if is_contour then
+    if get(a, "role", "array") == "sub" then
+      -- subwoofers: not part of the WFS geometry (spacing, weights, normals, hull); they count for the latency.
+      -- directivity a + (1 - a) cos(theta) (name or a), "facing" azimuth (wfsgen.py)
+      local d = get(a, "directivity", "omni")
+      local da = ({ omni = 1.0, cardioid = 0.5, supercardioid = 0.37, hypercardioid = 0.25 })[d] or tonumber(d)
+      if da == nil or da < 0 or da > 1 then error("directivity " .. tostring(d) .. ": a must lie in 0..1", 0) end
+      local fc = a.facing and math.rad(a.facing + 0.0) or nil
+      for _, sp in ipairs(flat) do
+        sp.sub, sp.trim, sp.dir_a = true, get(a, "delay", 0.0) + 0.0, da
+        if fc then sp.facing = { -math.sin(fc), math.cos(fc), 0.0 } end
+      end
+    elseif is_contour then
       for _, grp in ipairs(groups) do
         contours[#contours + 1] = { spk = grp, closed = closed, joinable = get(a, "join", true) and not closed,
                                     taper = get(a, "taper", taper_def) + 0.0 }
@@ -407,6 +418,17 @@ local function build_setup(spec)
       end
     end
   end
+  local nsub = 0
+  for _, sp in ipairs(spks) do if sp.sub then nsub = nsub + 1 end end
+  for _, sp in ipairs(spks) do   -- weight = the share of each sub; normal: given, facing or to ref; dcomp = 1 / D(ref)
+    if sp.sub then
+      local tr = unit(sub(ref, sp.pos))
+      sp.weight = 1.0 / nsub
+      sp.normal = sp.normal and unit(sp.normal) or sp.facing or tr
+      local D = sp.dir_a + (1.0 - sp.dir_a) * dot(sp.normal, tr)   -- |D| >= 0.1, the sign kept (rear lobe)
+      sp.dcomp = 1.0 / (D < 0 and -math.max(-D, 0.1) or math.max(D, 0.1))
+    end
+  end
   for _, cl in ipairs(clouds) do
     for _, sp in ipairs(cl) do
       if sp.normal == nil then sp.normal = unit(sub(ref, sp.pos)) end
@@ -426,13 +448,15 @@ local function build_setup(spec)
   local planes = {}
   local cos1 = math.cos(math.rad(1.0))
   for _, sp in ipairs(spks) do
-    local n = dim3 and unit(sp.normal) or unit(proj(sp.normal))
-    local d = dot(n, sp.pos)
-    local dup = false
-    for _, q in ipairs(planes) do
-      if dot(q[1], n) > cos1 and math.abs(q[2] - d) < 0.01 then dup = true break end
+    if not sp.sub then
+      local n = dim3 and unit(sp.normal) or unit(proj(sp.normal))
+      local d = dot(n, sp.pos)
+      local dup = false
+      for _, q in ipairs(planes) do
+        if dot(q[1], n) > cos1 and math.abs(q[2] - d) < 0.01 then dup = true break end
+      end
+      if not dup then planes[#planes + 1] = { n, d } end
     end
-    if not dup then planes[#planes + 1] = { n, d } end
   end
   local maxhull = math.floor(get(spec, "max_hull", 64))
   if #planes > maxhull then
@@ -461,7 +485,7 @@ local function build_setup(spec)
   local rmin = get(spec, "rmin", "auto")
   if rmin == "auto" then
     local rr = {}
-    for i, sp in ipairs(spks) do rr[i] = dist(sp.pos, ref) end
+    for _, sp in ipairs(spks) do if not sp.sub then rr[#rr + 1] = dist(sp.pos, ref) end end
     rmin = pyround(math.min(2.0 * med_sp, 0.3 * median(rr)), 4)
   else
     rmin = rmin + 0.0
@@ -472,6 +496,8 @@ local function build_setup(spec)
     d0 = lat + 0.0, rmin = rmin, pf = { pftype, flo, pyround(fhi, 1) }, hyst = get(spec, "hysteresis", 0.2) + 0.0,
     fsoft = get(spec, "focus_softness", 0.1) + 0.0, spacing = med_sp,
     maxdelay = math.ceil(lat + K * maxdist),
+    xover = nsub > 0 and get(get(spec, "crossover", {}), "freq", 120.0) + 0.0 or 0.0,   -- sub crossover [Hz]
+    subpan = nsub > 0 and get(get(spec, "crossover", {}), "pan", 0.0) + 0.0 or 0.0,   -- direction-dependent weights
   }
 end
 
@@ -488,11 +514,21 @@ local function config_messages(S)
   add_("pf", S.pf[1], S.pf[2], S.pf[3])
   add_("hyst", S.hyst)
   add_("fsoft", S.fsoft)
+  if S.subpan < 0 or S.subpan > 1 then error("crossover pan " .. S.subpan .. ": must lie in 0..1", 0) end
+  if S.xover > 0 then
+    if S.subpan > 0 then add_("xover", S.xover, S.subpan) else add_("xover", S.xover) end
+  end
   for i, sp in ipairs(S.spk) do
-    local w = sp.weight * sp.taper * 10 ^ (sp.gain_db / 20)
+    local w = sp.weight * sp.taper * 10 ^ (sp.gain_db / 20) * (sp.dcomp or 1.0)
     add_("spk", i - 1, sp.pos[1], sp.pos[2], sp.pos[3], sp.normal[1], sp.normal[2], sp.normal[3], w)
   end
   for i, sp in ipairs(S.spk) do add_("out", i - 1, sp.channel) end
+  for i, sp in ipairs(S.spk) do if sp.sub then add_("sub", i - 1, sp.trim) end end   -- subwoofers: delay trim [ms]
+  if S.subpan > 0 then   -- the direction ref -> sub of every sub (for the weights' normalisation)
+    for _, sp in ipairs(S.spk) do
+      if sp.sub then local u = unit(sub(sp.pos, S.ref)); add_("subdir", u[1], u[2], u[3]) end
+    end
+  end
   add_("nhull", #S.planes)
   for k, q in ipairs(S.planes) do add_("hull", k - 1, q[1][1], q[1][2], q[1][3], q[2]) end
   add_("done")

@@ -30,6 +30,11 @@ area in 3D) times taper, sigma = +1 (normal) / -1 (focused) / 0 (plane), and
            Phi = 1                                 (plane)
 
 r2 = |x0 - xref| (distance of the speaker to the reference point).
+
+Subwoofers (speakers with sub = True, see sub_tap() and the block comment before it) are not secondary
+sources of the WFS integral: every sub plays every source, low-passed by a Linkwitz-Riley crossover whose
+high-pass feeds the array, with a delay and gain that make the subs arrive at xref together with the WFS
+wave front and with the virtual source's amplitude there.
 The constant G contains 2*sqrt(2*pi*k_lo) (2.5D) or 2*k_lo (3D), the
 source level and the distance law; the prefilter supplies the remaining
 sqrt(f/f_lo) (2.5D) or f/f_lo (3D) frequency dependence.
@@ -61,6 +66,7 @@ class Globals:
     hyst: float = 0.2         # normal/focused switching hysteresis [m]
     fsoft: float = 0.1        # focus window softness (cosine units)
     hull: list = field(default_factory=list)  # [(nx, ny, nz, d)], inside: n.x - d >= 0
+    xover: float = 0.0        # sub crossover [Hz] (Linkwitz-Riley 4th order); 0 = no subs, no crossover
 
 
 @dataclass
@@ -73,6 +79,23 @@ class Speaker:
     nz: float
     w: float      # spacing weight * taper * trim gain
     r2: float = 0.0
+    dx: float = 0.0   # spacing [m] for the aliasing model (0: take w, which is the spacing times taper and trim)
+    sub: bool = False  # subwoofer (w = trim gain / number of subs, r2 = distance to ref)
+    trim: float = 0.0  # subwoofer delay trim [ms] (added to the computed delay)
+    da: float = 1.0    # subwoofer directivity: a + (1 - a) cos(theta) around the normal (1 omni, 0.5 cardioid)
+    pan: float = 0.0   # subwoofers: direction-dependent weighting b (0 = all equal), see sub_weight()
+    ref: tuple = (0.0, 0.0, 0.0)  # subwoofers: the reference point (for the source direction)
+    grp: tuple = ()    # subwoofers: the unit directions ref -> sub of all subs (for the normalisation)
+
+
+@dataclass
+class SweetSpot:
+    """Restricted target area for sweet-spot-limited speaker selection (local WFS, roadmap item 8).
+
+    A disc in the horizontal plane; see sweet_window() and the block comment before it."""
+    centre: tuple = (0.0, 0.0, 0.0)
+    radius: float = 0.5       # [m]
+    margin: float = 0.3       # width of the cosine taper outside the radius [m]
 
 
 @dataclass
@@ -91,6 +114,29 @@ class Source:
     focuswidth: float = 180.0     # full opening angle of focused source [deg]
     on: int = 1
     sigma: int = 1                # internal state (hysteresis)
+
+
+def from_setup(S: dict, **overrides) -> tuple:
+    """(Globals, speakers) for a setup as tools/wfsgen.build_setup returns it (S["spk"]: objects with pos,
+    normal, weight, taper, gain_db, sub, trim).  overrides: Globals fields to replace (e.g. pf=0)."""
+    pft, flo, fhi = S["pf"]
+    kw = dict(c=S["c"], ref=tuple(S["ref"]), dim=S["dim"], d0=S["d0"], rmin=S["rmin"], pf=pft, flo=flo, fhi=fhi,
+              hyst=S["hyst"], fsoft=S["fsoft"], hull=[(n[0], n[1], n[2], d) for n, d in S["planes"]],
+              xover=S.get("xover", 0.0))
+    kw.update(overrides)
+    ref = kw["ref"]
+    grp = tuple(tuple(v / (_norm(_sub(sp.pos, ref)) or 1e-9) for v in _sub(sp.pos, ref))
+                for sp in S["spk"] if getattr(sp, "sub", False))
+    spks = []
+    for sp in S["spk"]:
+        n = _norm(sp.normal) or 1.0
+        spks.append(Speaker(*sp.pos, *(v / n for v in sp.normal),
+                            sp.weight * sp.taper * 10 ** (sp.gain_db / 20) * getattr(sp, "dcomp", 1.0),
+                            _norm(_sub(sp.pos, kw["ref"])), sp.weight, getattr(sp, "sub", False),
+                            getattr(sp, "trim", 0.0), getattr(sp, "dir_a", 1.0),
+                            S.get("subpan", 0.0) if getattr(sp, "sub", False) else 0.0, tuple(ref),
+                            grp if getattr(sp, "sub", False) else ()))
+    return Globals(**kw), spks
 
 
 def vec_from_aed(az: float, el: float, dist: float = 1.0) -> tuple:
@@ -123,7 +169,11 @@ def wfs_constant(g: Globals) -> float:
 
 
 def source_params(g: Globals, s: Source) -> list:
-    """The 14-element list wfs.src~ sends to the voice ([s <ns>-<i>-tap])."""
+    """The 16-element list wfs.src~ sends to the voice ([s <ns>-<i>-tap]).
+
+    Elements 0..13 drive the array; 14 and 15 the subwoofers: A, the virtual source's amplitude at ref
+    (what the WFS field there approximates: level times the distance law, / R for point and focused
+    sources), and T, the time [ms] at which its wave front passes ref (d0 + K R; plane waves: d0)."""
     K = 1000.0 / g.c
     level = (10.0 ** (s.gain_db / 20.0)) * (1 if s.on else 0)
     C = wfs_constant(g)
@@ -133,17 +183,22 @@ def source_params(g: Globals, s: Source) -> list:
         n = max(_norm(v), 1e-6)
         u = (v[0] / n, v[1] / n, v[2] / n)
         return [0, u[0], u[1], u[2], C * level, 0, 0, 0, 0, g.fsoft,
-                K, g.d0 - K * _dot(u, g.ref), g.dim, g.rmin]
+                K, g.d0 - K * _dot(u, g.ref), g.dim, g.rmin, level, g.d0]
     # point / focused
     if s.type == TYPE_POINT:
         s.sigma = 1
     elif s.type == TYPE_FOCUS:
         s.sigma = -1
     else:
+        # auto: focused once the source is more than hyst inside the listening area, normal as soon as it
+        # is outside (hull distance < 0), else unchanged.  The hysteresis band lies on the inside only: a
+        # focused source behind the array has no speaker in front of it and falls silent, while a normal
+        # source a little inside still plays on the speakers behind it.  (A band of +-hyst around the array
+        # left a source that moves outwards silent for hyst metres.)
         hd = hull_distance(g, s.pos)
         if hd > g.hyst:
             s.sigma = -1
-        elif hd < -g.hyst:
+        elif hd < 0:
             s.sigma = 1
     R = _norm(_sub(s.pos, g.ref))
     alpha = s.rolloff_db / DB_PER_DOUBLING
@@ -157,12 +212,92 @@ def source_params(g: Globals, s: Source) -> list:
         F = s.focusdir
     FC = math.cos(math.radians(min(max(s.focuswidth, 0.0), 360.0)) / 2.0)
     return [s.sigma, s.pos[0], s.pos[1], s.pos[2], G, F[0], F[1], F[2], FC, g.fsoft,
-            K, g.d0, g.dim, g.rmin]
+            K, g.d0, g.dim, g.rmin, G / (C * max(R, 0.1)), g.d0 + K * R]
+
+
+# ---------------------------------------------------------------- subwoofers
+#
+# Why not a second WFS array: real rigs have one to four subs.  The WFS selection (only speakers that the
+# virtual wave leaves) would often keep none of them - one sub in front, the source behind: no bass - and
+# with spacings of metres even the "aliasing-free" band of such an array is below the crossover.  Below
+# about 150 Hz direction is hardly heard anyway; what matters is that the bass arrives in time and at the
+# right level, so that the two bands add up to the source.
+#
+# The choices:
+# * Crossover per source: Linkwitz-Riley 4th order at xover (two Butterworth biquads per band).  LP + HP
+#   is an allpass, so the bands add without a notch or bump - where they arrive at the same time.  The
+#   high-pass goes through the WFS prefilter to the array, the low-pass (no prefilter: the subs are not
+#   driven by the WFS integral, whose sqrt(k) the prefilter compensates) to the subs.
+# * Every sub plays every source (no selection), with
+#       delay = T - K r_s + trim,      gain = A * 4 pi r_s * w
+#   where r_s = |x_s - xref| (sp.r2), T and A from source_params (the WFS wave front passes xref at T with
+#   amplitude ~ A) and w = trim gain / number of subs.  So each sub's sound reaches xref at T, and the subs
+#   together give A there (monopoles 1/(4 pi r), the convention of field()).  The alignment is exact at
+#   xref only; elsewhere the arrival times of array and subs drift apart by the path differences, as in
+#   any bass management.  The level and the delay follow the source (distance law, Doppler).
+# * Directional subs (Speaker.da < 1, "directivity" in the setup): a first-order pattern
+#   D = a + (1 - a) cos(theta) around the sub's normal (a = 1 omni, 0.5 cardioid, 0.37 supercardioid, 0.25
+#   hypercardioid), the same at all frequencies (real cardioid subs keep it only over a band).  The generator
+#   divides each sub's weight by D towards xref (wfsgen: dcomp, at most +20 dB), so the formula above still
+#   gives A at xref; field() radiates the subs with D.  Facing the listening area, they send less to the walls
+#   behind them: fewer reflections and room modes from there.
+# * Limit: the 2.5D WFS level at xref is within about +-2 dB of A (modules8, 60..600 Hz), so the
+#   crossover region can show that much ripple at xref.
+
+# Direction-dependent weights ("crossover": {"pan": b}, b in 0..1, default 0 = all subs equal).  With equal
+# weights a source on the left plays as loud on the right subs as on the left ones; below the crossover
+# that is hardly heard, but the band reaches up to ~200 Hz, where some direction is.  So, per source, a
+# weight v_s = max(0, (1 - b') + b' cos(phi_s)) per sub, phi_s = the angle between the source and the sub as
+# seen from xref (plane waves: the direction they come from), normalised to N v_s / sum(v): the subs stay
+# aligned at xref and their sum there stays A.  b' = b min(R / 0.5 m, 1) fades the weighting out for a
+# source near xref (R = its distance), where the direction is undefined.  b = 1: the subs on the far side
+# are off (cos < 0); b = 0.5: e.g. -15 dB for the rear pair of four corner subs and a source in front.
+# All weights 0 (the source behind all subs with b = 1): all equal.  The cost: unequal levels - a sub near
+# the source's direction works harder.
+
+def sub_weight(p: list, sp: Speaker) -> float:
+    """Direction-dependent weight of a sub for this source: N v_s / sum(v), 1 with pan = 0 (see above)."""
+    if sp.pan <= 0.0 or not sp.grp:
+        return 1.0
+    if p[0] == 0:                                          # plane wave: X Y Z = propagation direction
+        d, b = (-p[1], -p[2], -p[3]), sp.pan
+    else:
+        v = (p[1] - sp.ref[0], p[2] - sp.ref[1], p[3] - sp.ref[2])
+        R = _norm(v)
+        d = (v[0] / R, v[1] / R, v[2] / R) if R > 1e-9 else (0.0, 0.0, 0.0)
+        b = sp.pan * min(R / 0.5, 1.0)
+
+    def w(u):
+        return max(0.0, 1.0 - b + b * (u[0] * d[0] + u[1] * d[1] + u[2] * d[2]))
+    tot = sum(w(u) for u in sp.grp)
+    if tot <= 1e-9:
+        return 1.0
+    r = sp.r2 or 1e-9
+    return len(sp.grp) * w(((sp.x - sp.ref[0]) / r, (sp.y - sp.ref[1]) / r, (sp.z - sp.ref[2]) / r)) / tot
+
+
+def sub_tap(p: list, sp: Speaker) -> tuple:
+    """(delay_ms, gain) of a subwoofer: see the block comments above."""
+    K, A, T = p[10], p[14], p[15]
+    return T - K * sp.r2 + sp.trim, A * 4.0 * math.pi * sp.r2 * sp.w * sub_weight(p, sp)
+
+
+def crossover_sections(f: float, sr: float, high: bool) -> list:
+    """Linkwitz-Riley 4th order low or high pass: two identical Butterworth biquads (bilinear transform
+    with prewarping), Pd biquad~ convention [fb1, fb2, ff1, ff2, ff3]."""
+    w = TWO_PI * f / sr
+    cw, al = math.cos(w), math.sin(w) / math.sqrt(2.0)   # Q = 1/sqrt(2)
+    a0 = 1.0 + al
+    b = [(1.0 + cw) / 2.0, -(1.0 + cw), (1.0 + cw) / 2.0] if high else [(1.0 - cw) / 2.0, 1.0 - cw, (1.0 - cw) / 2.0]
+    sec = [2.0 * cw / a0, -(1.0 - al) / a0, b[0] / a0, b[1] / a0, b[2] / a0]
+    return [sec, list(sec)]
 
 
 def tap(p: list, sp: Speaker) -> tuple:
     """(delay_ms, gain) for one tap, mirroring the [expr]s in [pd calc] of wfs.mcvoice~."""
-    sig, X, Y, Z, G, FX, FY, FZ, FC, FS, K, D0, dim, rmin = p
+    if sp.sub:
+        return sub_tap(p, sp)
+    sig, X, Y, Z, G, FX, FY, FZ, FC, FS, K, D0, dim, rmin = p[:14]
     x0, y0, z0, nx, ny, nz, w, r2 = sp.x, sp.y, sp.z, sp.nx, sp.ny, sp.nz, sp.w, sp.r2
     if sig == 0:  # plane wave: X,Y,Z = propagation direction
         delay = D0 + K * (X * x0 + Y * y0 + Z * z0)
@@ -223,17 +358,170 @@ def biquad_response(secs: list, f: float, sr: float) -> complex:
     return h
 
 
+# ---------------------------------------------------------------- aliasing (ray model) and sweet spot
+#
+# Purpose: a number for "up to which frequency is the field at x free of spatial aliasing", per listening
+# position, so that the speaker selection for a restricted area (roadmap item 8 in doc/architecture.md,
+# "local WFS") can be judged and its parameters chosen before anything is built in Pd.
+#
+# Source: the geometric (ray) model of
+#   F. Winter, J. Ahrens, S. Spors, "A geometric model for spatial aliasing in wave field synthesis",
+#   DAGA 2018, Eqs. (18)-(22);
+#   F. Winter, F. Schultz, G. Firtha, S. Spors, "A geometric model for prediction of spatial aliasing in
+#   2.5D sound field synthesis", IEEE/ACM TASLP 27(6), 2019 (the same for arbitrary convex arrays).
+#
+# The reasoning, step by step:
+# 1. Stationary phase.  At high frequencies the WFS integral over the array is dominated by one speaker
+#    per listening point x: the "stationary" speaker x0 whose ray (start x0, direction kS(x0) = the
+#    propagation direction of the virtual field at x0) passes through x.  All the others cancel.
+# 2. Sampling.  Discrete speakers at spacing dx = the continuous driving function times a Dirac comb.
+#    Its Fourier series adds copies of the driving function with an extra phase slope 2 pi nu / dx along
+#    the array (nu = +-1, +-2, ...).  Copy nu of speaker x0 is again a ray, but in a tilted direction:
+#    its tangential component is <kS, t> + nu c / (dx f).  That ray only exists (is a propagating wave)
+#    while this component stays within [-1, 1]: below that frequency x0 radiates no aliasing at all.
+# 3. Aliasing at a point.  The copy nu = +-1 of x0 reaches x exactly when its tangential component
+#    equals that of kG (the unit vector from x0 to x), i.e. at
+#        f(x0, x) = c / (dx * |<kS(x0) - kG(x - x0), t>|)          (DAGA 2018, Eq. 22; higher nu: higher f)
+#    where t is the array's tangent at x0.  Intuitively: the speakers whose own ray (kS) points close to
+#    x (kS ~ kG) only alias at high frequencies; speakers whose ray misses x by a wide angle alias early.
+# 4. The aliasing frequency at x is the minimum of f(x0, x) over all *active* speakers (gain != 0):
+#    the first speaker that sends an aliased wave front to x decides.
+# 5. Consequence for the selection: removing the speakers whose ray misses the target area removes the
+#    small values of step 4, so the minimum - the aliasing frequency in the area - rises.  Removing them
+#    costs nothing at high frequencies (step 1: they do not contribute to the area there).
+#
+# Choices made here (and why):
+# * 2.5D only: the model is derived for horizontal propagation; all vectors are projected onto the
+#   horizontal plane (also kS of a source above or below the array).  3D (dim 1) returns nan.
+# * dx per speaker: the speaker's spacing weight (wfsgen: half the distance to both neighbours), so larger
+#   gaps (module corners) lower the frequency locally.  Not the median spacing.
+# * t from the speaker normal (rotated by 90 deg): the sign does not matter (|...|), and the normal is
+#   what the setup defines anyway; for a curved array it is the local tangent, as in TASLP 2019.
+# * "Active" = |gain| > gmin * the largest gain (gmin = 1e-3, -60 dB): exact zeros (the WFS secondary-
+#   source selection, the focus window, the sweet-spot window) are excluded, and so are speakers that are
+#   nearly off at the edge of a taper.  The model knows no amplitudes, so a speaker at -20 dB counts fully;
+#   the result is conservative (the true onset of audible aliasing can be somewhat higher).
+# * Limits: a high-frequency approximation.  It says nothing about low-frequency errors (truncation /
+#   diffraction at the end of the selection, the size of the Fresnel zone), which the field simulation
+#   (field(), the viewer's error view) shows.  The border between aliased and clean is gradual in reality.
+#
+# The sweet-spot window follows from steps 1 and 5: keep a speaker if its ray passes through the target
+# area.  The area is a disc (centre, radius) in the horizontal plane; the test is the distance of the
+# centre from the ray (the half-line from x0 along kS).  Outside radius the gain fades with a cos^2 taper
+# over margin (the same shape as the taper at open array ends in wfsgen) instead of switching off, because
+# a hard edge is a truncated array: diffraction from the last speakers, clicks when a source or the area
+# moves.  The margin must also cover the Fresnel zone around the stationary speaker, which widens at low
+# frequencies (roughly sqrt(lambda * distance)); a too small margin costs low-frequency accuracy.
+# Speakers whose ray points away from the centre (behind the speaker as seen along kS) get 0.
+#
+# Near the virtual source the ray test alone fails, and a source would go silent while it crosses the array
+# (modules8, source moving through the array at x = 0.39 m, r 0.5 m: no speaker left between y = 1.0 and
+# 1.2 m, the array line at 1.2 m).  Why: the rays from a source at the array through its neighbours run
+# along the array and miss the area; inside the array (a point source kept by the auto-type hysteresis)
+# they point outwards.  Yet what we hear is the source - the speakers next to it play it, and a speaker
+# radiates into all directions, not only along its ray.  The ray direction is a high-frequency, far-from-
+# the-source idea; it loses its meaning where the speaker is about as close to the source as to its
+# neighbours.  Hence a second term: a speaker closer to the virtual source (horizontally) than the radius
+# is kept, with the same cos^2 taper over the margin, and the window is the larger of the two terms.
+# Same tolerance as the ray test: whatever direction the sound of such a speaker takes, it misses the
+# source position by less than the radius.  Plane waves have no position and keep the ray test alone.
+# With the WFS selection (tap gain 0 for speakers facing away from the source) this leaves the few
+# speakers around the source, so a source passing through the array stays audible and moves smoothly.
+# In Pd this would be one more factor in the gain expr of [pd calc] in wfs.mcvoice~ (roadmap item 8);
+# the CPU saving comes from tapmatrix~ skipping static taps with gain 0.
+
+def _hunit(v):
+    """Horizontal unit vector (z dropped); (0, 0, 0) for a vertical or zero vector."""
+    n = math.hypot(v[0], v[1])
+    return (v[0] / n, v[1] / n, 0.0) if n > 1e-12 else (0.0, 0.0, 0.0)
+
+
+def propagation(p: list, sp: Speaker) -> tuple:
+    """kS: horizontal unit propagation direction of the virtual field at the speaker.
+
+    Plane wave (sigma 0): the wave's direction, the same everywhere.  Point source (sigma +1): away from
+    the source, x0 - xs.  Focused source (sigma -1): the field converges towards the focus, so towards it,
+    xs - x0.  Both are sigma * (x0 - xs)."""
+    sig, X, Y, Z = p[0], p[1], p[2], p[3]
+    if sig == 0:
+        return _hunit((X, Y, Z))
+    return _hunit((sig * (sp.x - X), sig * (sp.y - Y), 0.0))
+
+
+def sweet_window(p: list, sp: Speaker, ss: SweetSpot | None) -> float:
+    """Selection gain of a speaker for the sweet spot ss (see the block comment above).
+
+    The larger of two terms, each 1 within radius and a cos^2 taper over the margin: the ray term (the
+    distance of the centre from the speaker's ray; 0 for rays that point away from the centre) and the
+    near term (the horizontal distance of the speaker from the virtual source; not for plane waves).
+    None or radius <= 0: no selection (1)."""
+    if ss is None or ss.radius <= 0 or sp.sub:            # the subs are not selected
+        return 1.0
+
+    def taper(d):                                          # 1 up to the radius, cos^2 over the margin, 0 beyond
+        e = (d - ss.radius) / max(ss.margin, 1e-9)
+        return 1.0 if e <= 0 else 0.0 if e >= 1 else math.cos(0.5 * math.pi * e) ** 2
+
+    k = propagation(p, sp)
+    vx, vy = ss.centre[0] - sp.x, ss.centre[1] - sp.y     # speaker -> centre
+    t = vx * k[0] + vy * k[1]                              # position of the centre along the ray
+    # distance of the centre from the ray (2D cross product); 0 if the centre lies behind the ray's start
+    ray = taper(abs(vx * k[1] - vy * k[0])) if t > 0 else 0.0
+    near = taper(math.hypot(sp.x - p[1], sp.y - p[2])) if p[0] != 0 else 0.0
+    return max(ray, near)
+
+
+def gains(p: list, spks: list, ss: SweetSpot | None = None) -> list:
+    """Tap gains with the optional sweet-spot selection (what Pd would send to tapmatrix~)."""
+    return [tap(p, sp)[1] * sweet_window(p, sp, ss) for sp in spks]
+
+
+def aliasing_frequency(g: Globals, spks: list, p: list, x, ss: SweetSpot | None = None,
+                       gmin: float = 1e-3) -> float:
+    """Spatial aliasing frequency [Hz] at x: step 4 of the block comment above.
+
+    The minimum of c / (dx |<kS - kG, t>|) over the speakers whose |gain| is above gmin x the largest
+    (with the sweet-spot selection ss if given).  inf if no speaker limits it (kS = kG for all active
+    ones), nan in 3D."""
+    if g.dim:
+        return math.nan
+    gs = [abs(v) for v in gains(p, spks, ss)]
+    gmax = max((a for a, sp in zip(gs, spks) if not sp.sub), default=0.0)
+    f = math.inf
+    for sp, a in zip(spks, gs):
+        if a <= gmin * gmax or a == 0.0 or sp.sub:         # the subs play below the crossover only
+            continue
+        k = propagation(p, sp)                             # the speaker's own ray
+        kg = _hunit((x[0] - sp.x, x[1] - sp.y, 0.0))       # the direction from the speaker to x
+        t = _hunit((-sp.ny, sp.nx, 0.0))                   # the array's tangent (normal rotated by 90 deg)
+        den = abs((k[0] - kg[0]) * t[0] + (k[1] - kg[1]) * t[1]) * (sp.dx or sp.w)
+        if den > 1e-12:
+            f = min(f, g.c / den)
+    return f
+
+
 # ---------------------------------------------------------------- simulation
 
-def field(g: Globals, spks: list, params: list, x, f: float, sr: float = 48000.0) -> complex:
-    """Monochromatic sound pressure at x synthesised by monopole speakers."""
+def field(g: Globals, spks: list, params: list, x, f: float, sr: float = 48000.0,
+          ss: SweetSpot | None = None) -> complex:
+    """Monochromatic sound pressure at x synthesised by monopole speakers (optional sweet-spot selection).
+
+    With a crossover (g.xover > 0) the array gets the prefilter and the high pass, the subs the low pass."""
     k = TWO_PI * f / g.c
     H = biquad_response(prefilter_sections(g.pf, g.flo, g.fhi, sr), f, sr)
+    Hs = 0j
+    if g.xover > 0:
+        H *= biquad_response(crossover_sections(g.xover, sr, True), f, sr)
+        Hs = biquad_response(crossover_sections(g.xover, sr, False), f, sr)
     p = 0j
     for sp in spks:
         d, a = tap(params, sp)
+        a *= sweet_window(params, sp, ss)
         if a == 0.0:
             continue
         rr = _norm(_sub(x, (sp.x, sp.y, sp.z)))
-        p += a * cmath.exp(-1j * TWO_PI * f * (d - g.d0) / 1000.0) * cmath.exp(-1j * k * rr) / (4 * math.pi * rr)
-    return p * H
+        if sp.sub and sp.da < 1.0:   # directional sub (see the subwoofer comment above)
+            a *= sp.da + (1.0 - sp.da) * ((x[0] - sp.x) * sp.nx + (x[1] - sp.y) * sp.ny + (x[2] - sp.z) * sp.nz) / max(rr, 1e-9)
+        p += (Hs if sp.sub else H) * a * cmath.exp(-1j * TWO_PI * f * (d - g.d0) / 1000.0) \
+            * cmath.exp(-1j * k * rr) / (4 * math.pi * rr)
+    return p

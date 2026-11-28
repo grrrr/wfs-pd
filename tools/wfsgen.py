@@ -52,6 +52,29 @@ class Spk:
         self.gain_db = gain_db
         self.channel = channel
         self.array = array
+        self.sub = False              # subwoofer (an array with "role": "sub")
+        self.trim = 0.0               # subwoofer delay trim [ms]
+        self.dir_a = 1.0              # subwoofer directivity a + (1 - a) cos(theta) around the normal (1: omni)
+        self.facing = None            # subwoofer: "facing" azimuth as a vector (else the normal / towards ref)
+        self.dcomp = 1.0              # subwoofer: 1 / directivity towards ref (folded into the weight)
+
+
+# first-order directivity patterns D = a + (1 - a) cos(theta) of the subwoofers ("directivity": name or a)
+PATTERNS = {"omni": 1.0, "cardioid": 0.5, "supercardioid": 0.37, "hypercardioid": 0.25}
+
+
+def pan_b(v) -> float:
+    b = float(v)
+    if not 0.0 <= b <= 1.0:
+        raise ValueError(f"crossover pan {v}: must lie in 0..1")
+    return b
+
+
+def directivity_a(v) -> float:
+    a = PATTERNS[v] if isinstance(v, str) else float(v)
+    if not 0.0 <= a <= 1.0:
+        raise ValueError(f"directivity {v}: a must lie in 0..1")
+    return a
 
 
 def _expand_array(a: dict, idx: int) -> tuple[list, bool, bool]:
@@ -227,6 +250,17 @@ def build_setup(spec: dict) -> dict:
                 sp.channel = ch + i
         ch = max(sp.channel for sp in s) + 1
         spks += s
+        if a.get("role", "array") == "sub":
+            # subwoofers: not part of the WFS geometry (spacing, weights, normals, hull), see sub_tap in
+            # wfsmodel.py; they count for the latency
+            fc = a.get("facing")
+            for sp in s:
+                sp.sub, sp.trim = True, float(a.get("delay", 0.0))
+                sp.dir_a = directivity_a(a.get("directivity", "omni"))
+                if fc is not None:
+                    f = math.radians(float(fc))
+                    sp.facing = [-math.sin(f), math.cos(f), 0.0]
+            continue
         if is_contour:
             for grp in groups:
                 contours.append({"spk": grp, "closed": closed, "joinable": a.get("join", True) and not closed,
@@ -280,6 +314,18 @@ def build_setup(spec: dict) -> dict:
             for i, sp in enumerate(s):
                 e = min(arc[i] + half0, arc[-1] - arc[i] + half1)
                 sp.taper = math.sin(0.5 * math.pi * min(e / L, 1.0)) ** 2
+    subs = [sp for sp in spks if sp.sub]
+    for sp in subs:
+        # weight = the share of each sub (times its trim gain in config_messages); normal = where it radiates to:
+        # explicit normals, else "facing", else towards ref.  A directional sub (dir_a < 1) is compensated for its
+        # pattern towards ref (dcomp = 1 / D, |D| at least 0.1: at most +20 dB), so the subs still give A at ref (sub_tap in
+        # wfsmodel.py); the factor goes into the weight that Pd gets, Pd itself needs nothing new.  D < 0 (the
+        # rear lobe of a super- or hypercardioid towards ref) keeps its sign: the compensation inverts the polarity.
+        tr = unit(sub(ref, sp.pos))
+        sp.weight = 1.0 / len(subs)
+        sp.normal = unit(sp.normal) if sp.normal is not None else sp.facing or tr
+        D = sp.dir_a + (1.0 - sp.dir_a) * dot(sp.normal, tr)
+        sp.dcomp = 1.0 / math.copysign(max(abs(D), 0.1), D)
     for cl in clouds:
         for sp in cl:
             if sp.normal is None:
@@ -294,6 +340,8 @@ def build_setup(spec: dict) -> dict:
     # hull planes: inside = in front of every speaker
     planes = []
     for sp in spks:
+        if sp.sub:
+            continue
         n = unit(proj(sp.normal)) if not dim3 else unit(sp.normal)
         d = dot(n, sp.pos)
         for q in planes:
@@ -321,7 +369,7 @@ def build_setup(spec: dict) -> dict:
         lat = math.ceil(K * max(dmax, 2 * rmax) + 1.0)
     rmin = spec.get("rmin", "auto")
     if rmin == "auto":
-        rref = statistics.median(dist(sp.pos, ref) for sp in spks)
+        rref = statistics.median(dist(sp.pos, ref) for sp in spks if not sp.sub)
         rmin = round(min(2.0 * med_sp, 0.3 * rref), 4)
     else:
         rmin = float(rmin)
@@ -333,6 +381,10 @@ def build_setup(spec: dict) -> dict:
         "pf": (pftype, flo, round(fhi, 1)), "hyst": float(spec.get("hysteresis", 0.2)),
         "fsoft": float(spec.get("focus_softness", 0.1)), "spacing": med_sp,
         "maxdelay": int(math.ceil(float(lat) + K * maxdist)),
+        # sub crossover [Hz]: Linkwitz-Riley 4th order (wfsmodel.crossover_sections); 0 without subs
+        "xover": float(spec.get("crossover", {}).get("freq", 120.0)) if subs else 0.0,
+        # direction-dependent sub weights b (wfsmodel.sub_weight), 0..1
+        "subpan": pan_b(spec.get("crossover", {}).get("pan", 0.0)) if subs else 0.0,
     }
 
 
@@ -346,11 +398,22 @@ def config_messages(S: dict) -> list[str]:
     m = [f"nspk {len(S['spk'])}", f"c {fmt(S['c'])}", "ref " + " ".join(fmt(v) for v in S["ref"]),
          f"dim {S['dim']}", f"d0 {fmt(S['d0'])}", f"rmin {fmt(S['rmin'])}",
          "pf " + " ".join(fmt(v) for v in S["pf"]), f"hyst {fmt(S['hyst'])}", f"fsoft {fmt(S['fsoft'])}"]
+    if S["xover"]:
+        m.append(f"xover {fmt(S['xover'])}" + (f" {fmt(S['subpan'])}" if S["subpan"] else ""))
     for i, sp in enumerate(S["spk"]):
-        w = sp.weight * sp.taper * 10 ** (sp.gain_db / 20)
+        w = sp.weight * sp.taper * 10 ** (sp.gain_db / 20) * sp.dcomp
         m.append(f"spk {i} " + " ".join(fmt(v) for v in sp.pos + sp.normal) + f" {fmt(w)}")
     for i, sp in enumerate(S["spk"]):
         m.append(f"out {i} {sp.channel}")
+    for i, sp in enumerate(S["spk"]):  # subwoofers: index and delay trim [ms]
+        if sp.sub:
+            m.append(f"sub {i} {fmt(sp.trim)}")
+    # ... and the unit direction ref -> sub of every sub, not tied to an index (spkrange keeps them all): the
+    # normalisation of the direction-dependent weights sums over all subs (wfsmodel.sub_weight)
+    if S["subpan"]:
+        for sp in S["spk"]:
+            if sp.sub:
+                m.append("subdir " + " ".join(fmt(v) for v in unit(sub(sp.pos, S["ref"]))))
     m.append(f"nhull {len(S['planes'])}")
     for k, (n, d) in enumerate(S["planes"]):
         m.append(f"hull {k} " + " ".join(fmt(v) for v in n) + f" {fmt(d)}")

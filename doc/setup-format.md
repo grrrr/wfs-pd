@@ -33,15 +33,37 @@ setups load.
 | `latency` | `auto` | global pre-delay [ms]; auto = max(speaker distance, 2 × radius) / c + 1 ms |
 | `rmin` | `auto` | near-field clamp [m]; auto = min(2 × spacing, 0.3 × median speaker distance to ref) |
 | `prefilter` | `{"type": "auto", "flo": 100, "fhi": "auto"}` | `type`: `auto`, `off`, `2.5D`, `3D`; fhi auto = c / (2 × median spacing) |
-| `hysteresis` | 0.2 | normal/focused switching hysteresis [m] |
+| `hysteresis` | 0.2 | normal/focused switching hysteresis [m], on the inside of the array |
 | `focus_softness` | 0.1 | focus window softness |
 | `max_hull` | 64 | cap on the number of hull planes (subsampled beyond) |
 | `max_source_distance` | 100 | sizes the delay lines: maxdelay = latency + distance / c |
+| `crossover` | `{"freq": 120, "pan": 0}` | subwoofers only: `freq` = crossover [Hz], Linkwitz-Riley 4th order; `pan` = direction-dependent sub weights b, 0..1 (0: all subs equal) |
 
 ## Array types
 
 Each array can also take `gain` (dB trim), `channels` (first channel, or a list), `taper` (overrides the global
 value) and `join` (false: never join it to other contours).
+
+**Subwoofers**: an array with `"role": "sub"` (usually `"type": "points"` with `positions`) holds the
+subwoofers. They are not part of the WFS geometry: not in the spacing, weights, normals, hull or `rmin`, but in
+the latency. Every sub plays every source below the crossover, delayed so that it reaches `ref` together with
+the WFS wave front, with a gain such that all subs together give the virtual source's level there
+(`sub_tap` in `tools/wfsmodel.py`, where the reasoning is written down). `gain` (dB) trims a sub's level,
+`delay` (ms) its time, e.g. to compensate the acoustic delay of a sub's own filters. `directivity` makes the
+subs directional: a first-order pattern a + (1 − a) cos θ around their normal, given as a (0..1) or by name
+(`omni` 1, `cardioid` 0.5, `supercardioid` 0.37, `hypercardioid` 0.25); the normal is `normals` (points), else
+`facing` (azimuth in degrees, as for modules), else towards `ref`. The generator divides each sub's weight by
+its pattern towards `ref` (|D| ≥ 0.1, the sign kept for a rear lobe), so the level at `ref` stays right; the
+model and the viewer radiate the subs with the pattern (frequency-independent: real cardioid subs keep it only
+over a band). Pd needs nothing for it: the compensation is in the weight. With `crossover.pan` = b > 0 the subs
+are weighted per source towards its direction seen from `ref`: v = max(0, 1 − b + b cos φ), normalised so that
+their sum at `ref` stays the source's level (`sub_weight` in `tools/wfsmodel.py`; b = 0.5 with four corner
+subs: +4.6 dB for the pair on the source's side, −10.7 dB for the other one). It fades out for sources within
+0.5 m of `ref`. The array gets the
+crossover's high pass (in addition to the prefilter), the subs its low pass. The configuration has the extra
+lines `xover <Hz>` and `sub <index> <delay trim>`; a sub's `spk` weight is its share (1 / number of subs) times
+its trim gain. Example: `setups/modules8sub.json`. In Pd every source has a crossover (`wfs.xover~`), and the
+engine gets a second `tapmatrix~` for the low band only for setups with subwoofers.
 
 | type | keys | notes |
 | --- | --- | --- |
@@ -73,5 +95,10 @@ the JSON file. It computes the geometry with `tools/viewer/wfsgeom.js`, a port o
 (`node tools/viewer/geomtest.js` checks it against the `.wfs.txt` files). Circle size = weight, fill = taper,
 colour = array, red = normal, shaded area = listening area (hull); hover a speaker for its values. Arrays
 may carry a `name` or `label`, which the viewer shows. The sound-field view (WebGL2) shows the monochromatic
-field of one source in the horizontal plane through `ref`, with the driving functions of `tools/wfsmodel.py`
-(ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`).
+field of one source in a plane (xy, xz or yz, by default through `ref`), with the driving functions of `tools/wfsmodel.py`
+(ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`). The speakers radiate as ideal monopoles, as in the model; the viewer can optionally add a piston or cardioid
+directivity around each speaker's normal, which is an extra of the viewer and not part of `wfsmodel.py`.
+The mode "aliasing" maps the spatial aliasing frequency of the ray model in `wfsmodel.py` (2.5D; white line:
+the chosen frequency), and "sweet spot" applies the speaker selection for a disc (radius, taper margin;
+drag the centre with "drag: sweet spot") to every mode, so the error view shows what it costs elsewhere.
+`python3 tools/aliasing.py <setup.json> --src X Y --sweet CX CY R` prints the same as numbers.

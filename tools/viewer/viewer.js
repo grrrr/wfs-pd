@@ -12,8 +12,20 @@
   const files = []; // {name, spec, S, error}
   let cur = -1, hover = -1, hoverArray = -1;
   let orbit = { az: -30, el: 25 };
+  // layout: share of the left column of the views (dragged with the splitter), legend open or folded, side
+  // panel (info and legend) shown;
+  // kept in localStorage, so they survive a reload
+  const ui = Object.assign({ lw: 0.5, legend: true, side: true }, JSON.parse(localStorage.getItem("wfsviewer.ui") || "{}"));
+  const saveUi = () => localStorage.setItem("wfsviewer.ui", JSON.stringify(ui));
   // sound field: shared settings, and one canvas + WebGL renderer reused across renders
-  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, canvas: null, gl: null, err: null, view: null };
+  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, plane: 0, dir: 0, a: 0.03, canvas: null, gl: null, err: null, view: null,
+    // sweet-spot selection (roadmap item 8, tools/wfsmodel.py sweet_window): on/off, radius and taper margin [m],
+    // what a drag in the field view moves (0 source, 1 sweet-spot centre); the centre is kept per setup (f.sweet)
+    sweet: false, sr: 0.5, sm: 0.3, drag: 0,
+    // zoom of the field view around the middle of the setup (1 = the array with a quarter of its size around it)
+    zoom: 1 };
+  // the sweet spot of setup f as wfsfield.js wants it, or null when off
+  const sweetSpot = (f) => (fld.sweet && f.sweet ? { centre: f.sweet, radius: fld.sr, margin: fld.sm } : null);
 
   // ---------------------------------------------------------------- loading
   function load(spec, filename) {
@@ -98,10 +110,14 @@
   function viewDefs(S) {
     const zs = S.spk.map((s) => s.pos[2]);
     const hasZ = Math.max(...zs) - Math.min(...zs) > 1e-6 || S.dim === 1;
+    // either the sound field (it shows the speakers too) or the map: top view, and the 3D views for setups
+    // with height
+    if ($("field").checked) {
+      const d = WFSField.SLICES[fld.plane];
+      return [{ id: "field", title: `sound field, ${d.name} plane (drag the source)`, field: true,
+        map: (p) => [p[d.u], p[d.v]], ax: ["xyz"[d.u], "xyz"[d.v]] }];
+    }
     const v = [{ id: "top", title: "top view (x → , y ↑)", map: (p) => [p[0], p[1]], ax: ["x", "y"] }];
-    if ($("field").checked)
-      v.push({ id: "field", title: `sound field at z = ${+S.ref[2].toFixed(3)} m (drag the source)`, field: true,
-        map: (p) => [p[0], p[1]], ax: ["x", "y"] });
     if (hasZ) {
       v.push({ id: "orbit", title: "3D (drag to rotate)", orbit: true, map: orbitMap });
       v.push({ id: "front", title: "front view (x → , z ↑)", map: (p) => [p[0], p[2]], ax: ["x", "z"] });
@@ -132,6 +148,7 @@
     }
     const defs = viewDefs(f.S);
     views.className = defs.length === 1 ? "single" : "";
+    views.style.gridTemplateColumns = defs.length === 1 ? "" : `minmax(0, ${ui.lw}fr) minmax(0, ${1 - ui.lw}fr)`;
     // create all boxes first, so that they have their final size when drawn
     const boxes = defs.map((v) => {
       const box = document.createElement("div");
@@ -144,12 +161,37 @@
       return box;
     });
     defs.forEach((v, k) => { drawView(boxes[k], v, f); boxes[k].appendChild(boxes[k].querySelector("h2")); });
+    if (defs.length > 1) splitter(views);
+  }
+
+  // the handle between the two columns: drag to resize the left column (top view), double-click: back to half.
+  // While dragging only the grid changes (the svgs scale), the views are redrawn at the end.
+  function splitter(views) {
+    const h = document.createElement("div");
+    h.className = "split";
+    h.title = "drag to resize the views, double-click: equal halves";
+    h.style.left = `calc(${100 * ui.lw}% - 3px)`;
+    views.appendChild(h);
+    let on = false;
+    h.addEventListener("pointerdown", (e) => { on = true; h.setPointerCapture(e.pointerId); e.preventDefault(); });
+    h.addEventListener("pointermove", (e) => {
+      if (!on) return;
+      const r = views.getBoundingClientRect();
+      ui.lw = Math.max(0.1, Math.min(0.85, (e.clientX - r.left) / r.width));
+      views.style.gridTemplateColumns = `minmax(0, ${ui.lw}fr) minmax(0, ${1 - ui.lw}fr)`;
+      h.style.left = `calc(${100 * ui.lw}% - 3px)`;
+    });
+    const end = () => { if (on) { on = false; saveUi(); render(); } };
+    h.addEventListener("pointerup", end);
+    h.addEventListener("pointercancel", end);
+    h.addEventListener("dblclick", () => { ui.lw = 0.5; saveUi(); render(); });
   }
 
   function drawView(box, v, f) {
     const S = f.S, spec = f.spec;
     const W = box.clientWidth, H = box.clientHeight;
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
+    box.insertBefore(svg, box.firstChild); // under the controls and the readout, which a redraw keeps
     // bounds: speakers and ref (orbit: a sphere around them, so rotating doesn't rescale)
     const pts = S.spk.map((s) => s.pos).concat([S.ref]);
     let u0, u1, v0, v1;
@@ -168,7 +210,7 @@
       }
     }
     const pad = 36, mU = Math.max(u1 - u0, 0.5), mV = Math.max(v1 - v0, 0.5);
-    const sc = Math.min((W - 2 * pad) / mU, (H - 2 * pad - 14) / mV);
+    const sc = Math.min((W - 2 * pad) / mU, (H - 2 * pad - 14) / mV) * (v.field ? fld.zoom : 1);
     const cu = 0.5 * (u0 + u1), cv = 0.5 * (v0 + v1);
     const X = (u) => W / 2 + (u - cu) * sc, Y = (vv) => H / 2 + 7 - (vv - cv) * sc;
     const P = (p) => { const m = v.map(p); return [X(m[0]), Y(m[1]), m[2] || 0]; };
@@ -228,7 +270,7 @@
     el("path", { d: `M${r[0] - 6},${r[1]}h12M${r[0]},${r[1] - 6}v12`, class: "ref" }, svg);
 
     // speakers (orbit: far ones first)
-    const wmax = Math.max(...S.spk.map((s) => s.weight));
+    const wmax = Math.max(...S.spk.filter((s) => !s.sub).map((s) => s.weight), 1e-9);
     const rmax = Math.max(3, Math.min(7, 0.6 * S.spacing * sc)); // circles of dense arrays stay apart
     const order = S.spk.map((s, i) => i);
     const proj = S.spk.map((s) => P(s.pos));
@@ -240,16 +282,18 @@
     for (const i of order) {
       const s = S.spk[i], [x, y] = proj[i];
       const n = P([s.pos[0] + s.normal[0], s.pos[1] + s.normal[1], s.pos[2] + s.normal[2]]);
-      const nl = Math.hypot(n[0] - x, n[1] - y);
+      // subwoofers: the normal only for directional ones (omni radiate around)
+      const nl = s.sub && !(s.dirA < 1) ? 0 : Math.hypot(n[0] - x, n[1] - y);
       if (nl > 1e-6) {
         const k = Math.min(14, nl) / nl;
         el("line", { x1: x, y1: y, x2: x + (n[0] - x) * k, y2: y + (n[1] - y) * k, class: "nrm" }, gs);
       }
       const col = COLORS[s.array % COLORS.length];
+      // subwoofers: a large ring (their weight is a share, not a spacing)
       const c = el("circle", {
-        cx: x.toFixed(1), cy: y.toFixed(1), r: (1.5 + (rmax - 1.5) * s.weight / wmax).toFixed(1),
-        fill: col, "fill-opacity": (0.1 + 0.9 * s.taper).toFixed(2), stroke: col,
-        class: "spk" + (i === hover ? " hi" : hoverArray >= 0 && s.array !== hoverArray ? " dim" : ""),
+        cx: x.toFixed(1), cy: y.toFixed(1), r: (s.sub ? rmax + 4 : 1.5 + (rmax - 1.5) * s.weight / wmax).toFixed(1),
+        fill: col, "fill-opacity": (s.sub ? 0.35 : 0.1 + 0.9 * s.taper).toFixed(2), stroke: col,
+        class: "spk" + (s.sub ? " sub" : "") + (i === hover ? " hi" : hoverArray >= 0 && s.array !== hoverArray ? " dim" : ""),
         "data-i": i,
       }, gs);
       c.addEventListener("mouseenter", (e) => setHover(i, e));
@@ -258,17 +302,25 @@
       if (showLabels && (i % lstep === 0 || i === hover)) txt(showCh ? `${s.channel}` : `${i}`, x + 5, y - 5, "", gs);
     }
 
-    if (v.field) fieldOverlay(box, svg, f, X, Y);
-    if (v.orbit) {
+    if (v.field) fieldOverlay(box, svg, f, X, Y, v);
+    // rotating redraws the svg, so the handlers sit on the box, which stays (and keeps the pointer capture)
+    if (v.orbit && !box.dataset.drag) {
+      box.dataset.drag = "1";
       let drag = null;
-      svg.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, orbit.az, orbit.el]; svg.setPointerCapture(e.pointerId); });
-      svg.addEventListener("pointermove", (e) => {
+      box.addEventListener("pointerdown", (e) => {
+        drag = [e.clientX, e.clientY, orbit.az, orbit.el];
+        box.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      box.addEventListener("pointermove", (e) => {
         if (!drag) return;
         orbit.az = drag[2] - (e.clientX - drag[0]) * 0.5;
         orbit.el = Math.max(-90, Math.min(90, drag[3] + (e.clientY - drag[1]) * 0.5));
         redrawView("orbit");
       });
-      svg.addEventListener("pointerup", () => { drag = null; });
+      const end = () => { drag = null; };
+      box.addEventListener("pointerup", end);
+      box.addEventListener("pointercancel", end);
     }
   }
 
@@ -304,6 +356,7 @@
       f.freq = Math.max(50, Math.min(1000, Math.round(0.6 * f.S.c / (2 * f.S.spacing) / 10) * 10));
     }
     fld.f = f.freq;
+    if (!f.slice || f.slice.plane !== fld.plane) f.slice = { plane: fld.plane, off: f.S.ref[WFSField.SLICES[fld.plane].n] };
     if (!fld.canvas && !fld.err) {
       fld.canvas = document.createElement("canvas");
       try { fld.gl = WFSField.Renderer(fld.canvas); } catch (e) { fld.err = String(e.message || e); }
@@ -328,13 +381,35 @@
     const { f, m } = V, S = f.S;
     // world rectangle of the box (inverse of X/Y in drawView)
     const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
-    const params = WFSField.sourceParams(S, f.src);
-    fld.gl.set({ S, params, f: fld.f, rect, z: S.ref[2], mode: fld.mode, mid: cssColor("--bg") });
+    const params = WFSField.sourceParams(S, f.src), ss = sweetSpot(f);
+    fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
+      mode: fld.mode, mid: cssColor("--bg"), ss });
     fld.gl.draw(fld.phase || 0);
+    markActive(V.svg, S, params, ss);
     const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
-    const fal = S.c / (2 * S.spacing);
-    V.info.textContent = `source ${f.src.pos.slice(0, 2).map((v) => fx(v, 2)).join(", ")} m: ${sig} · ` +
-      `aliasing ≳ ${Math.round(fal)} Hz` + (V.probe ? " · " + V.probe : "");
+    // the aliasing frequency at ref from the ray model (2.5D); 3D: only the rule of thumb c / (2 spacing)
+    const hz = (v) => (isFinite(v) ? `${Math.round(v)} Hz` : "–");
+    let al = S.dim ? `aliasing ≳ ${hz(S.c / (2 * S.spacing))} (c / 2dx)` : `aliasing at ref ${hz(WFSField.aliasingFrequency(S, params, S.ref, null))}`;
+    if (ss && !S.dim) {
+      // taps that cost CPU: tapmatrix~ skips static taps with gain 0
+      const n = (q) => WFSField.gains(S, params, q).filter((g) => g !== 0).length;
+      al += `, with sweet spot ${hz(WFSField.aliasingFrequency(S, params, S.ref, ss))} · taps ${n(ss)} of ${n(null)}`;
+    }
+    V.info.textContent = `source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ${al}` + (V.probe ? " · " + V.probe : "");
+  }
+
+  // the speakers that play for this source, in the field view: gain 0 (the usual WFS selection, or outside
+  // the sweet spot) -> class "off" (faint outline); in the sweet spot's taper the fill shows the window, so a
+  // half-filled circle plays at about half its gain.  Only the field view; the top view keeps the taper fill.
+  function markActive(svg, S, params, ss) {
+    const sp = WFSField.speakers(S);
+    svg.querySelectorAll("circle.spk").forEach((c) => {
+      const i = +c.dataset.i, s = S.spk[i];
+      const g = WFSField.tap(params, sp[i])[1], w = ss ? WFSField.sweetWindow(params, sp[i], ss) : 1;
+      const on = g !== 0 && w > 0;
+      c.classList.toggle("off", !on);
+      c.setAttribute("fill-opacity", (on ? (0.1 + 0.9 * s.taper) * (0.15 + 0.85 * w) : 0).toFixed(2));
+    });
   }
 
   function fieldAnimate(t) {
@@ -349,60 +424,144 @@
     if (!fld.raf && fld.anim && fld.mode === 0) fld.raf = requestAnimationFrame(fieldAnimate);
   }
 
+  const zoomLabel = () => `${fld.zoom.toFixed(2)}×`;
+
   // source marker, controls, readout and dragging of the field view
-  function fieldOverlay(box, svg, f, X, Y) {
+  function fieldOverlay(box, svg, f, X, Y, v) {
     if (fld.err) return;
-    const V = fld.view, m = V.m, S = f.S;
+    const V = fld.view, m = V.m, S = f.S, d = WFSField.SLICES[fld.plane];
+    // the 3D point under the pointer (in the slice), and the source's position with the dragged axes replaced
     const world = (e) => {
-      const r = svg.getBoundingClientRect();
-      return [m.cu + (e.clientX - r.left - m.W / 2) / m.sc, m.cv + (m.H / 2 + 7 - (e.clientY - r.top)) / m.sc, S.ref[2]];
+      const r = svg.getBoundingClientRect(), sl = WFSField.slice(fld.plane, f.slice.off);
+      const u = m.cu + (e.clientX - r.left - m.W / 2) / m.sc, w = m.cv + (m.H / 2 + 7 - (e.clientY - r.top)) / m.sc;
+      return [0, 1, 2].map((k) => sl.origin[k] + u * sl.U[k] + w * sl.V[k]);
     };
+    const moved = (x) => { const q = f.src.pos.slice(); q[d.u] = x[d.u]; q[d.v] = x[d.v]; return q; };
+    if (!f.sweet) f.sweet = S.ref.slice(); // the sweet spot starts at ref
     const mk = el("g", {}, svg);
     const place = () => {
       mk.textContent = "";
-      const [x, y] = [X(f.src.pos[0]), Y(f.src.pos[1])];
+      // the sweet spot: radius (solid) and radius + margin (dashed, where the taper ends); a horizontal disc,
+      // so it is drawn in the xy plane only
+      if (fld.sweet && fld.plane === 0) {
+        const [cx, cy] = v.map(f.sweet), x0 = X(cx), y0 = Y(cy);
+        el("circle", { cx: x0, cy: y0, r: fld.sr * m.sc, class: "sweet" }, mk);
+        el("circle", { cx: x0, cy: y0, r: (fld.sr + fld.sm) * m.sc, class: "sweet margin" }, mk);
+      }
+      const [sx, sy] = v.map(f.src.pos), [rx, ry] = v.map(S.ref);
+      const [x, y] = [X(sx), Y(sy)];
       if (fld.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
-        const dx = X(S.ref[0]) - x, dy = Y(S.ref[1]) - y, l = Math.hypot(dx, dy) || 1;
+        const dx = X(rx) - x, dy = Y(ry) - y, l = Math.hypot(dx, dy) || 1;
         el("path", { d: `M${x},${y}l${(dx / l) * 30},${(dy / l) * 30}`, class: "srcdir" }, mk);
       }
       el("circle", { cx: x, cy: y, r: 6, class: "src" }, mk);
     };
     place();
+    // the controls and the readout are made once per view box; a redraw of the view alone (zoom) keeps them,
+    // so a slider being dragged stays alive.  Their handlers reach the current drawing through box.ov.
+    box.ov = { place };
+    if (box.querySelector(".fieldctl")) {
+      V.info = box.querySelector(".fieldinfo");
+    } else fieldControls(box, f, d);
+    fieldPointer(box, svg, f, d, world, moved);
+    fieldStart();
+  }
+
+  // zoom: redraw only the field view (the slider keeps working while dragged); the wheel batches its steps
+  // into one redraw per animation frame
+  function setZoom(z, ctl) {
+    fld.zoom = Math.max(0.25, Math.min(4, z));
+    ctl.querySelector(".zval").textContent = `zoom ${zoomLabel()}`;
+    const r = ctl.querySelector('[data-k="zoom"]'), v = Math.round(100 * Math.log2(fld.zoom));
+    if (+r.value !== v) r.value = v;
+    if (!fld.zraf) fld.zraf = requestAnimationFrame(() => { fld.zraf = 0; redrawView("field"); });
+  }
+
+  function fieldControls(box, f, d) {
+    const S = f.S, V = fld.view, place = () => box.ov.place();
     const ctl = document.createElement("div");
     ctl.className = "fieldctl";
     const opt = (list, cur) => list.map((n, k) => `<option value="${k}"${k === cur ? " selected" : ""}>${n}</option>`).join("");
+    // range of the slice offset: the extent of the speakers (and ref) along the axis normal to the plane
+    const nz = S.spk.map((q) => q.pos[d.n]).concat([S.ref[d.n]]);
+    const pad = Math.max(0.5, 0.25 * (Math.max(...nz) - Math.min(...nz)));
+    const offLabel = () => `${"xyz"[d.n]} = ${fx(f.slice.off, 2)} m`;
     ctl.innerHTML = `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
       `<input data-k="f" type="range" min="0" max="1000" title="frequency" value="${Math.round(1000 * Math.log(fld.f / 50) / Math.log(100))}">` +
       `<span class="fval">${Math.round(fld.f)} Hz</span>` +
-      `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error"], fld.mode)}</select>` +
-      `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>`;
+      `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error", "aliasing"], fld.mode)}</select>` +
+      `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>` +
+      `<span class="brk"></span>` +
+      `<select data-k="plane" title="plane of the slice">${opt(WFSField.SLICES.map((q) => q.name), fld.plane)}</select>` +
+      `<input data-k="off" type="range" min="${(Math.min(...nz) - pad).toFixed(2)}" max="${(Math.max(...nz) + pad).toFixed(2)}" step="0.01" ` +
+      `title="position of the plane" value="${f.slice.off}"><span class="oval">${offLabel()}</span>` +
+      `<select data-k="dir" title="radiation of the speakers (a viewer extra, not in tools/wfsmodel.py)">` +
+      `${opt(["monopole", "piston", "cardioid"], fld.dir)}</select>` +
+      `<input data-k="a" type="range" min="5" max="100" title="piston radius" value="${Math.round(fld.a * 1000)}">` +
+      `<span class="aval">r ${Math.round(fld.a * 1000)} mm</span>` +
+      `<span class="brk"></span>` +
+      `<label title="sweet-spot selection: only the speakers whose ray passes the area (roadmap item 8)">` +
+      `<input data-k="sweet" type="checkbox"${fld.sweet ? " checked" : ""}> sweet spot</label>` +
+      `<input data-k="sr" type="range" min="5" max="300" title="sweet-spot radius" value="${Math.round(fld.sr * 100)}">` +
+      `<span class="srval">r ${fx(fld.sr, 2)} m</span>` +
+      `<input data-k="sm" type="range" min="0" max="100" title="taper margin outside the radius" value="${Math.round(fld.sm * 100)}">` +
+      `<span class="smval">margin ${fx(fld.sm, 2)} m</span>` +
+      `<select data-k="drag" title="what a drag moves">${opt(["drag: source", "drag: sweet spot"], fld.drag)}</select>` +
+      `<input data-k="zoom" type="range" min="-200" max="200" title="zoom (also: mouse wheel; double-click the label: 1×)" ` +
+      `value="${Math.round(100 * Math.log2(fld.zoom))}"><span class="zval" title="double-click: 1×">zoom ${zoomLabel()}</span>`;
     box.appendChild(ctl);
     ctl.addEventListener("input", (e) => {
       const k = e.target.dataset.k;
       if (k === "f") { fld.f = f.freq = 50 * 100 ** (e.target.value / 1000); ctl.querySelector(".fval").textContent = `${Math.round(fld.f)} Hz`; }
       else if (k === "anim") fld.anim = e.target.checked;
+      else if (k === "plane") { fld.plane = +e.target.value; render(); return; } // other axes: redraw the view
+      else if (k === "off") { f.slice.off = +e.target.value; ctl.querySelector(".oval").textContent = offLabel(); }
+      else if (k === "a") { fld.a = e.target.value / 1000; ctl.querySelector(".aval").textContent = `r ${e.target.value} mm`; }
+      else if (k === "sweet") { fld.sweet = e.target.checked; place(); }
+      else if (k === "sr") { fld.sr = e.target.value / 100; ctl.querySelector(".srval").textContent = `r ${fx(fld.sr, 2)} m`; place(); }
+      else if (k === "zoom") { setZoom(2 ** (e.target.value / 100), ctl); return; }
+      else if (k === "sm") { fld.sm = e.target.value / 100; ctl.querySelector(".smval").textContent = `margin ${fx(fld.sm, 2)} m`; place(); }
       else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
+      enable();
       fieldStart();
     });
+    ctl.querySelector(".zval").addEventListener("dblclick", () => setZoom(1, ctl));
+    box.addEventListener("wheel", (e) => { e.preventDefault(); setZoom(fld.zoom * Math.exp(-0.0015 * e.deltaY), ctl); }, { passive: false });
+    const enable = () => {
+      ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
+      for (const q of ["sr", "sm", "drag"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !fld.sweet;
+    };
+    enable();
     V.info = document.createElement("div");
     V.info.className = "fieldinfo";
     box.appendChild(V.info);
     f.src.type = fld.type;
+  }
+
+  // dragging the source / the sweet spot, and the readout under the pointer: bound to each new svg
+  function fieldPointer(box, svg, f, d, world, moved) {
+    const V = fld.view, place = () => box.ov.place();
     let drag = false;
+    // a drag moves the source or (sweet spot on, "drag: sweet spot", xy plane) the sweet-spot centre
+    const dragTo = (x) => {
+      if (fld.sweet && fld.drag === 1 && fld.plane === 0) { f.sweet = [x[0], x[1], f.sweet[2]]; }
+      else f.src.pos = moved(x);
+      place();
+    };
     svg.addEventListener("pointerdown", (e) => {
       drag = true; svg.setPointerCapture(e.pointerId);
-      f.src.pos = world(e); place(); fieldUpdate();
+      dragTo(world(e)); fieldUpdate();
     });
     svg.addEventListener("pointermove", (e) => {
       const x = world(e);
-      if (drag) { f.src.pos = x; place(); }
+      if (drag) dragTo(x);
       const q = fld.gl.probe(x);
-      V.probe = q && `at ${fx(x[0], 2)}, ${fx(x[1], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB`;
+      V.probe = q && `at ${"xyz"[d.u]} ${fx(x[d.u], 2)}, ${"xyz"[d.v]} ${fx(x[d.v], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB` +
+        (isFinite(q.fal) ? `, aliasing ${Math.round(q.fal)} Hz` : "");
       fieldUpdate();
     });
     svg.addEventListener("pointerup", () => { drag = false; });
     svg.addEventListener("pointerleave", () => { V.probe = null; });
-    fieldStart();
   }
 
   // ---------------------------------------------------------------- hover
@@ -425,6 +584,11 @@
       ["to ref", `${fx(dref)} m`],
     ];
     if (s.contour !== undefined) rows.splice(1, 0, ["contour", String(s.contour)]);
+    if (s.sub) rows.splice(2, 5, ["role", `subwoofer, below ${f.S.xover} Hz (all sources, aligned at ref)`],
+      ["share", `${fx(s.weight, 3)} of the level at ref`], ["gain", `${fx(s.gainDb, 1)} dB`],
+      ["delay trim", `${fx(s.trim, 3)} ms`],
+      ["directivity", s.dirA < 1 ? `${fx(s.dirA, 2)} + ${fx(1 - s.dirA, 2)} cos θ, ${fx(20 * Math.log10(s.dcomp), 1)} dB towards ref`
+        : "omni"]);
     if (fld.view && f.src) {
       const [d, g] = WFSField.tap(WFSField.sourceParams(f.S, f.src), WFSField.speakers(f.S)[i]);
       rows.push(["source tap", g ? `${fx(d - f.S.d0, 3)} ms re d0, gain ${fx(g, 4)}` : "off"]);
@@ -464,6 +628,7 @@
       ["latency d0", `${S.d0} ms`],
       ["rmin", `${S.rmin} m`],
       ["prefilter", `${["off", "2.5D", "3D"][S.pf[0]]}, ${S.pf[1]}–${S.pf[2]} Hz`],
+      ...(S.xover ? [["subwoofers", `${S.spk.filter((s) => s.sub).length}, crossover ${S.xover} Hz (LR4)`]] : []),
       ["hysteresis", `${S.hyst} m`],
       ["focus softness", S.fsoft],
       ["hull planes", S.planes.length],
@@ -480,20 +645,54 @@
       const ch = sp.map((s) => s.channel);
       const chs = ch.length ? `ch ${Math.min(...ch)}–${Math.max(...ch)}` : "";
       h += `<tr class="arr" data-k="${k}"><td><span class="sw" style="background:${COLORS[k % COLORS.length]}"></span>${k}</td>` +
-        `<td>${esc(arrayName(a, k))}: ${sp.length} spk, ${chs}${a.gain ? `, ${a.gain} dB` : ""}</td></tr>`;
+        `<td>${esc(arrayName(a, k))}${a.role === "sub" ? " — subwoofers" : ""}: ${sp.length} spk, ${chs}${a.gain ? `, ${a.gain} dB` : ""}</td></tr>`;
     });
     h += "</table>";
-    h += '<h3>legend</h3><p class="legend">circle size = spacing weight, fill = taper (faint = tapered), ' +
-      "colour = array, red = normal, + = reference point, shaded area = listening area (hull) at the height of ref, " +
-      "dashed = hull lines (2.5D). Hover a speaker for details, an array row to highlight it.</p>";
+    // the legend in short sections (one paragraph each, a bold lead word), so it reads more easily
+    const sec = (head, text) => `<p class="legend"><b>${head}</b> ${text}</p>`;
+    h += `<details id="legend"${ui.legend ? " open" : ""}><summary><h3>legend</h3></summary>` +
+      sec("speakers:", "circle size = spacing weight, fill = taper (faint = tapered), colour = array, red = normal.") +
+      sec("geometry:", "+ = reference point, shaded area = listening area (hull) at the height of ref, " +
+        "dashed = hull lines (2.5D).") +
+      sec("hover:", "a speaker for details, an array row to highlight it.") +
+      sec("views:", "\"sound field\" shows the simulated field (with the speakers); off: the map (top view, " +
+        "and front, side and 3D views for setups with height).");
     if ($("field").checked)
-      h += '<p class="legend">sound field: monochromatic field of one source, synthesised by monopoles with the ' +
-        "driving functions of tools/wfsmodel.py (port: wfsfield.js), in the horizontal plane through ref. " +
-        "pressure = real part, ±1.5 × the value at ref (red/blue); level = dB re ref (−30…+10); error = dB of the " +
-        "difference to the wanted field, both normalised at ref (−40…0; focused sources: wanted only beyond the focus). " +
-        "Aliasing starts around c / (2 · spacing). The prefilter is left out (the same factor everywhere).</p>";
+      h += sec("sound field:", "monochromatic field of one source, synthesised by monopoles with the driving " +
+        "functions of tools/wfsmodel.py (port: wfsfield.js), in a plane (xy, xz, yz) at an adjustable position, " +
+        "by default through ref.") +
+        sec("directivity:", "the speakers radiate as ideal monopoles like in the model; \"piston\" and " +
+        "\"cardioid\" add a directivity around each speaker's normal (a viewer extra: piston of the given radius " +
+        "in a baffle, which narrows with frequency, or a frequency-independent cardioid).") +
+        sec("normalised:", "to an RMS of 1 over the listening area (inside the hull, at the height of ref), " +
+        "so moving the source does not change the overall level of the picture.") +
+        sec("pressure:", "real part, ±1.5 × that RMS (red/blue).") +
+        sec("level:", "dB re that RMS (−30…+10).") +
+        sec("error:", "dB of the difference to the wanted field, scaled to fit the synthesised field best " +
+        "over the listening area (least squares; −40…0; focused sources: wanted only beyond the focus).") +
+        sec("aliasing:", "the spatial aliasing frequency of the ray model in tools/wfsmodel.py (2.5D, " +
+        "horizontal; Winter et al., DAGA 2018 / TASLP 2019): per point the lowest frequency at which an active " +
+        "speaker contributes an aliased wave front there, 100 Hz…20 kHz. White line = the chosen frequency; " +
+        "the hatched side (towards the array) is aliased at that frequency.") +
+        sec("sweet spot:", "speaker selection for a restricted area (roadmap item 8): only the speakers whose " +
+        "ray (the virtual wave's direction at the speaker) passes within the radius stay, with a cosine taper " +
+        "over the margin (dashed circle); speakers within the radius of the source stay as well, so a source " +
+        "at or inside the array keeps playing. It acts on every mode, so the error view shows what the selection " +
+        "costs outside the area and at low frequencies.") +
+        (S.xover ? sec("subwoofers:", `large rings. Every sub plays every source below the crossover (${S.xover} Hz, ` +
+          "Linkwitz-Riley 4th order), delayed so that it reaches ref with the wave front and with the virtual " +
+          "source's level there (tools/wfsmodel.py, sub_tap); the array gets the prefilter and the high pass. " +
+          "Directional subs (red line = where they face) radiate with their pattern a + (1 − a) cos θ, compensated " +
+          "towards ref. " + (S.subpan ? `Weighted towards the source's direction (pan ${S.subpan}). ` : "") +
+          "Below about 150 Hz the field shows how the two bands add up away from ref.")
+          : sec("prefilter:", "left out (the same factor everywhere).")) +
+        sec("selection:", "in the sound-field view only the speakers that play for this source are filled " +
+        "(faint outline: gain 0, i.e. outside WFS's secondary-source selection or outside the sweet spot); " +
+        "in the sweet spot's taper the fill shows the window.");
+    h += "</details>";
     h += `<p class="legend">file: ${esc(f.name)}</p>`;
     side.innerHTML = h;
+    $("legend").addEventListener("toggle", (e) => { ui.legend = e.target.open; saveUi(); });
     side.querySelectorAll(".arr").forEach((r) => {
       r.addEventListener("mouseenter", () => setHoverArray(+r.dataset.k));
       r.addEventListener("mouseleave", () => setHoverArray(-1));
@@ -508,6 +707,10 @@
 
   $("file").addEventListener("change", (e) => { loadFiles(e.target.files); e.target.value = ""; });
   ["labels", "showch", "hull", "field"].forEach((id) => $(id).addEventListener("change", render));
+  // the side panel (setup info and legend): hidden gives the views the whole width
+  $("info").checked = ui.side;
+  $("side").hidden = !ui.side;
+  $("info").addEventListener("change", (e) => { ui.side = e.target.checked; $("side").hidden = !ui.side; saveUi(); render(); });
   let dragDepth = 0;
   addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("drop").hidden = false; });
   addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });

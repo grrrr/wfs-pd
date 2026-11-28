@@ -39,6 +39,8 @@ generated-files:
     - python3 tools/wfsgen.py config setups/*.json -o build/setups     # every setup must generate
     - node tools/viewer/geomtest.js  # the viewer's JS port of the geometry
     - node tools/viewer/fieldtest.js  # ... and of the driving functions (tools/wfsmodel.py)
+    - python3 tests/aliasingtest.py  # the aliasing ray model and the sweet-spot window (no Pd)
+    - python3 tests/subtest.py  # subwoofers: crossover, alignment and level at ref (no Pd)
     - python3 tests/layouttest.py || true  # hand-made patches: report only
 
 pd-tests:
@@ -47,6 +49,10 @@ pd-tests:
   script:
     - python3 tests/pdtest.py
     - python3 tests/prefiltertest.py
+    - python3 tests/subpdtest.py  # subwoofers: crossover and sub taps against the model, switching to a setup without
+    - python3 tests/scalabletest.py modules8sub; python3 tests/scalabletest.py modules8sub pd
+    - WFS_SPKRANGE="60 6" python3 tests/scalabletest.py modules8sub; WFS_JSON=1 python3 tests/scalabletest.py modules8sub
+    - python3 tests/dyntest.py modules8sub; python3 tests/dyntest.py modules8sub pd
     - for s in irregular modules8 dome3d; do python3 tests/scalabletest.py $s; python3 tests/scalabletest.py $s pd; done
     - WFS_SPKRANGE="6 20" python3 tests/scalabletest.py modules8
     - WFS_PD_PROCS=3 WFS_TEST_SRC=2 python3 tests/scalabletest.py modules8 pd
