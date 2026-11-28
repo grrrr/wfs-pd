@@ -37,7 +37,7 @@ setups load.
 | `focus_softness` | 0.1 | focus window softness |
 | `max_hull` | 64 | cap on the number of hull planes (subsampled beyond) |
 | `max_source_distance` | 100 | sizes the delay lines: maxdelay = latency + distance / c |
-| `crossover` | `{"freq": 120}` | subwoofer crossover [Hz], Linkwitz-Riley 4th order; only with subwoofers |
+| `crossover` | `{"freq": 120, "pan": 0}` | subwoofers only: `freq` = crossover [Hz], Linkwitz-Riley 4th order; `pan` = direction-dependent sub weights b, 0..1 (0: all subs equal) |
 
 ## Array types
 
@@ -55,7 +55,11 @@ subs directional: a first-order pattern a + (1 − a) cos θ around their normal
 `facing` (azimuth in degrees, as for modules), else towards `ref`. The generator divides each sub's weight by
 its pattern towards `ref` (|D| ≥ 0.1, the sign kept for a rear lobe), so the level at `ref` stays right; the
 model and the viewer radiate the subs with the pattern (frequency-independent: real cardioid subs keep it only
-over a band). Pd needs nothing for it: the compensation is in the weight. The array gets the
+over a band). Pd needs nothing for it: the compensation is in the weight. With `crossover.pan` = b > 0 the subs
+are weighted per source towards its direction seen from `ref`: v = max(0, 1 − b + b cos φ), normalised so that
+their sum at `ref` stays the source's level (`sub_weight` in `tools/wfsmodel.py`; b = 0.5 with four corner
+subs: +4.6 dB for the pair on the source's side, −10.7 dB for the other one). It fades out for sources within
+0.5 m of `ref`. The array gets the
 crossover's high pass (in addition to the prefilter), the subs its low pass. The configuration has the extra
 lines `xover <Hz>` and `sub <index> <delay trim>`; a sub's `spk` weight is its share (1 / number of subs) times
 its trim gain. Example: `setups/modules8sub.json`. In Pd every source has a crossover (`wfs.xover~`), and the

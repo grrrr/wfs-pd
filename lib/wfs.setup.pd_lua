@@ -497,6 +497,7 @@ local function build_setup(spec)
     fsoft = get(spec, "focus_softness", 0.1) + 0.0, spacing = med_sp,
     maxdelay = math.ceil(lat + K * maxdist),
     xover = nsub > 0 and get(get(spec, "crossover", {}), "freq", 120.0) + 0.0 or 0.0,   -- sub crossover [Hz]
+    subpan = nsub > 0 and get(get(spec, "crossover", {}), "pan", 0.0) + 0.0 or 0.0,   -- direction-dependent weights
   }
 end
 
@@ -513,13 +514,21 @@ local function config_messages(S)
   add_("pf", S.pf[1], S.pf[2], S.pf[3])
   add_("hyst", S.hyst)
   add_("fsoft", S.fsoft)
-  if S.xover > 0 then add_("xover", S.xover) end
+  if S.subpan < 0 or S.subpan > 1 then error("crossover pan " .. S.subpan .. ": must lie in 0..1", 0) end
+  if S.xover > 0 then
+    if S.subpan > 0 then add_("xover", S.xover, S.subpan) else add_("xover", S.xover) end
+  end
   for i, sp in ipairs(S.spk) do
     local w = sp.weight * sp.taper * 10 ^ (sp.gain_db / 20) * (sp.dcomp or 1.0)
     add_("spk", i - 1, sp.pos[1], sp.pos[2], sp.pos[3], sp.normal[1], sp.normal[2], sp.normal[3], w)
   end
   for i, sp in ipairs(S.spk) do add_("out", i - 1, sp.channel) end
   for i, sp in ipairs(S.spk) do if sp.sub then add_("sub", i - 1, sp.trim) end end   -- subwoofers: delay trim [ms]
+  if S.subpan > 0 then   -- the direction ref -> sub of every sub (for the weights' normalisation)
+    for _, sp in ipairs(S.spk) do
+      if sp.sub then local u = unit(sub(sp.pos, S.ref)); add_("subdir", u[1], u[2], u[3]) end
+    end
+  end
   add_("nhull", #S.planes)
   for k, q in ipairs(S.planes) do add_("hull", k - 1, q[1][1], q[1][2], q[1][3], q[2]) end
   add_("done")

@@ -110,12 +110,14 @@
   function viewDefs(S) {
     const zs = S.spk.map((s) => s.pos[2]);
     const hasZ = Math.max(...zs) - Math.min(...zs) > 1e-6 || S.dim === 1;
-    const v = [{ id: "top", title: "top view (x → , y ↑)", map: (p) => [p[0], p[1]], ax: ["x", "y"] }];
+    // either the sound field (it shows the speakers too) or the map: top view, and the 3D views for setups
+    // with height
     if ($("field").checked) {
       const d = WFSField.SLICES[fld.plane];
-      v.push({ id: "field", title: `sound field, ${d.name} plane (drag the source)`, field: true,
-        map: (p) => [p[d.u], p[d.v]], ax: ["xyz"[d.u], "xyz"[d.v]] });
+      return [{ id: "field", title: `sound field, ${d.name} plane (drag the source)`, field: true,
+        map: (p) => [p[d.u], p[d.v]], ax: ["xyz"[d.u], "xyz"[d.v]] }];
     }
+    const v = [{ id: "top", title: "top view (x → , y ↑)", map: (p) => [p[0], p[1]], ax: ["x", "y"] }];
     if (hasZ) {
       v.push({ id: "orbit", title: "3D (drag to rotate)", orbit: true, map: orbitMap });
       v.push({ id: "front", title: "front view (x → , z ↑)", map: (p) => [p[0], p[2]], ax: ["x", "z"] });
@@ -652,7 +654,9 @@
       sec("speakers:", "circle size = spacing weight, fill = taper (faint = tapered), colour = array, red = normal.") +
       sec("geometry:", "+ = reference point, shaded area = listening area (hull) at the height of ref, " +
         "dashed = hull lines (2.5D).") +
-      sec("hover:", "a speaker for details, an array row to highlight it.");
+      sec("hover:", "a speaker for details, an array row to highlight it.") +
+      sec("views:", "\"sound field\" shows the simulated field (with the speakers); off: the map (top view, " +
+        "and front, side and 3D views for setups with height).");
     if ($("field").checked)
       h += sec("sound field:", "monochromatic field of one source, synthesised by monopoles with the driving " +
         "functions of tools/wfsmodel.py (port: wfsfield.js), in a plane (xy, xz, yz) at an adjustable position, " +
@@ -679,7 +683,7 @@
           "Linkwitz-Riley 4th order), delayed so that it reaches ref with the wave front and with the virtual " +
           "source's level there (tools/wfsmodel.py, sub_tap); the array gets the prefilter and the high pass. " +
           "Directional subs (red line = where they face) radiate with their pattern a + (1 − a) cos θ, compensated " +
-          "towards ref. " +
+          "towards ref. " + (S.subpan ? `Weighted towards the source's direction (pan ${S.subpan}). ` : "") +
           "Below about 150 Hz the field shows how the two bands add up away from ref.")
           : sec("prefilter:", "left out (the same factor everywhere).")) +
         sec("selection:", "in the sound-field view only the speakers that play for this source are filled " +

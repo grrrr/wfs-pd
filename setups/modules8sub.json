@@ -1,6 +1,6 @@
 {
   "name": "modules8sub",
-  "comment": "modules8 with four subwoofers behind the diagonal bars (channels 65-68), cardioid subs facing ref, crossover 120 Hz; the subs play every source below the crossover, time-aligned at ref (tools/wfsmodel.py, sub_tap)",
+  "comment": "modules8 with four subwoofers behind the diagonal bars (channels 65-68), cardioid subs facing ref, crossover 120 Hz; the subs play every source below the crossover, time-aligned at ref, weighted towards the source's direction (pan 0.5; tools/wfsmodel.py, sub_tap and sub_weight)",
   "c": 343,
   "dim": "2.5D",
   "arrays": [
@@ -20,7 +20,7 @@
       "positions": [[1.3, 1.3, 0], [-1.3, 1.3, 0], [-1.3, -1.3, 0], [1.3, -1.3, 0]]
     }
   ],
-  "crossover": { "freq": 120 },
+  "crossover": { "freq": 120, "pan": 0.5 },
   "join_tolerance": 3,
   "gap": 3
 }

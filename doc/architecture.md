@@ -264,6 +264,12 @@ trixie's arm64 build.
      generator divides each sub's weight by the pattern towards ref, so Pd is unchanged; the model and the
      viewer radiate with it. modules8sub (cardioid, facing ref) at 40/60/90 Hz: 4–9 dB less outside the array
      (r 2.6 m), the same inside (`tests/subtest.py`).
+   - *Direction-dependent weights* (`crossover.pan` = b): per source v_s = max(0, 1 − b + b cos φ_s), φ_s the
+     angle between source and sub seen from ref, normalised to N v_s / Σv, so the sum at ref stays A; faded out
+     within 0.5 m of ref. In Pd: `[pd pan]` in `[pd sub]` of `wfs.mcvoice~` (the source direction once per
+     update, Σv over `[text <ns>-subdirs]`, which holds all subs also when `spkrange` / `wfs.pdsystem~` give a
+     process only some of them; per speaker the factor for its own position). Tested with b = 0.5
+     (modules8sub) in `subpdtest.py`, also with a range holding two of the four subs.
    - *Step 2, done*: Pd. `wfs.xover~` (in `wfs.src~`, before the prefilter) splits every source; `wfs.src~`
      gets a second `outlet~` (the low band) and its tap list two more elements (A, T). `wfs.config` stages
      `xover` and `sub` and takes them over at `done` (`<ns>-ssub`, `<ns>-strim`, `[v <ns>-xover]`), so a

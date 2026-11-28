@@ -57,7 +57,7 @@ check(len(subs) == 4 and [S["spk"][i].channel for i in subs] == [65, 66, 67, 68]
 check(S["planes"] == plain["planes"] and S["spacing"] == plain["spacing"] and S["rmin"] == plain["rmin"]
       and S["pf"] == plain["pf"], "generator: hull, spacing, rmin and prefilter as without the subs")
 msgs = wfsgen.config_messages(S)
-check("xover 120" in msgs and all(f"sub {i} 0" in msgs for i in subs) and S["d0"] >= 1000 / S["c"] * 2 * 1.3 * math.sqrt(2),
+check("xover 120 0.5" in msgs and all(f"sub {i} 0" in msgs for i in subs) and S["d0"] >= 1000 / S["c"] * 2 * 1.3 * math.sqrt(2),
       f"generator: xover and sub messages, latency {S['d0']:g} ms covers the subs")
 check(not any(m.startswith(("xover", "sub ")) for m in wfsgen.config_messages(plain)),
       "generator: no xover / sub messages without subs")
@@ -123,6 +123,22 @@ din = [level(g2, k2, p2, 0.6, f, 36) - level(g1, k1, p1, 0.6, f, 36) for f in (4
 check(max(dout) < -3 and max(abs(v) for v in din) < 0.5,
       "cardioid subs re omni at 40/60/90 Hz: outside (r 2.6 m) " + " ".join(f"{v:+.1f}" for v in dout)
       + " dB, inside (r 0.6 m) " + " ".join(f"{v:+.1f}" for v in din) + " dB")
+# direction-dependent weights (pan 0.5 in modules8sub): louder on the source's side, the sum at ref still A,
+# equal for a source at ref, all equal with pan 0
+subs = [sp for sp in spks if sp.sub]   # at (1.3, 1.3), (-1.3, 1.3), (-1.3, -1.3), (1.3, -1.3)
+wf = [M.sub_weight(M.source_params(g, M.Source(pos=(0.0, 4.0, 0.0))), sp) for sp in subs]
+wc = [M.sub_weight(M.source_params(g, M.Source(pos=(0.0, 0.0, 0.0))), sp) for sp in subs]
+wp = [M.sub_weight(M.source_params(g, M.Source(pos=(-3.0, 0.0, 0.0), type=M.TYPE_PLANE)), sp) for sp in subs]
+check(abs(sum(wf) - 4) < 1e-9 and min(wf[:2]) > 1.6 and max(wf[2:]) < 0.3 and all(abs(v - 1) < 1e-9 for v in wc)
+      and min(wp[1:3]) > 1.6 and max(wp[0], wp[3]) < 0.3,
+      "pan 0.5: source in front " + " ".join(f"{20 * math.log10(v):+.1f}" for v in wf)
+      + " dB re equal, at ref all equal, plane wave from the left " + " ".join(f"{20 * math.log10(v):+.1f}" for v in wp))
+S0, g0, k0 = subs_only({})
+spec_np = json.loads(json.dumps(spec)); spec_np["crossover"] = {"freq": 120}
+g3, k3 = M.from_setup(wfsgen.build_setup(spec_np))
+check(all(M.sub_weight(M.source_params(g3, M.Source(pos=(0.0, 4.0, 0.0))), sp) == 1 for sp in k3 if sp.sub)
+      and not any(m.startswith("xover 120 ") for m in wfsgen.config_messages(wfsgen.build_setup(spec_np))),
+      "pan 0 (default): all subs equal, 'xover <Hz>' without a pan value")
 try:
     subs_only({"directivity": 1.5})
     check(False, "directivity outside 0..1 is refused")

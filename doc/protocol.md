@@ -79,8 +79,9 @@ These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON s
 | `fsoft c` | softness of the focus window (in cosine units) |
 | `spk i x y z nx ny nz w` | speaker i: position, normal (into the listening area), weight = spacing (2.5D: m, 3D: m²) × taper × trim gain |
 | `out i ch` | output channel of speaker i (used by `wfs.mcdac~`) |
-| `xover f` | subwoofer crossover [Hz] (Linkwitz-Riley 4th order); only in setups with subwoofers. Takes effect at `done`; a configuration without it has no subwoofers (crossover off) |
+| `xover f [pan]` | subwoofer crossover [Hz] (Linkwitz-Riley 4th order) and the direction-dependent sub weighting b (0..1, default 0); only in setups with subwoofers. Takes effect at `done`; a configuration without it has no subwoofers (crossover off) |
 | `sub i ms` | speaker i is a subwoofer, with a delay trim [ms]; its `spk` weight is its share (1 / number of subs) × trim gain. Takes effect at `done` (`<ns>-ssub`, `<ns>-strim`); every sub plays every source below the crossover, aligned at ref |
+| `subdir ux uy uz` | (with pan > 0) the unit direction ref → sub of every sub, in order, not tied to a speaker index: `spkrange` keeps all of them, so the weights are normalised over all subs also in a sub-process. Takes effect at `done` (`[text <ns>-subdirs]`) |
 | `nhull K`, `hull k nx ny nz d` | convex listening area: inside ⇔ n·x − d ≥ 0 for all k |
 | `done` | load the speaker data and recompute all sources |
 | `sweet …` | as the system message `sweet` (it is passed on to here); kept in `[v <ns>-sweet-x/y/r/r0/m/on]` |

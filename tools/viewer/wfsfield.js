@@ -68,7 +68,9 @@
   function speakers(S) {
     if (S._fieldSpk) return S._fieldSpk;
     return (S._fieldSpk = S.spk.map((sp) => ({ pos: sp.pos, n: unit(sp.normal), w: sp.w, r2: norm(sub(sp.pos, S.ref)), dx: sp.weight,
-      sub: !!sp.sub, trim: sp.trim || 0, da: sp.dirA == null ? 1 : sp.dirA })));
+      sub: !!sp.sub, trim: sp.trim || 0, da: sp.dirA == null ? 1 : sp.dirA,
+      pan: sp.sub ? S.subpan || 0 : 0, ref: S.ref,
+      grp: sp.sub ? S.spk.filter((q) => q.sub).map((q) => { const v = sub(q.pos, S.ref), n = norm(v) || 1e-9; return [v[0] / n, v[1] / n, v[2] / n]; }) : [] })));
   }
 
   function hullDistance(S, p) {
@@ -108,11 +110,28 @@
       G / (C * Math.max(R, 0.1)), S.d0 + K * R];
   }
 
+  // direction-dependent weight of a sub for this source (wfsmodel.sub_weight, where the reasoning is)
+  function subWeight(p, sp) {
+    if (!(sp.pan > 0) || !sp.grp.length) return 1;
+    let d, b;
+    if (p[0] === 0) { d = [-p[1], -p[2], -p[3]]; b = sp.pan; }
+    else {
+      const v = [p[1] - sp.ref[0], p[2] - sp.ref[1], p[3] - sp.ref[2]], R = norm(v);
+      d = R > 1e-9 ? [v[0] / R, v[1] / R, v[2] / R] : [0, 0, 0];
+      b = sp.pan * Math.min(R / 0.5, 1);
+    }
+    const w = (u) => Math.max(0, 1 - b + b * (u[0] * d[0] + u[1] * d[1] + u[2] * d[2]));
+    const tot = sp.grp.reduce((a, u) => a + w(u), 0);
+    if (tot <= 1e-9) return 1;
+    const r = sp.r2 || 1e-9;
+    return (sp.grp.length * w([(sp.pos[0] - sp.ref[0]) / r, (sp.pos[1] - sp.ref[1]) / r, (sp.pos[2] - sp.ref[2]) / r])) / tot;
+  }
+
   // [delay_ms, gain] of one tap (wfsmodel.tap, i.e. the [expr]s in [pd calc] of wfs.mcvoice~)
   function tap(p, sp) {
     // subwoofers (wfsmodel.sub_tap): every sub plays every source, so that it reaches ref with the wave front
     // (at T) and all subs together give the amplitude A there
-    if (sp.sub) return [p[15] - p[10] * sp.r2 + sp.trim, p[14] * 4 * Math.PI * sp.r2 * sp.w];
+    if (sp.sub) return [p[15] - p[10] * sp.r2 + sp.trim, p[14] * 4 * Math.PI * sp.r2 * sp.w * subWeight(p, sp)];
     const [sig, X, Y, Z, G, FX, FY, FZ, FC, FS, K, D0, dim, rmin] = p;
     const [x0, y0, z0] = sp.pos, [nx, ny, nz] = sp.n, w = sp.w, r2 = sp.r2;
     if (sig === 0) {

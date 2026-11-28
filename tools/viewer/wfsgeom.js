@@ -36,6 +36,7 @@
 
   // first-order directivity patterns of the subwoofers (wfsgen.PATTERNS)
   const PATTERNS = { omni: 1, cardioid: 0.5, supercardioid: 0.37, hypercardioid: 0.25 };
+  const panB = (v) => { const b = Number(v); if (!(b >= 0 && b <= 1)) throw new Error(`crossover pan ${v}: must lie in 0..1`); return b; };
 
   // ---------------------------------------------------------------- geometry
   function Spk(pos, normal, weight, gainDb, array) {
@@ -376,6 +377,7 @@
       fsoft: Number(get(spec, "focus_softness", 0.1)), spacing: medSp,
       maxdelay: Math.ceil(Number(lat) + K * maxdist),
       xover: subs.length ? Number(get(get(spec, "crossover", {}), "freq", 120)) : 0, // sub crossover [Hz]
+      subpan: subs.length ? panB(get(get(spec, "crossover", {}), "pan", 0)) : 0, // direction-dependent sub weights
     };
   }
 
@@ -398,10 +400,11 @@
     const m = [`nspk ${S.spk.length}`, `c ${fmt(S.c)}`, "ref " + S.ref.map(fmt).join(" "),
       `dim ${S.dim}`, `d0 ${fmt(S.d0)}`, `rmin ${fmt(S.rmin)}`,
       "pf " + S.pf.map(fmt).join(" "), `hyst ${fmt(S.hyst)}`, `fsoft ${fmt(S.fsoft)}`];
-    if (S.xover) m.push(`xover ${fmt(S.xover)}`);
+    if (S.xover) m.push(`xover ${fmt(S.xover)}` + (S.subpan ? ` ${fmt(S.subpan)}` : ""));
     S.spk.forEach((sp, i) => m.push(`spk ${i} ` + sp.pos.concat(sp.normal).map(fmt).join(" ") + ` ${fmt(sp.w)}`));
     S.spk.forEach((sp, i) => m.push(`out ${i} ${sp.channel}`));
     S.spk.forEach((sp, i) => { if (sp.sub) m.push(`sub ${i} ${fmt(sp.trim)}`); });
+    if (S.subpan) S.spk.forEach((sp) => { if (sp.sub) m.push("subdir " + unit(sub(sp.pos, S.ref)).map(fmt).join(" ")); });
     m.push(`nhull ${S.planes.length}`);
     S.planes.forEach(([n, d], k) => m.push(`hull ${k} ` + n.map(fmt).join(" ") + ` ${fmt(d)}`));
     m.push("done");

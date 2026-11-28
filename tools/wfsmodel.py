@@ -83,6 +83,9 @@ class Speaker:
     sub: bool = False  # subwoofer (w = trim gain / number of subs, r2 = distance to ref)
     trim: float = 0.0  # subwoofer delay trim [ms] (added to the computed delay)
     da: float = 1.0    # subwoofer directivity: a + (1 - a) cos(theta) around the normal (1 omni, 0.5 cardioid)
+    pan: float = 0.0   # subwoofers: direction-dependent weighting b (0 = all equal), see sub_weight()
+    ref: tuple = (0.0, 0.0, 0.0)  # subwoofers: the reference point (for the source direction)
+    grp: tuple = ()    # subwoofers: the unit directions ref -> sub of all subs (for the normalisation)
 
 
 @dataclass
@@ -121,13 +124,18 @@ def from_setup(S: dict, **overrides) -> tuple:
               hyst=S["hyst"], fsoft=S["fsoft"], hull=[(n[0], n[1], n[2], d) for n, d in S["planes"]],
               xover=S.get("xover", 0.0))
     kw.update(overrides)
+    ref = kw["ref"]
+    grp = tuple(tuple(v / (_norm(_sub(sp.pos, ref)) or 1e-9) for v in _sub(sp.pos, ref))
+                for sp in S["spk"] if getattr(sp, "sub", False))
     spks = []
     for sp in S["spk"]:
         n = _norm(sp.normal) or 1.0
         spks.append(Speaker(*sp.pos, *(v / n for v in sp.normal),
                             sp.weight * sp.taper * 10 ** (sp.gain_db / 20) * getattr(sp, "dcomp", 1.0),
                             _norm(_sub(sp.pos, kw["ref"])), sp.weight, getattr(sp, "sub", False),
-                            getattr(sp, "trim", 0.0), getattr(sp, "dir_a", 1.0)))
+                            getattr(sp, "trim", 0.0), getattr(sp, "dir_a", 1.0),
+                            S.get("subpan", 0.0) if getattr(sp, "sub", False) else 0.0, tuple(ref),
+                            grp if getattr(sp, "sub", False) else ()))
     return Globals(**kw), spks
 
 
@@ -236,10 +244,42 @@ def source_params(g: Globals, s: Source) -> list:
 # * Limit: the 2.5D WFS level at xref is within about +-2 dB of A (modules8, 60..600 Hz), so the
 #   crossover region can show that much ripple at xref.
 
+# Direction-dependent weights ("crossover": {"pan": b}, b in 0..1, default 0 = all subs equal).  With equal
+# weights a source on the left plays as loud on the right subs as on the left ones; below the crossover
+# that is hardly heard, but the band reaches up to ~200 Hz, where some direction is.  So, per source, a
+# weight v_s = max(0, (1 - b') + b' cos(phi_s)) per sub, phi_s = the angle between the source and the sub as
+# seen from xref (plane waves: the direction they come from), normalised to N v_s / sum(v): the subs stay
+# aligned at xref and their sum there stays A.  b' = b min(R / 0.5 m, 1) fades the weighting out for a
+# source near xref (R = its distance), where the direction is undefined.  b = 1: the subs on the far side
+# are off (cos < 0); b = 0.5: e.g. -15 dB for the rear pair of four corner subs and a source in front.
+# All weights 0 (the source behind all subs with b = 1): all equal.  The cost: unequal levels - a sub near
+# the source's direction works harder.
+
+def sub_weight(p: list, sp: Speaker) -> float:
+    """Direction-dependent weight of a sub for this source: N v_s / sum(v), 1 with pan = 0 (see above)."""
+    if sp.pan <= 0.0 or not sp.grp:
+        return 1.0
+    if p[0] == 0:                                          # plane wave: X Y Z = propagation direction
+        d, b = (-p[1], -p[2], -p[3]), sp.pan
+    else:
+        v = (p[1] - sp.ref[0], p[2] - sp.ref[1], p[3] - sp.ref[2])
+        R = _norm(v)
+        d = (v[0] / R, v[1] / R, v[2] / R) if R > 1e-9 else (0.0, 0.0, 0.0)
+        b = sp.pan * min(R / 0.5, 1.0)
+
+    def w(u):
+        return max(0.0, 1.0 - b + b * (u[0] * d[0] + u[1] * d[1] + u[2] * d[2]))
+    tot = sum(w(u) for u in sp.grp)
+    if tot <= 1e-9:
+        return 1.0
+    r = sp.r2 or 1e-9
+    return len(sp.grp) * w(((sp.x - sp.ref[0]) / r, (sp.y - sp.ref[1]) / r, (sp.z - sp.ref[2]) / r)) / tot
+
+
 def sub_tap(p: list, sp: Speaker) -> tuple:
-    """(delay_ms, gain) of a subwoofer: see the block comment above."""
+    """(delay_ms, gain) of a subwoofer: see the block comments above."""
     K, A, T = p[10], p[14], p[15]
-    return T - K * sp.r2 + sp.trim, A * 4.0 * math.pi * sp.r2 * sp.w
+    return T - K * sp.r2 + sp.trim, A * 4.0 * math.pi * sp.r2 * sp.w * sub_weight(p, sp)
 
 
 def crossover_sections(f: float, sr: float, high: bool) -> list:

@@ -63,6 +63,13 @@ class Spk:
 PATTERNS = {"omni": 1.0, "cardioid": 0.5, "supercardioid": 0.37, "hypercardioid": 0.25}
 
 
+def pan_b(v) -> float:
+    b = float(v)
+    if not 0.0 <= b <= 1.0:
+        raise ValueError(f"crossover pan {v}: must lie in 0..1")
+    return b
+
+
 def directivity_a(v) -> float:
     a = PATTERNS[v] if isinstance(v, str) else float(v)
     if not 0.0 <= a <= 1.0:
@@ -376,6 +383,8 @@ def build_setup(spec: dict) -> dict:
         "maxdelay": int(math.ceil(float(lat) + K * maxdist)),
         # sub crossover [Hz]: Linkwitz-Riley 4th order (wfsmodel.crossover_sections); 0 without subs
         "xover": float(spec.get("crossover", {}).get("freq", 120.0)) if subs else 0.0,
+        # direction-dependent sub weights b (wfsmodel.sub_weight), 0..1
+        "subpan": pan_b(spec.get("crossover", {}).get("pan", 0.0)) if subs else 0.0,
     }
 
 
@@ -390,7 +399,7 @@ def config_messages(S: dict) -> list[str]:
          f"dim {S['dim']}", f"d0 {fmt(S['d0'])}", f"rmin {fmt(S['rmin'])}",
          "pf " + " ".join(fmt(v) for v in S["pf"]), f"hyst {fmt(S['hyst'])}", f"fsoft {fmt(S['fsoft'])}"]
     if S["xover"]:
-        m.append(f"xover {fmt(S['xover'])}")
+        m.append(f"xover {fmt(S['xover'])}" + (f" {fmt(S['subpan'])}" if S["subpan"] else ""))
     for i, sp in enumerate(S["spk"]):
         w = sp.weight * sp.taper * 10 ** (sp.gain_db / 20) * sp.dcomp
         m.append(f"spk {i} " + " ".join(fmt(v) for v in sp.pos + sp.normal) + f" {fmt(w)}")
@@ -399,6 +408,12 @@ def config_messages(S: dict) -> list[str]:
     for i, sp in enumerate(S["spk"]):  # subwoofers: index and delay trim [ms]
         if sp.sub:
             m.append(f"sub {i} {fmt(sp.trim)}")
+    # ... and the unit direction ref -> sub of every sub, not tied to an index (spkrange keeps them all): the
+    # normalisation of the direction-dependent weights sums over all subs (wfsmodel.sub_weight)
+    if S["subpan"]:
+        for sp in S["spk"]:
+            if sp.sub:
+                m.append("subdir " + " ".join(fmt(v) for v in unit(sub(sp.pos, S["ref"]))))
     m.append(f"nhull {len(S['planes'])}")
     for k, (n, d) in enumerate(S["planes"]):
         m.append(f"hull {k} " + " ".join(fmt(v) for v in n) + f" {fmt(d)}")
