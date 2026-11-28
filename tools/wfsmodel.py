@@ -552,6 +552,13 @@ def aliasing_frequency(g: Globals, spks: list, p: list, x, ss: SweetSpot | None 
 #   Fresnel zone), 0.5 m helps less; with the margin (0.3 m) of the sweet spot;
 # * the area's centre is the sweet spot's (one centre for both bands); w_hf <= w_lf, so the hybrid never adds
 #   speakers to the selection.
+# Level: the window lowers the high band's level (RMS over a disc of r 0.5 m, modules8, point source 4 m, against plain WFS):
+#     frequency   1.5 kHz   2 kHz    3 kHz    4 kHz    6 kHz    8 kHz
+#     window      -0.8 dB   -1.7 dB  -2.3 dB  -4.2 dB  -5.5 dB  -4.5 dB
+# (the VBAP pair stays within -0.1 .. +2.4 dB).  The cause is the window's size, not the prefilter's corner: 0.25 m is
+# smaller than the first Fresnel zone (about 0.35 m at 3 kHz), which cuts energy off.  A corner following the high
+# band's aliasing frequency would not change that, and a gain correction would be empirical (+2 .. +4 dB), so it is
+# left as it is; VBAP, the default mode of the setups, does not need it.
 # Limits: above about 6-7 kHz the window alone brings little (the error stays at 0 dB, the coloration
 # 5.8 -> 5.3 dB): even a few speakers interfere there.  The waveform error is not the right measure at these
 # frequencies anyway (4 cm wavelength); coloration and level are.
