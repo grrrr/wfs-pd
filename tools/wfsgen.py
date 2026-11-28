@@ -63,6 +63,19 @@ class Spk:
 PATTERNS = {"omni": 1.0, "cardioid": 0.5, "supercardioid": 0.37, "hypercardioid": 0.25}
 
 
+def hybrid_spec(h, fhi: float):
+    """The setup's "hybrid" key: {"freq": "auto" (the prefilter's upper corner) or Hz, "radius": 0.25,
+    "mode": "vbap" or "window"}; any dict (also {}) enables it."""
+    if h is None or h is False:
+        return None
+    h = {} if h is True else h
+    fr = h.get("freq", "auto")
+    mode = h.get("mode", "vbap")
+    if mode not in ("window", "vbap"):
+        raise ValueError(f"hybrid mode {mode}: window or vbap")
+    return (fhi if fr == "auto" else float(fr), float(h.get("radius", 0.25)), 1 if mode == "vbap" else 0)
+
+
 def pan_b(v) -> float:
     b = float(v)
     if not 0.0 <= b <= 1.0:
@@ -385,6 +398,9 @@ def build_setup(spec: dict) -> dict:
         "xover": float(spec.get("crossover", {}).get("freq", 120.0)) if subs else 0.0,
         # direction-dependent sub weights b (wfsmodel.sub_weight), 0..1
         "subpan": pan_b(spec.get("crossover", {}).get("pan", 0.0)) if subs else 0.0,
+        # the hybrid (local WFS or a VBAP pair in the high band, wfsmodel.Hybrid): None, or (crossover [Hz], radius [m],
+        # mode 0 window / 1 vbap).  Its presence gives the engine the matrix for the high band; the values are defaults
+        "hybrid": hybrid_spec(spec.get("hybrid"), round(fhi, 1)),
     }
 
 
@@ -414,6 +430,12 @@ def config_messages(S: dict) -> list[str]:
         for sp in S["spk"]:
             if sp.sub:
                 m.append("subdir " + " ".join(fmt(v) for v in unit(sub(sp.pos, S["ref"]))))
+    if S["hybrid"]:  # the hybrid's defaults (and the capability: the engine builds the matrix for the high band)
+        m.append("hybridcfg " + " ".join(fmt(v) for v in S["hybrid"]))
+        if not S["dim"]:  # the horizontal positions of all array speakers, not tied to an index (spkrange keeps them all):
+            for sp in S["spk"]:  # the VBAP finds its pair among all of them, also in a process that plays a part of the array
+                if not sp.sub:
+                    m.append(f"vpos {fmt(sp.pos[0])} {fmt(sp.pos[1])}")
     m.append(f"nhull {len(S['planes'])}")
     for k, (n, d) in enumerate(S["planes"]):
         m.append(f"hull {k} " + " ".join(fmt(v) for v in n) + f" {fmt(d)}")

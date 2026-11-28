@@ -36,6 +36,14 @@
 
   // first-order directivity patterns of the subwoofers (wfsgen.PATTERNS)
   const PATTERNS = { omni: 1, cardioid: 0.5, supercardioid: 0.37, hypercardioid: 0.25 };
+  // the setup's "hybrid" key (hybrid_spec in wfsgen.py): any object (also {}) or true enables it
+  function hybridSpec(h, fhi) {
+    if (h == null || h === false) return null;
+    if (h === true) h = {};
+    const fr = get(h, "freq", "auto"), mode = get(h, "mode", "vbap");
+    if (mode !== "window" && mode !== "vbap") throw new Error(`hybrid mode ${mode}: window or vbap`);
+    return [fr === "auto" ? fhi : Number(fr), Number(get(h, "radius", 0.25)), mode === "vbap" ? 1 : 0];
+  }
   const panB = (v) => { const b = Number(v); if (!(b >= 0 && b <= 1)) throw new Error(`crossover pan ${v}: must lie in 0..1`); return b; };
 
   // ---------------------------------------------------------------- geometry
@@ -378,6 +386,7 @@
       maxdelay: Math.ceil(Number(lat) + K * maxdist),
       xover: subs.length ? Number(get(get(spec, "crossover", {}), "freq", 120)) : 0, // sub crossover [Hz]
       subpan: subs.length ? panB(get(get(spec, "crossover", {}), "pan", 0)) : 0, // direction-dependent sub weights
+      hybrid: hybridSpec(spec.hybrid, Math.round(fhi * 10) / 10), // [crossover Hz, radius m, mode 0 window / 1 vbap] or null
     };
   }
 
@@ -405,6 +414,10 @@
     S.spk.forEach((sp, i) => m.push(`out ${i} ${sp.channel}`));
     S.spk.forEach((sp, i) => { if (sp.sub) m.push(`sub ${i} ${fmt(sp.trim)}`); });
     if (S.subpan) S.spk.forEach((sp) => { if (sp.sub) m.push("subdir " + unit(sub(sp.pos, S.ref)).map(fmt).join(" ")); });
+    if (S.hybrid) { // the hybrid's defaults (and the capability for the engine), and (2.5D) the positions of all array speakers (the VBAP pair)
+      m.push("hybridcfg " + S.hybrid.map(fmt).join(" "));
+      if (!S.dim) S.spk.forEach((sp) => { if (!sp.sub) m.push(`vpos ${fmt(sp.pos[0])} ${fmt(sp.pos[1])}`); });
+    }
     m.push(`nhull ${S.planes.length}`);
     S.planes.forEach(([n, d], k) => m.push(`hull ${k} ` + n.map(fmt).join(" ") + ` ${fmt(d)}`));
     m.push("done");

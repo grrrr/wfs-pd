@@ -98,7 +98,22 @@ may carry a `name` or `label`, which the viewer shows. The sound-field view (Web
 field of one source in a plane (xy, xz or yz, by default through `ref`), with the driving functions of `tools/wfsmodel.py`
 (ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`). The speakers radiate as ideal monopoles, as in the model; the viewer can optionally add a piston or cardioid
 directivity around each speaker's normal, which is an extra of the viewer and not part of `wfsmodel.py`.
+A colour bar at the bottom right of the field view shows the scale and the unit of the chosen mode (pressure in multiples of the
+RMS over the listening area, level and error in dB, aliasing in Hz on a log scale).
 The mode "aliasing" maps the spatial aliasing frequency of the ray model in `wfsmodel.py` (2.5D; white line:
 the chosen frequency), and "sweet spot" applies the speaker selection for a disc (radius, taper margin;
 drag the centre with "drag: sweet spot") to every mode, so the error view shows what it costs elsewhere.
 `python3 tools/aliasing.py <setup.json> --src X Y --sweet CX CY R` prints the same as numbers.
+"hybrid" (plain WFS below a crossover, above it only the speakers selected for a small area around the sweet spot's
+centre, orange circle) or a VBAP pair in the source's direction can be switched on, with its crossover (default: the
+aliasing frequency) and radius; at the chosen frequency the field and error views and the speaker marks show the band that
+counts there.
+`--hybrid FH R` of `tools/aliasing.py` prints the high band's aliasing frequency.
+
+**Hybrid in a setup**: `"hybrid": {"freq": "auto", "radius": 0.25, "mode": "vbap"}` (any object, also `{}`, or `true`) tells the
+engine that the setup can run the hybrid: it gets a second `tapmatrix~` for the high band (two rows per source, together with
+the subwoofers' low band). The values are the defaults of the runtime message `hybrid <Hz> <radius> <mode 0|1>` (`freq` "auto" =
+the prefilter's upper corner c / 2dx; `mode` "window" or "vbap"); the hybrid itself starts off: `hybrid on 1` switches it on.
+Without the key the engine has no such matrix and ignores `hybrid on`. The configuration gets the lines `hybridcfg <Hz> <radius>
+<mode>` and (2.5D) the horizontal positions of all array speakers (`vpos <x> <y>`). The VBAP mode finds its speaker pair at runtime from the speakers' angles around the sweet spot's centre
+(the listening point, `ref` by default), so moving the sweet spot moves the phantom source's reference with it.

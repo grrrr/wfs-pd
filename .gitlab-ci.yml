@@ -41,6 +41,7 @@ generated-files:
     - node tools/viewer/fieldtest.js  # ... and of the driving functions (tools/wfsmodel.py)
     - python3 tests/aliasingtest.py  # the aliasing ray model and the sweet-spot window (no Pd)
     - python3 tests/subtest.py  # subwoofers: crossover, alignment and level at ref (no Pd)
+    - python3 tests/hybridtest.py  # the hybrid (local WFS in the high band): model and its claim (no Pd)
     - python3 tests/layouttest.py || true  # hand-made patches: report only
 
 pd-tests:
@@ -50,9 +51,16 @@ pd-tests:
     - python3 tests/pdtest.py
     - python3 tests/prefiltertest.py
     - python3 tests/subpdtest.py  # subwoofers: crossover and sub taps against the model, switching to a setup without
+    - python3 tests/hybpdtest.py  # the hybrid in Pd: window mode against the model, off, on and off
     - python3 tests/scalabletest.py modules8sub; python3 tests/scalabletest.py modules8sub pd
     - WFS_SPKRANGE="60 6" python3 tests/scalabletest.py modules8sub; WFS_JSON=1 python3 tests/scalabletest.py modules8sub
     - python3 tests/dyntest.py modules8sub; python3 tests/dyntest.py modules8sub pd
+    - WFS_HYBRID="1500 0.25 1" python3 tests/scalabletest.py modules8sub; WFS_HYBRID="1500 0.25 0" python3 tests/scalabletest.py modules8sub
+    - WFS_HYBRID="1500 0.25 1" python3 tests/scalabletest.py modules8sub pd; WFS_HYBRID="1500 0.25 0" python3 tests/scalabletest.py modules8sub pd
+    - WFS_HYBRID="1500 0.25 1" WFS_SPKRANGE="60 6" python3 tests/scalabletest.py modules8sub; WFS_HYBRID="1500 0.25 1" WFS_PD_PROCS=3 python3 tests/scalabletest.py modules8sub pd
+    - WFS_HYBRID="1500 0.25 1" WFS_SWEET="0.1 0.3 0.4 0.3" python3 tests/scalabletest.py modules8sub wfs pd
+    - WFS_HYBRID="1500 0.25 1" WFS_SWEET="0.1 0.3 0.4 0.3" WFS_SWEET_EARLY=1 python3 tests/scalabletest.py modules8sub pd
+    - WFS_HYBRID="1500 0.25 1" python3 tests/dyntest.py modules8sub; WFS_HYBRID="1500 0.25 1" python3 tests/dyntest.py modules8sub pd
     - for s in irregular modules8 dome3d; do python3 tests/scalabletest.py $s; python3 tests/scalabletest.py $s pd; done
     - WFS_SPKRANGE="6 20" python3 tests/scalabletest.py modules8
     - WFS_PD_PROCS=3 WFS_TEST_SRC=2 python3 tests/scalabletest.py modules8 pd

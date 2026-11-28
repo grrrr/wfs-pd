@@ -54,6 +54,10 @@ def main():
     sweet = [float(v) for v in os.environ.get("WFS_SWEET", "").split()]
     pre = [f"sweet {' '.join('%g' % v for v in sweet)}", "sweet on 1"] if sweet else []
     early = bool(os.environ.get("WFS_SWEET_EARLY"))
+    # WFS_HYBRID="freq radius mode": the hybrid on (mode 0 window / 1 vbap); sent like the sweet spot (early: before the load)
+    hyb = [float(v) for v in os.environ.get("WFS_HYBRID", "").split()]
+    if hyb:
+        pre += [f"hybrid {hyb[0]:g} {hyb[1]:g} {int(hyb[2])}", "hybrid on 1"]
     p = Patch()
     engine = "wfs~" if top else "wfs.pdsystem~" if pdm else "wfs.mcsystem~"
     procs = f" {os.environ['WFS_PD_PROCS']}" if pdm and os.environ.get("WFS_PD_PROCS") else ""  # processes
@@ -139,7 +143,15 @@ def main():
     blk = 64 / SR * 1000
     ok = (x.shape[1] == nspk and wg < 2e-3 and np.ptp(offs) < 0.05
           and abs(offs.mean() / blk - round(offs.mean() / blk)) < 0.05 and np.all(np.isfinite(x)))
-    if S["xover"]:
+    if hyb:
+        # the hybrid: the taps are band-filtered and weighted per band: compare in the frequency domain (tests/hybpdtest.py)
+        from hybpdtest import compare as hcompare
+        ss = M.SweetSpot((sweet[0], sweet[1], 0.0), sweet[2], sweet[3]) if sweet else None
+        (worst, blocks, j), _ = hcompare(S, ref, x, dict(pos=pos0), "vbap" if int(hyb[2]) else "window", True,
+                                         (sweet[0], sweet[1], 0.0) if sweet else (0.0, 0.0, 0.0), sp0, hyb[0], hyb[1], ss)
+        ok = x.shape[1] == nspk and worst < 1e-2 and np.all(np.isfinite(x))
+        wg, offs = worst, np.array([blocks * blk])
+    elif S["xover"]:
         # with subwoofers the taps are band-filtered (crossover): compare in the frequency domain instead
         from subpdtest import compare
         ss = M.SweetSpot((sweet[0], sweet[1], 0.0), sweet[2], sweet[3]) if sweet else None

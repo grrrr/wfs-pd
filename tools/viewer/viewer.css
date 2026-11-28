@@ -90,3 +90,12 @@ text.axis { fill: var(--axis); }
 .spk.off { opacity: 0.35; }
 .view.field .spk:not(.off):not(.hi) { stroke: var(--fg); stroke-width: 1.8; }
 .fieldctl .zval { cursor: default; user-select: none; }
+.sweet.hf { stroke: var(--hi); }
+/* the colour bar of the field view: bottom right, above the readout */
+.cbar { position: absolute; right: 8px; bottom: 46px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 4px; padding: 3px 10px 4px; font-size: 11px; color: var(--muted); pointer-events: none; opacity: 0.92; }
+.view.field .cbar canvas { position: static; inset: auto; display: block; margin: 2px 0 0; border: 1px solid var(--border); }
+.cbar .cbtitle { color: var(--fg); font-weight: 600; text-align: center; }
+.cbar .cbticks { position: relative; height: 14px; }
+.cbar .cbticks span { position: absolute; top: 1px; transform: translateX(-50%); white-space: nowrap; }
+.cbar .cbnote { max-width: 220px; text-align: center; font-size: 10px; }

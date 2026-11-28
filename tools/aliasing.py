@@ -2,7 +2,7 @@
 """Spatial aliasing frequency of a setup (ray model in tools/wfsmodel.py), with and without a sweet spot.
 
     python3 tools/aliasing.py setups/modules8.json [--src X Y [Z]] [--type auto|point|focus|plane]
-                              [--sweet CX CY R] [--margin M] [--grid STEP] [--csv FILE]
+                              [--sweet CX CY R] [--hybrid FH R] [--margin M] [--grid STEP] [--csv FILE]
 
 Prints the aliasing frequency at ref, its minimum and median over the sweet-spot area and over the
 listening area (hull), all speakers against the selection, and the number of active speakers
@@ -15,6 +15,9 @@ the viewer (tools/viewer, mode "aliasing", "sweet spot") shows the same as a map
 * "selection" is the aliasing frequency inside the sweet-spot disc with only the selected speakers.  The
   minimum is reached at the edge of the disc; it falls with the radius, because a larger disc needs a wider
   fan of speakers whose rays miss each other point by larger angles.
+* "--hybrid FH R" (the hybrid of tools/wfsmodel.py: plain WFS below FH, only the speakers whose ray passes a disc of
+  radius R above it; the disc is centred at the sweet spot, else at ref) prints the same for the high band: the
+  aliasing frequency inside the disc with the high band's speakers, which is what the area has above FH.
 * "active" counts taps with gain != 0, which is what tapmatrix~ computes (it skips static taps with gain 0).
   The margin adds taps (the taper) without raising the frequency inside the disc; it is there for the low
   frequencies and smooth movement, which this ray model does not see.
@@ -73,6 +76,7 @@ def main(argv=None):
     ap.add_argument("--src", type=float, nargs="+", help="source position (default: 3 m in front of ref)")
     ap.add_argument("--type", choices=TYPES, default="auto")
     ap.add_argument("--sweet", type=float, nargs=3, metavar=("CX", "CY", "R"), help="sweet spot centre and radius")
+    ap.add_argument("--hybrid", type=float, nargs=2, metavar=("FH", "R"), help="hybrid: crossover [Hz] and high-band radius")
     ap.add_argument("--margin", type=float, default=0.3, help="taper width outside the radius [m]")
     ap.add_argument("--grid", type=float, default=0.05, help="grid step [m]")
     ap.add_argument("--gmin", type=float, default=1e-3, help="active: gain above gmin x the largest")
@@ -105,6 +109,18 @@ def main(argv=None):
         print("    inside the area, all speakers: min %.0f / median %.0f Hz" % stats(fa))
         print("    inside the area, selection:    min %.0f / median %.0f Hz" % stats(fs))
         f_ss = [M.aliasing_frequency(g, spks, p, x, ss, a.gmin) for x in pts]
+    if a.hybrid:
+        centre = ss.centre if ss else (g.ref[0], g.ref[1], g.ref[2])
+        hs = M.SweetSpot(centre, a.hybrid[1], a.margin)
+        gh = M.gains(p, spks, hs)
+        n_h = sum(1 for v in gh if v != 0)
+        inside = [x for x in pts if math.hypot(x[0] - hs.centre[0], x[1] - hs.centre[1]) <= hs.radius]
+        fa = [M.aliasing_frequency(g, spks, p, x, None, a.gmin) for x in inside]
+        fh = [M.aliasing_frequency(g, spks, p, x, hs, a.gmin) for x in inside]
+        print(f"  hybrid above {a.hybrid[0]:g} Hz, high-band radius {hs.radius} m: {n_h} active "
+              f"({100 * n_h / max(n_all, 1):.0f} % of the taps)")
+        print("    inside the area, all speakers:  min %.0f / median %.0f Hz" % stats(fa))
+        print("    inside the area, high band:     min %.0f / median %.0f Hz" % stats(fh))
     if a.csv:
         with open(a.csv, "w") as fh:
             fh.write("x,y,f_all,f_sweet\n")

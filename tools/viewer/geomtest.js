@@ -27,6 +27,14 @@ if (process.argv.length <= 2) {
         {"type": "points", "role": "sub", "directivity": "cardioid", "positions": [[2.5, 0, 0]]}],
      "crossover": {"freq": 90}}));
   files.push(extra);
+  // the hybrid: window mode, stacked rows (speakers at one angle), and a 3D setup (also in tests/setuptest.py)
+  for (const [name, spec] of [["cov-hybrid", { name: "cov-hybrid", hybrid: { freq: 1800, radius: 0.3, mode: "window" }, arrays: [
+    { type: "module_ring", count: 8, radius: 1.2, n: 8, spacing: 0.11, rows: [{ z: 0, shift: 0 }, { z: 0.1, shift: 0.055 }] }] }],
+  ["cov-hybrid3d", { name: "cov-hybrid3d", dim: "3D", hybrid: true, arrays: [{ type: "sphere", n: 24, radius: 2.0, min_el: 0 }] }]]) {
+    const f2 = path.join(tmp, `${name}.json`);
+    fs.writeFileSync(f2, JSON.stringify(spec));
+    files.push(f2);
+  }
 }
 let fail = 0;
 for (const f of files) {

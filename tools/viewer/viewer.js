@@ -22,10 +22,17 @@
     // sweet-spot selection (roadmap item 8, tools/wfsmodel.py sweet_window): on/off, radius and taper margin [m],
     // what a drag in the field view moves (0 source, 1 sweet-spot centre); the centre is kept per setup (f.sweet)
     sweet: false, sr: 0.5, sm: 0.3, drag: 0,
+    // hybrid (roadmap item 14, wfsmodel.Hybrid): local WFS in the high band: on/off, crossover [Hz] (0: the aliasing
+    // frequency of the setup, the prefilter's upper corner) and the high band's radius [m]; the centre and the margin
+    // are the sweet spot's
+    hy: false, hf: 0, hr: 0.25, hm: 0, // hm: the high band's mode, 0 window (local WFS), 1 VBAP pair
     // zoom of the field view around the middle of the setup (1 = the array with a quarter of its size around it)
     zoom: 1 };
   // the sweet spot of setup f as wfsfield.js wants it, or null when off
   const sweetSpot = (f) => (fld.sweet && f.sweet ? { centre: f.sweet, radius: fld.sr, margin: fld.sm } : null);
+  // the hybrid of setup f as wfsfield.js wants it ({freq, centre, radius, margin}), or null when off
+  const hybridFreq = (f) => fld.hf || Math.max(200, f.S.pf[2]);
+  const hybridSpec = (f) => (fld.hy && f.sweet ? { freq: hybridFreq(f), centre: f.sweet, radius: fld.hr, margin: fld.sm, mode: fld.hm ? "vbap" : "window" } : null);
 
   // ---------------------------------------------------------------- loading
   function load(spec, filename) {
@@ -375,17 +382,59 @@
     box.insertBefore(fld.canvas, svg);
   }
 
+  // The colour bar of the field view: what the colours mean, with the scale and its unit.  The colours are those of the
+  // shader in wfsfield.js (pressure: red / blue around the background, level / error / aliasing: the sequential map).
+  const MINUS = "\u2212";
+  const CBARS = [
+    { title: "pressure (× RMS)", min: -1.5, max: 1.5, ticks: [-1.5, -0.75, 0, 0.75, 1.5], t: (v) => (v + 1.5) / 3,
+      label: (v) => (v < 0 ? MINUS : v > 0 ? "+" : "") + Math.abs(v).toString(), note: "real part of p, re the RMS over the listening area" },
+    { title: "level (dB re RMS)", min: -30, max: 10, ticks: [-30, -20, -10, 0, 10], t: (v) => (v + 30) / 40,
+      label: (v) => (v < 0 ? MINUS : v > 0 ? "+" : "") + Math.abs(v), note: "" },
+    { title: "error (dB re wanted field)", min: -40, max: 0, ticks: [-40, -30, -20, -10, 0], t: (v) => (v + 40) / 40,
+      label: (v) => (v < 0 ? MINUS : "") + Math.abs(v), note: "difference to the fitted wanted field" },
+    { title: "aliasing frequency (Hz, log)", min: 100, max: 20000, ticks: [100, 200, 500, 1000, 2000, 5000, 10000, 20000],
+      t: (v) => Math.log(v / 100) / Math.log(200), label: (v) => (v >= 1000 ? `${v / 1000}k` : `${v}`),
+      note: "hatched: aliased at the chosen frequency" },
+  ];
+  function colorbar(V) {
+    if (!V.cb) return;
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg"), key = fld.mode + bg;
+    if (V.cbKey === key) return; // only when the mode or the colour theme changed
+    V.cbKey = key;
+    const cb = CBARS[fld.mode], W = 220, H = 12, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cv = document.createElement("canvas");
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+    const g = cv.getContext("2d"), img = g.createImageData(cv.width, cv.height);
+    const mid = cssColor("--bg"), pos = [0.80, 0.16, 0.13], neg = [0.13, 0.38, 0.80];
+    for (let x = 0; x < cv.width; x++) {
+      const t = (x + 0.5) / cv.width;
+      let rgb;
+      if (fld.mode === 0) { // as the shader: mix(background, red or blue, |v|^0.8), v = value / 1.5
+        const v = Math.max(-1, Math.min(1, -1 + 2 * t)), k = Math.abs(v) ** 0.8, tgt = v > 0 ? pos : neg;
+        rgb = [0, 1, 2].map((i) => mid[i] + (tgt[i] - mid[i]) * k);
+      } else rgb = WFSField.seqColor(t);
+      for (let y = 0; y < cv.height; y++) img.data.set([...rgb.map((c) => Math.round(c * 255)), 255], 4 * (y * cv.width + x));
+    }
+    g.putImageData(img, 0, 0);
+    const ticks = cb.ticks.map((v) => `<span style="left:${(100 * cb.t(v)).toFixed(1)}%">${cb.label(v)}</span>`).join("");
+    V.cb.innerHTML = `<div class="cbtitle">${cb.title}</div>`;
+    V.cb.appendChild(cv);
+    V.cb.insertAdjacentHTML("beforeend", `<div class="cbticks" style="width:${W}px">${ticks}</div>` +
+      (cb.note ? `<div class="cbnote">${cb.note}</div>` : ""));
+  }
+
   function fieldUpdate() {
     const V = fld.view;
     if (!V || fld.err || !V.box.isConnected) return;
+    colorbar(V);
     const { f, m } = V, S = f.S;
     // world rectangle of the box (inverse of X/Y in drawView)
     const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
-    const params = WFSField.sourceParams(S, f.src), ss = sweetSpot(f);
+    const params = WFSField.sourceParams(S, f.src), ss = sweetSpot(f), hy = hybridSpec(f);
     fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
-      mode: fld.mode, mid: cssColor("--bg"), ss });
+      mode: fld.mode, mid: cssColor("--bg"), ss, hy });
     fld.gl.draw(fld.phase || 0);
-    markActive(V.svg, S, params, ss);
+    markActive(V.svg, S, params, ss, hy);
     const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
     // the aliasing frequency at ref from the ray model (2.5D); 3D: only the rule of thumb c / (2 spacing)
     const hz = (v) => (isFinite(v) ? `${Math.round(v)} Hz` : "–");
@@ -395,17 +444,31 @@
       const n = (q) => WFSField.gains(S, params, q).filter((g) => g !== 0).length;
       al += `, with sweet spot ${hz(WFSField.aliasingFrequency(S, params, S.ref, ss))} · taps ${n(ss)} of ${n(null)}`;
     }
+    if (hy && !S.dim && hy.mode === "vbap") {
+      const vb = WFSField.vbapGains(S, params, hy.centre), pair = vb.c.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+      al += `, hybrid ≥ ${Math.round(hy.freq)} Hz: VBAP ${vb.b > 0 ? `speakers ${pair.join(", ")}` + (vb.b < 1 ? ` (pan ${fx(vb.b, 2)})` : "") : "off (source at ref)"}`;
+    } else if (hy && !S.dim) {
+      const n = (q) => WFSField.gains(S, params, q).filter((g) => g !== 0).length;
+      al += `, hybrid ≥ ${Math.round(hy.freq)} Hz: ${hz(WFSField.aliasingFrequency(S, params, S.ref, hy))} · taps ${n(hy)} of ${n(null)}`;
+    }
     V.info.textContent = `source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ${al}` + (V.probe ? " · " + V.probe : "");
   }
 
   // the speakers that play for this source, in the field view: gain 0 (the usual WFS selection, or outside
   // the sweet spot) -> class "off" (faint outline); in the sweet spot's taper the fill shows the window, so a
   // half-filled circle plays at about half its gain.  Only the field view; the top view keeps the taper fill.
-  function markActive(svg, S, params, ss) {
+  // (with the hybrid: the band that counts at the chosen frequency - above the crossover the high band's selection)
+  function markActive(svg, S, params, ss, hy) {
     const sp = WFSField.speakers(S);
+    // VBAP high band at a frequency above the crossover: the pair's gains (the larger one = 1), blended with the
+    // plain selection by b (wfsmodel.field)
+    const vb = hy && hy.mode === "vbap" && !S.dim && fld.f >= hy.freq ? WFSField.vbapGains(S, params, hy.centre) : null;
+    const vmax = vb ? Math.max(...vb.c, 1e-12) : 1;
     svg.querySelectorAll("circle.spk").forEach((c) => {
       const i = +c.dataset.i, s = S.spk[i];
-      const g = WFSField.tap(params, sp[i])[1], w = ss ? WFSField.sweetWindow(params, sp[i], ss) : 1;
+      const wl = ss ? WFSField.sweetWindow(params, sp[i], ss) : 1;
+      const g = WFSField.tap(params, sp[i])[1];
+      const w = vb && !s.sub ? vb.b * (vb.c[i] / vmax) + (1 - vb.b) * wl : WFSField.bandWindow(params, sp[i], ss, hy, fld.f);
       const on = g !== 0 && w > 0;
       c.classList.toggle("off", !on);
       c.setAttribute("fill-opacity", (on ? (0.1 + 0.9 * s.taper) * (0.15 + 0.85 * w) : 0).toFixed(2));
@@ -448,6 +511,12 @@
         el("circle", { cx: x0, cy: y0, r: fld.sr * m.sc, class: "sweet" }, mk);
         el("circle", { cx: x0, cy: y0, r: (fld.sr + fld.sm) * m.sc, class: "sweet margin" }, mk);
       }
+      // the hybrid's high-band area, the same centre
+      if (fld.hy && fld.hm === 0 && fld.plane === 0) {
+        const [cx, cy] = v.map(f.sweet), x0 = X(cx), y0 = Y(cy);
+        el("circle", { cx: x0, cy: y0, r: fld.hr * m.sc, class: "sweet hf" }, mk);
+        el("circle", { cx: x0, cy: y0, r: (fld.hr + fld.sm) * m.sc, class: "sweet hf margin" }, mk);
+      }
       const [sx, sy] = v.map(f.src.pos), [rx, ry] = v.map(S.ref);
       const [x, y] = [X(sx), Y(sy)];
       if (fld.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
@@ -462,6 +531,7 @@
     box.ov = { place };
     if (box.querySelector(".fieldctl")) {
       V.info = box.querySelector(".fieldinfo");
+      V.cb = box.querySelector(".cbar"); // (the bar is redrawn by fieldUpdate)
     } else fieldControls(box, f, d);
     fieldPointer(box, svg, f, d, world, moved);
     fieldStart();
@@ -506,7 +576,16 @@
       `<span class="srval">r ${fx(fld.sr, 2)} m</span>` +
       `<input data-k="sm" type="range" min="0" max="100" title="taper margin outside the radius" value="${Math.round(fld.sm * 100)}">` +
       `<span class="smval">margin ${fx(fld.sm, 2)} m</span>` +
-      `<select data-k="drag" title="what a drag moves">${opt(["drag: source", "drag: sweet spot"], fld.drag)}</select>` +
+      `<select data-k="drag" title="what a drag moves (the centre is the sweet spot's, also for the hybrid)">${opt(["drag: source", "drag: sweet spot"], fld.drag)}</select>` +
+      `<span class="brk"></span>` +
+      `<label title="hybrid: plain WFS below the crossover, above it only the speakers whose ray passes a small area (roadmap item 14)">` +
+      `<input data-k="hy" type="checkbox"${fld.hy ? " checked" : ""}> hybrid</label>` +
+      `<select data-k="hm" title="the high band: local WFS (the speakers whose ray passes a small area) or a VBAP pair in the source's direction">` +
+      `${opt(["window", "VBAP"], fld.hm)}</select>` +
+      `<input data-k="hf" type="range" min="0" max="1000" title="crossover frequency (default: the aliasing frequency c / 2dx)" ` +
+      `value="${Math.round(1000 * Math.log(hybridFreq(f) / 200) / Math.log(50))}"><span class="hfval">≥ ${Math.round(hybridFreq(f))} Hz</span>` +
+      `<input data-k="hr" type="range" min="5" max="300" title="radius of the high band's area" value="${Math.round(fld.hr * 100)}">` +
+      `<span class="hrval">r ${fx(fld.hr, 2)} m</span>` +
       `<input data-k="zoom" type="range" min="-200" max="200" title="zoom (also: mouse wheel; double-click the label: 1×)" ` +
       `value="${Math.round(100 * Math.log2(fld.zoom))}"><span class="zval" title="double-click: 1×">zoom ${zoomLabel()}</span>`;
     box.appendChild(ctl);
@@ -521,6 +600,10 @@
       else if (k === "sr") { fld.sr = e.target.value / 100; ctl.querySelector(".srval").textContent = `r ${fx(fld.sr, 2)} m`; place(); }
       else if (k === "zoom") { setZoom(2 ** (e.target.value / 100), ctl); return; }
       else if (k === "sm") { fld.sm = e.target.value / 100; ctl.querySelector(".smval").textContent = `margin ${fx(fld.sm, 2)} m`; place(); }
+      else if (k === "hy") { fld.hy = e.target.checked; place(); }
+      else if (k === "hf") { fld.hf = 200 * 50 ** (e.target.value / 1000); ctl.querySelector(".hfval").textContent = `≥ ${Math.round(fld.hf)} Hz`; }
+      else if (k === "hm") { fld.hm = +e.target.value; place(); }
+      else if (k === "hr") { fld.hr = e.target.value / 100; ctl.querySelector(".hrval").textContent = `r ${fx(fld.hr, 2)} m`; place(); }
       else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
       enable();
       fieldStart();
@@ -529,12 +612,18 @@
     box.addEventListener("wheel", (e) => { e.preventDefault(); setZoom(fld.zoom * Math.exp(-0.0015 * e.deltaY), ctl); }, { passive: false });
     const enable = () => {
       ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
-      for (const q of ["sr", "sm", "drag"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !fld.sweet;
+      ctl.querySelector('[data-k="sr"]').disabled = !fld.sweet;
+      for (const q of ["sm", "drag"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !(fld.sweet || fld.hy);
+      for (const q of ["hf", "hm"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !fld.hy;
+      ctl.querySelector('[data-k="hr"]').disabled = !fld.hy || fld.hm === 1;
     };
     enable();
     V.info = document.createElement("div");
     V.info.className = "fieldinfo";
     box.appendChild(V.info);
+    V.cb = document.createElement("div");
+    V.cb.className = "cbar";
+    box.appendChild(V.cb);
     f.src.type = fld.type;
   }
 
@@ -544,7 +633,7 @@
     let drag = false;
     // a drag moves the source or (sweet spot on, "drag: sweet spot", xy plane) the sweet-spot centre
     const dragTo = (x) => {
-      if (fld.sweet && fld.drag === 1 && fld.plane === 0) { f.sweet = [x[0], x[1], f.sweet[2]]; }
+      if ((fld.sweet || fld.hy) && fld.drag === 1 && fld.plane === 0) { f.sweet = [x[0], x[1], f.sweet[2]]; }
       else f.src.pos = moved(x);
       place();
     };
@@ -664,6 +753,9 @@
         sec("directivity:", "the speakers radiate as ideal monopoles like in the model; \"piston\" and " +
         "\"cardioid\" add a directivity around each speaker's normal (a viewer extra: piston of the given radius " +
         "in a baffle, which narrows with frequency, or a frequency-independent cardioid).") +
+        sec("colour bar:", "bottom right of the field view: the scale of what the colours mean, with its unit - pressure in " +
+        "multiples of the RMS (linear, red / blue), level in dB re the RMS, error in dB re the fitted wanted field, " +
+        "aliasing in Hz (log scale).") +
         sec("normalised:", "to an RMS of 1 over the listening area (inside the hull, at the height of ref), " +
         "so moving the source does not change the overall level of the picture.") +
         sec("pressure:", "real part, ±1.5 × that RMS (red/blue).") +
@@ -688,7 +780,17 @@
           : sec("prefilter:", "left out (the same factor everywhere).")) +
         sec("selection:", "in the sound-field view only the speakers that play for this source are filled " +
         "(faint outline: gain 0, i.e. outside WFS's secondary-source selection or outside the sweet spot); " +
-        "in the sweet spot's taper the fill shows the window.");
+        "in the sweet spot's taper the fill shows the window.") +
+        sec("hybrid:", "local WFS in the high band (tools/wfsmodel.py, Hybrid): below the crossover (default: the " +
+        "aliasing frequency c / 2dx) every speaker plays as usual, above it only the speakers whose ray passes a " +
+        "small area (orange circle: radius, dashed: margin), around the sweet spot's centre. LP + HP of a " +
+        "Linkwitz-Riley crossover add up to an allpass, so there is no notch at the crossover; the low band keeps the " +
+        "full array's accuracy, the high band the higher aliasing frequency of the few selected speakers (at the " +
+        "chosen frequency the speaker marks show the band that counts there). Mode \"window\": it brings most " +
+        "between the crossover and about 6 kHz; above that even a few speakers interfere. Mode \"VBAP\": two speakers " +
+        "- the pair that brackets the source's direction seen from ref - play the high band with panning gains but " +
+        "with their WFS delays; the lowest coloration above the crossover, exact for a listener at ref (the aliasing map " +
+        "keeps the sweet spot's selection then). 2.5D only; 3D setups use the window.");
     h += "</details>";
     h += `<p class="legend">file: ${esc(f.name)}</p>`;
     side.innerHTML = h;

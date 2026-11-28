@@ -335,6 +335,15 @@ local function split_gaps(c, gap)
   return out
 end
 
+-- the setup's "hybrid" key (hybrid_spec in wfsgen.py): any table (also {}) or true enables it
+local function hybrid_spec(h, fhi)
+  if h == nil or h == false then return nil end
+  if h == true then h = {} end
+  local fr, mode = get(h, "freq", "auto"), get(h, "mode", "vbap")
+  if mode ~= "window" and mode ~= "vbap" then error("hybrid mode " .. tostring(mode) .. ": window or vbap", 0) end
+  return { fr == "auto" and fhi or fr + 0.0, get(h, "radius", 0.25) + 0.0, mode == "vbap" and 1 or 0 }
+end
+
 local function build_setup(spec)
   local dim3 = ({ ["3D"] = true, ["3"] = true })[string.upper(tostring(get(spec, "dim", "2.5D")))] or false
   local ref = p3(get(spec, "ref", { 0, 0, 0 }))
@@ -498,6 +507,7 @@ local function build_setup(spec)
     maxdelay = math.ceil(lat + K * maxdist),
     xover = nsub > 0 and get(get(spec, "crossover", {}), "freq", 120.0) + 0.0 or 0.0,   -- sub crossover [Hz]
     subpan = nsub > 0 and get(get(spec, "crossover", {}), "pan", 0.0) + 0.0 or 0.0,   -- direction-dependent weights
+    hybrid = hybrid_spec(spec.hybrid, pyround(fhi, 1)),   -- {crossover Hz, radius m, mode 0 window / 1 vbap} or nil
   }
 end
 
@@ -527,6 +537,14 @@ local function config_messages(S)
   if S.subpan > 0 then   -- the direction ref -> sub of every sub (for the weights' normalisation)
     for _, sp in ipairs(S.spk) do
       if sp.sub then local u = unit(sub(sp.pos, S.ref)); add_("subdir", u[1], u[2], u[3]) end
+    end
+  end
+  if S.hybrid then   -- the hybrid's defaults (and the capability: the engine builds the matrix for the high band)
+    add_("hybridcfg", S.hybrid[1], S.hybrid[2], S.hybrid[3])
+    if S.dim == 0 then   -- the horizontal positions of all array speakers (the VBAP pair is found among all of them)
+      for _, sp in ipairs(S.spk) do
+        if not sp.sub then add_("vpos", sp.pos[1], sp.pos[2]) end
+      end
     end
   end
   add_("nhull", #S.planes)
