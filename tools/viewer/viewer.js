@@ -445,7 +445,7 @@
       al += `, with sweet spot ${hz(WFSField.aliasingFrequency(S, params, S.ref, ss))} · taps ${n(ss)} of ${n(null)}`;
     }
     if (hy && !S.dim && hy.mode === "vbap") {
-      const vb = WFSField.vbapGains(S, params), pair = vb.c.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+      const vb = WFSField.vbapGains(S, params, hy.centre), pair = vb.c.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
       al += `, hybrid ≥ ${Math.round(hy.freq)} Hz: VBAP ${vb.b > 0 ? `speakers ${pair.join(", ")}` + (vb.b < 1 ? ` (pan ${fx(vb.b, 2)})` : "") : "off (source at ref)"}`;
     } else if (hy && !S.dim) {
       const n = (q) => WFSField.gains(S, params, q).filter((g) => g !== 0).length;
@@ -462,7 +462,7 @@
     const sp = WFSField.speakers(S);
     // VBAP high band at a frequency above the crossover: the pair's gains (the larger one = 1), blended with the
     // plain selection by b (wfsmodel.field)
-    const vb = hy && hy.mode === "vbap" && !S.dim && fld.f >= hy.freq ? WFSField.vbapGains(S, params) : null;
+    const vb = hy && hy.mode === "vbap" && !S.dim && fld.f >= hy.freq ? WFSField.vbapGains(S, params, hy.centre) : null;
     const vmax = vb ? Math.max(...vb.c, 1e-12) : 1;
     svg.querySelectorAll("circle.spk").forEach((c) => {
       const i = +c.dataset.i, s = S.spk[i];

@@ -344,26 +344,6 @@ local function hybrid_spec(h, fhi)
   return { fr == "auto" and fhi or fr + 0.0, get(h, "radius", 0.25) + 0.0, mode == "vbap" and 1 or 0 }
 end
 
--- the speakers' angles around ref in the horizontal plane (vbap_groups in wfsgen.py): sorted distinct angles (6 digits)
--- and per speaker index (1-based) { group (0-based), 1 / sqrt(group size) }
-local function vbap_groups(S)
-  local key, seen, angles = {}, {}, {}
-  for i, sp in ipairs(S.spk) do
-    if not sp.sub and math.sqrt((sp.pos[1] - S.ref[1]) ^ 2 + (sp.pos[2] - S.ref[2]) ^ 2) >= 1e-6 then
-      local a = pyround(math.atan(sp.pos[2] - S.ref[2], sp.pos[1] - S.ref[1]), 6)
-      key[i] = a
-      if not seen[a] then seen[a] = 0; angles[#angles + 1] = a end
-      seen[a] = seen[a] + 1
-    end
-  end
-  table.sort(angles)
-  local index = {}
-  for g, a in ipairs(angles) do index[a] = g - 1 end
-  local grp = {}
-  for i, a in pairs(key) do grp[i] = { index[a], 1.0 / math.sqrt(seen[a]) } end
-  return angles, grp
-end
-
 local function build_setup(spec)
   local dim3 = ({ ["3D"] = true, ["3"] = true })[string.upper(tostring(get(spec, "dim", "2.5D")))] or false
   local ref = p3(get(spec, "ref", { 0, 0, 0 }))
@@ -559,17 +539,8 @@ local function config_messages(S)
       if sp.sub then local u = unit(sub(sp.pos, S.ref)); add_("subdir", u[1], u[2], u[3]) end
     end
   end
-  if S.hybrid then   -- the hybrid's defaults and (2.5D) the VBAP angle groups; spkrange renumbers 'vgrp'
+  if S.hybrid then   -- the hybrid's defaults (and the capability: the engine builds the matrix for the high band)
     add_("hybridcfg", S.hybrid[1], S.hybrid[2], S.hybrid[3])
-    if S.dim == 0 then
-      local angles, grp = vbap_groups(S)
-      add_("vgroups", #angles)
-      for g, a in ipairs(angles) do add_("vang", g - 1, a) end
-      local idx = {}
-      for i in pairs(grp) do idx[#idx + 1] = i end
-      table.sort(idx)
-      for _, i in ipairs(idx) do add_("vgrp", i - 1, grp[i][1], grp[i][2]) end
-    end
   end
   add_("nhull", #S.planes)
   for k, q in ipairs(S.planes) do add_("hull", k - 1, q[1][1], q[1][2], q[1][3], q[2]) end

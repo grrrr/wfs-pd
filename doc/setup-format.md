@@ -115,4 +115,5 @@ engine that the setup can run the hybrid: it gets a second `tapmatrix~` for the 
 the subwoofers' low band). The values are the defaults of the runtime message `hybrid <Hz> <radius> <mode 0|1>` (`freq` "auto" =
 the prefilter's upper corner c / 2dx; `mode` "window" or "vbap"); the hybrid itself starts off: `hybrid on 1` switches it on.
 Without the key the engine has no such matrix and ignores `hybrid on`. The configuration gets the lines `hybridcfg <Hz> <radius>
-<mode>` and (2.5D) the angle groups of the VBAP mode (`vgroups`, `vang`, `vgrp`).
+<mode>`. The VBAP mode finds its speaker pair at runtime from the speakers' angles around the sweet spot's centre
+(the listening point, `ref` by default), so moving the sweet spot moves the phantom source's reference with it.

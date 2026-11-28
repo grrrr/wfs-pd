@@ -129,6 +129,23 @@ check(abs(bn - math.hypot(0.05, 0.1) / 0.5) < 1e-9, f"VBAP: a source {math.hypot
 cz, bz = M.vbap_gains(g, M.source_params(g, M.Source(pos=(0.0, 0.0, 0.0), type=M.TYPE_POINT)), spks)
 check(bz == 0.0 and not any(cz), "VBAP: a source at ref: no pan (the plain selection)")
 
+# the reference of the VBAP is the listening centre (the sweet spot's), not ref: with the centre at x = 0.165 m, which is the
+# x of a speaker of the top module, a source straight above the centre is exactly in that speaker's direction
+cen = (0.165, 0.0, 0.0)
+pcn = M.source_params(g, M.Source(pos=(0.165, 4.0, 0.0)))
+cr, br = M.vbap_gains(g, pcn, spks)            # seen from ref: a pair of speakers
+cc2, bc = M.vbap_gains(g, pcn, spks, cen)      # seen from the centre: that one speaker
+big = max(range(len(cc2)), key=lambda i: cc2[i])
+dist = math.hypot(spks[big].x - cen[0], spks[big].y - cen[1])
+rest = max(v for i, v in enumerate(cc2) if i != big)       # (the angles are rounded to 6 digits: the neighbour gets ~1e-7)
+check(len([v for v in cr if v]) == 2 and abs(spks[big].x - 0.165) < 1e-9 and bc == 1.0
+      and rest < 1e-4 * cc2[big] and abs(cc2[big] * hpf / (pcn[14] * 4 * math.pi * dist) - 1) < 1e-4,
+      f"VBAP from the sweet-spot centre: source above the centre -> speaker {big} alone (from ref: a pair), "
+      "gain calibrated with the distance to the centre")
+fc = M.source_params(g, M.Source(pos=(0.15, 0.1, 0.0), type=M.TYPE_POINT))
+check(M.vbap_gains(g, fc, spks)[1] < 0.5 and M.vbap_gains(g, fc, spks, (0.15, 0.1, 0.0))[1] == 0.0,
+      "VBAP fade: a source at the centre has no pan (the plain selection), measured from the centre, not from ref")
+
 # far below the crossover: the plain field; the level at ref of the high band (VBAP) against plain WFS, 5-8 kHz
 f = 150.0
 lp, hp = M.hybrid_bands(vh, f)

@@ -431,12 +431,12 @@ trixie's arm64 build.
      `[pd hy]` writes `gH[k]` = the array gain times min(1, wh / wl) (0 off, 0 for subs). `wfs.config` keeps the state (`[pd hybrid]`:
      `hybrid <Hz> <r> <mode>`, `hybrid on 0/1`, the capability from `hybridcfg` taking effect at `done`). `tests/hybpdtest.py`: every speaker
      against the model in the window mode (within 3.4e-3 of the band's largest gain; point, plane, focused; off; on and off).
-   - *Open*: Pd, VBAP mode (it uses the window for now), `wfs.pdsystem~` (forwarding of `hybrid`, resend after a rebuild), `spkrange` for
-     `vgrp`, the subs' delay += the crossover's group delay. The original sketch: a third band per source (`wfs.xover~` splits the array band at the hybrid frequency); the high band
+   - *Open*: Pd, VBAP mode (it uses the window for now), `wfs.pdsystem~` (forwarding of `hybrid`, resend after a rebuild), the subs' delay
+     += the crossover's group delay. The original sketch: a third band per source (`wfs.xover~` splits the array band at the hybrid frequency); the high band
      goes with the subwoofers' low band into the second `tapmatrix~` (2N inputs; silent taps cost almost nothing).
      Window mode: the high rows hold the WFS gains times the window. VBAP mode: the rows hold the pair's gains
-     (`wfs.config` gets the speaker angles around ref from the generator, ordered like the VBAP of item 9; the
-     source finds its pair once per update, as the hull test does); the high band passes the prefilter like the
+     (the source finds its pair once per update from the speakers' angles around the sweet spot's centre, a loop over
+     the speakers like the hull test; the centre moves with the sweet spot, so no angle table is precomputed); the high band passes the prefilter like the
      rest, its gain is already divided by the prefilter's nominal gain. A message `hybrid <Hz> <r> [window|vbap]` (0: off) next to `sweet`, the centre
      and margin from the sweet spot. The subs' delay gets the crossover's group delay (2 √2 / (2π f) = 0.3 ms at
      1.5 kHz) added, so that they stay aligned with the array. A further result to take along: in window mode the

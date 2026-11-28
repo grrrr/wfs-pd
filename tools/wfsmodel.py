@@ -568,25 +568,29 @@ def aliasing_frequency(g: Globals, spks: list, p: list, x, ss: SweetSpot | None 
 #     VBAP pair            1.5           2.7         3.3         3.4
 # (a window up to 5 kHz and VBAP above, in two high bands, was worse than either alone: 2.6 / 4.3 / 5.1 / 3.5 -
 # the two speaker sets are not coherent where they cross over).  Choices:
-# * the pair is found in the horizontal plane from the angles of the speakers around ref (2.5D); in 3D
-#   setups the mode falls back to the window.  Several speakers at one angle (stacked rows) share the gain;
-# * gain c_i = A 4 pi r_i g_i / |H| (A: the virtual source's amplitude at ref, r_i: the speaker's distance from ref,
+# * the pair is found in the horizontal plane from the angles of the speakers around the listening point (2.5D),
+#   which is the centre of Hybrid.spot (the sweet spot's: ref by default) - the same point that centres the window,
+#   so moving the sweet spot moves the phantom source's reference with it; in 3D setups the mode falls back to the
+#   window.  Several speakers at one angle (stacked rows) share the gain;
+# * gain c_i = A 4 pi r_i g_i / |H| (A: the virtual source's amplitude at ref, r_i: the speaker's distance from the centre,
 #   g_i: the energy-normalised VBAP gain, |H|: the prefilter's gain above its upper corner, sqrt(fhi / flo)), the calibration of the
 #   subwoofers (sub_tap) plus the prefilter: the prefilter's sqrt(f) rise compensates the stationary-phase sum
 #   of the many speakers of WFS, which two speakers do not have (without the division the pair would be 12 dB
 #   too loud above the corner in modules8: |H| = 3.95).  The power at ref then matches the plain WFS within
 #   a few dB, so the two bands meet at the crossover without a level step;
-# * the weight b = min(R / 0.5 m, 1) fades the VBAP out for a source nearer than 0.5 m to ref (R: its horizontal
+# * the weight b = min(R / 0.5 m, 1) fades the VBAP out for a source nearer than 0.5 m to the centre (R: its horizontal
 #   distance), where its direction is undefined; the high band then returns to the plain WFS selection:
 #   a_hf = b c_i + (1 - b) a w_lf.  Plane waves: b = 1, the direction they come from;
 # * if no pair brackets the direction (a gap of more than 2 rad in an open array, or a single speaker exactly in
 #   the direction) the nearest speaker plays alone;
-# * like any VBAP it is exact for a listener at ref: elsewhere the image shifts towards the nearer speaker.
+# * like any VBAP it is exact for a listener at the centre: elsewhere the image shifts towards the nearer speaker.
 
-def vbap_gains(g: Globals, params: list, spks: list) -> tuple:
+def vbap_gains(g: Globals, params: list, spks: list, centre=None) -> tuple:
     """(c, b): the VBAP high band's gain c[i] of every speaker (0 but for the pair or the nearest speaker) and
-    the weight b of the VBAP against the plain selection (1: only VBAP; 0: the source is at ref).  The text
-    above gives the reasoning."""
+    the weight b of the VBAP against the plain selection (1: only VBAP; 0: the source is at the centre).  centre:
+    the listening point (default: ref), the reference of the angles, the fade and the distances.  The text above
+    gives the reasoning."""
+    c0 = g.ref if centre is None else centre
     c = [0.0] * len(spks)
     # the prefilter's nominal gain above its upper corner (flat there): sqrt(fhi / flo) for 2.5D, fhi / flo for 3D,
     # 1 if off - the pair is not a stationary-phase sum (a closed form, so that Pd and the ports need no filter math)
@@ -594,7 +598,7 @@ def vbap_gains(g: Globals, params: list, spks: list) -> tuple:
     if params[0] == 0:                                     # plane wave: the direction it comes from
         u, b = (-params[1], -params[2]), 1.0
     else:
-        u = (params[1] - g.ref[0], params[2] - g.ref[1])
+        u = (params[1] - c0[0], params[2] - c0[1])
         b = min(math.hypot(*u) / 0.5, 1.0)
     un = math.hypot(*u)
     if un < 1e-9 or b <= 0.0:
@@ -605,9 +609,9 @@ def vbap_gains(g: Globals, params: list, spks: list) -> tuple:
         return (a + math.pi) % (2 * math.pi) - math.pi
     groups: dict = {}                                      # speakers at the same angle (stacked rows) share a gain
     for i, sp in enumerate(spks):
-        if sp.sub or math.hypot(sp.x - g.ref[0], sp.y - g.ref[1]) < 1e-6:
+        if sp.sub or math.hypot(sp.x - c0[0], sp.y - c0[1]) < 1e-6:
             continue
-        a = round(math.atan2(sp.y - g.ref[1], sp.x - g.ref[0]), 6)
+        a = round(math.atan2(sp.y - c0[1], sp.x - c0[0]), 6)
         groups.setdefault(a, []).append(i)
     if not groups:
         return c, 0.0
@@ -626,7 +630,8 @@ def vbap_gains(g: Globals, params: list, spks: list) -> tuple:
     for a, gn in gv.items():
         idx = groups[a]
         for i in idx:
-            c[i] = params[14] * 4.0 * math.pi * spks[i].r2 * gn / math.sqrt(len(idx)) / hpf
+            d = math.dist((spks[i].x, spks[i].y, spks[i].z), (c0[0], c0[1], c0[2] if len(c0) > 2 else g.ref[2]))
+            c[i] = params[14] * 4.0 * math.pi * d * gn / math.sqrt(len(idx)) / hpf
     return c, b
 
 
@@ -654,7 +659,7 @@ def field(g: Globals, spks: list, params: list, x, f: float, sr: float = 48000.0
     if hy is not None:
         lp, hp = hybrid_bands(hy, f, sr)
         if hy.mode == "vbap" and not g.dim:
-            vb, vbb = vbap_gains(g, params, spks)
+            vb, vbb = vbap_gains(g, params, spks, hy.spot.centre)
     for i, sp in enumerate(spks):
         d, a = tap(params, sp)
         wl = sweet_window(params, sp, ss)

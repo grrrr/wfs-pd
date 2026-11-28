@@ -84,7 +84,6 @@ These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON s
 | `xover f [pan]` | subwoofer crossover [Hz] (Linkwitz-Riley 4th order) and the direction-dependent sub weighting b (0..1, default 0); only in setups with subwoofers. Takes effect at `done`; a configuration without it has no subwoofers (crossover off) |
 | `sub i ms` | speaker i is a subwoofer, with a delay trim [ms]; its `spk` weight is its share (1 / number of subs) × trim gain. Takes effect at `done` (`<ns>-ssub`, `<ns>-strim`); every sub plays every source below the crossover, aligned at ref |
 | `hybridcfg f r m` | the setup's `hybrid` defaults (frequency, radius, mode) and the capability: the engine builds the matrix for the high band (takes effect at `done`) |
-| `vgroups n`, `vang g a`, `vgrp i g w` | the angle groups of the VBAP mode: n groups, group g at angle a (sorted), speaker i in group g with the weight w = 1 / sqrt(group size); `spkrange` renumbers `vgrp` only |
 | `subdir ux uy uz` | (with pan > 0) the unit direction ref → sub of every sub, in order, not tied to a speaker index: `spkrange` keeps all of them, so the weights are normalised over all subs also in a sub-process. Takes effect at `done` (`[text <ns>-subdirs]`) |
 | `nhull K`, `hull k nx ny nz d` | convex listening area: inside ⇔ n·x − d ≥ 0 for all k |
 | `done` | load the speaker data and recompute all sources |

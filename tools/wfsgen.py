@@ -76,21 +76,6 @@ def hybrid_spec(h, fhi: float):
     return (fhi if fr == "auto" else float(fr), float(h.get("radius", 0.25)), 1 if mode == "vbap" else 0)
 
 
-def vbap_groups(S: dict):
-    """The speakers' angles around ref in the horizontal plane (wfsmodel.vbap_gains): the sorted distinct angles (rounded to
-    6 digits; speakers at one angle - stacked rows - form a group) and per speaker (group index, 1 / sqrt(group size)),
-    None for the subs and speakers at ref."""
-    ref = S["ref"]
-    key = {}
-    for i, sp in enumerate(S["spk"]):
-        if sp.sub or math.hypot(sp.pos[0] - ref[0], sp.pos[1] - ref[1]) < 1e-6:
-            continue
-        key[i] = round(math.atan2(sp.pos[1] - ref[1], sp.pos[0] - ref[0]), 6)
-    angles = sorted(set(key.values()))
-    count = {a: sum(1 for v in key.values() if v == a) for a in angles}
-    return angles, {i: (angles.index(a), 1.0 / math.sqrt(count[a])) for i, a in key.items()}
-
-
 def pan_b(v) -> float:
     b = float(v)
     if not 0.0 <= b <= 1.0:
@@ -445,15 +430,8 @@ def config_messages(S: dict) -> list[str]:
         for sp in S["spk"]:
             if sp.sub:
                 m.append("subdir " + " ".join(fmt(v) for v in unit(sub(sp.pos, S["ref"]))))
-    if S["hybrid"]:  # defaults of the hybrid + (2.5D) the angle groups of the VBAP mode; spkrange renumbers 'vgrp'
+    if S["hybrid"]:  # the hybrid's defaults (and the capability: the engine builds the matrix for the high band)
         m.append("hybridcfg " + " ".join(fmt(v) for v in S["hybrid"]))
-        if not S["dim"]:
-            angles, grp = vbap_groups(S)
-            m.append(f"vgroups {len(angles)}")
-            for g_, a in enumerate(angles):
-                m.append(f"vang {g_} {fmt(a)}")
-            for i in sorted(grp):
-                m.append(f"vgrp {i} {grp[i][0]} {fmt(grp[i][1])}")
     m.append(f"nhull {len(S['planes'])}")
     for k, (n, d) in enumerate(S["planes"]):
         m.append(f"hull {k} " + " ".join(fmt(v) for v in n) + f" {fmt(d)}")

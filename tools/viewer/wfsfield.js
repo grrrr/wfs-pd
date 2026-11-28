@@ -246,19 +246,20 @@
   }
   // the VBAP high band (wfsmodel.vbap_gains, where the reasoning is): the gain c[i] of every speaker (0 but for the pair
   // or the nearest speaker), and b = the weight of the VBAP against the plain selection (0: the source is at ref)
-  function vbapGains(S, p) {
-    const sp = speakers(S), c = new Array(sp.length).fill(0);
+  // centre: the listening point (the hybrid's, i.e. the sweet spot's; default ref), the reference of the angles, the fade, the distances
+  function vbapGains(S, p, centre) {
+    const sp = speakers(S), c = new Array(sp.length).fill(0), c0 = centre || S.ref;
     // the prefilter's nominal gain above its upper corner (wfsmodel.vbap_gains)
     const hpf = S.pf[1] > 0 ? ({ 1: Math.sqrt(S.pf[2] / S.pf[1]), 2: S.pf[2] / S.pf[1] }[S.pf[0]] || 1) : 1;
     let u, b;
-    if (p[0] === 0) { u = [-p[1], -p[2]]; b = 1; } else { u = [p[1] - S.ref[0], p[2] - S.ref[1]]; b = Math.min(Math.hypot(u[0], u[1]) / 0.5, 1); }
+    if (p[0] === 0) { u = [-p[1], -p[2]]; b = 1; } else { u = [p[1] - c0[0], p[2] - c0[1]]; b = Math.min(Math.hypot(u[0], u[1]) / 0.5, 1); }
     const un = Math.hypot(u[0], u[1]);
     if (un < 1e-9 || b <= 0) return { c, b: 0 };
     const ua = Math.atan2(u[1], u[0]), wrap = (a) => ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
     const groups = new Map(); // speakers at the same angle (stacked rows) share a gain
     sp.forEach((q, i) => {
-      if (q.sub || Math.hypot(q.pos[0] - S.ref[0], q.pos[1] - S.ref[1]) < 1e-6) return;
-      const a = Math.round(Math.atan2(q.pos[1] - S.ref[1], q.pos[0] - S.ref[0]) * 1e6) / 1e6;
+      if (q.sub || Math.hypot(q.pos[0] - c0[0], q.pos[1] - c0[1]) < 1e-6) return;
+      const a = Math.round(Math.atan2(q.pos[1] - c0[1], q.pos[0] - c0[0]) * 1e6) / 1e6;
       if (!groups.has(a)) groups.set(a, []);
       groups.get(a).push(i);
     });
@@ -281,7 +282,10 @@
       const nrm = Math.hypot(gl, gr) || 1;
       gv = [[left, gl / nrm], [right, gr / nrm]];
     }
-    for (const [a, gn] of gv) { const idx = groups.get(a); for (const i of idx) c[i] = (p[14] * 4 * Math.PI * sp[i].r2 * gn) / Math.sqrt(idx.length) / hpf; }
+    for (const [a, gn] of gv) {
+      const idx = groups.get(a);
+      for (const i of idx) c[i] = (p[14] * 4 * Math.PI * Math.hypot(sp[i].pos[0] - c0[0], sp[i].pos[1] - c0[1], sp[i].pos[2] - (c0[2] === undefined ? S.ref[2] : c0[2])) * gn) / Math.sqrt(idx.length) / hpf;
+    }
     return { c, b };
   }
   // the selection that counts for the aliasing map at f: above the crossover the high band's (or the sweet
@@ -300,7 +304,7 @@
   // with the optional sweet-spot selection ss and hybrid hy (H: the band's filters, see bandFactors)
   function coefficients(S, p, f, Arr = Float32Array, ss = null, hy = null) {
     const sp = speakers(S), n = sp.length, out = new Arr(n * 16), act = activeMask(S, p, aliasSpot(ss, hy, f)), H = bandFactors(S, f);
-    const hb = hy ? hybridBands(hy, f) : null, vb = hy && hy.mode === "vbap" && !S.dim ? vbapGains(S, p) : null;
+    const hb = hy ? hybridBands(hy, f) : null, vb = hy && hy.mode === "vbap" && !S.dim ? vbapGains(S, p, hy.centre) : null;
     sp.forEach((s, i) => {
       const [d, a0] = tap(p, s), wl = sweetWindow(p, s, ss);
       let a = a0 * wl, hr = 0, hi = 0; // hybrid: a (LP w_lf + HP w_hf), complex

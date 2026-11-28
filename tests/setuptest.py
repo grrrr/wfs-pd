@@ -54,7 +54,7 @@ def same(a, b):
 # contour and as a cloud, explicit channels, taper, inset false, fixed latency / rmin / prefilter, join off;
 # subwoofers with directivity, facing, explicit normals, a rear lobe towards ref (negative D), trims
 EXTRA = {
-    # the hybrid: window mode, explicit frequency, stacked rows (speakers at one angle form a group), a 3D setup without groups
+    # the hybrid: window mode, explicit frequency, stacked rows, and a 3D setup
     "cov-hybrid": {"name": "cov-hybrid", "hybrid": {"freq": 1800, "radius": 0.3, "mode": "window"}, "arrays": [
         {"type": "module_ring", "count": 8, "radius": 1.2, "n": 8, "spacing": 0.11,
          "rows": [{"z": 0, "shift": 0}, {"z": 0.1, "shift": 0.055}]}]},
