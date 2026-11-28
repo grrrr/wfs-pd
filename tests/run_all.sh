@@ -10,6 +10,8 @@ $PY tests/hybridtest.py
 $PY tests/pdtest.py
 $PY tests/prefiltertest.py
 $PY tests/subpdtest.py
+$PY tests/damptest.py
+$PY tests/timetest.py
 $PY tests/hybpdtest.py
 $PY tests/scalabletest.py modules8sub; $PY tests/scalabletest.py modules8sub pd; $PY tests/scalabletest.py modules8sub wfs pd
 WFS_SPKRANGE="60 6" $PY tests/scalabletest.py modules8sub; WFS_PD_PROCS=3 $PY tests/scalabletest.py modules8sub pd

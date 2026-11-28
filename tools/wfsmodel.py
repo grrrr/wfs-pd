@@ -228,6 +228,23 @@ def source_params(g: Globals, s: Source) -> list:
             K, g.d0, g.dim, g.rmin, G / (C * max(R, 0.1)), g.d0 + K * R]
 
 
+# ---------------------------------------------------------------- air damping
+
+def damp_cutoff(g: Globals, s: Source) -> float:
+    """Cutoff [Hz] of the source's air damping, a one-pole low pass ([pd damping-cutoff] in wfs.src~, WFSCollider
+    furseDistanceFilter): 100000 / (R damp^3), R = distance to ref; 1e6 (off) for plane waves and damp <= 0.
+    The state is the one source_params() settles (sigma 0 = plane wave)."""
+    if s.type == TYPE_PLANE or s.damp <= 0:
+        return 1e6
+    return 100000.0 / (max(_norm(_sub(s.pos, g.ref)), 0.001) * s.damp ** 3)
+
+
+def damp_response(fc: float, f: float, sr: float = 48000.0) -> complex:
+    """Frequency response of [lop~ fc]: y[n] = a x[n] + (1 - a) y[n-1], a = 2 pi fc / sr limited to 0..1."""
+    a = min(max(TWO_PI * fc / sr, 0.0), 1.0)
+    return a / (1.0 - (1.0 - a) * cmath.exp(-1j * TWO_PI * f / sr))
+
+
 # ---------------------------------------------------------------- subwoofers
 #
 # Why not a second WFS array: real rigs have one to four subs.  The WFS selection (only speakers that the

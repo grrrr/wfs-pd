@@ -361,9 +361,11 @@ trixie's arm64 build.
 11. **Signal-level conformance with the reference model.** The tests compare per-speaker delay and gain
    derived from impulse responses; there is no signal comparison yet. Planned: `wfsmodel.py` renders the full output (prefilter biquads, 4-point
    fractional delay with Pd's formula, gains, later also ramps and dips), and the tests compare
-   sample by sample with Pd (float precision for static sources). Not yet covered against the model at
-   all: air damping (`damp`) and the time course of moving sources (ramps, hysteresis switching, dip
-   timing). The prefilter is covered by `tests/prefiltertest.py`. `tests/dyntest.py` only checks for discontinuities.
+   sample by sample with Pd (float precision for static sources). Covered against the model:
+   the prefilter (`tests/prefiltertest.py`), air damping (`tests/damptest.py`: the spectral ratio with and without `damp`
+   equals the one-pole low pass of `damp_response`) and the time course of moving sources (`tests/timetest.py`: a DC input makes
+   the speaker output equal the gain over time; ramp length, linearity, dip width and depth, dip-and-jump versus ramp
+   decision and the normal/focused hysteresis against the model). `tests/dyntest.py` only checks for discontinuities.
 12. **ESP32 (S3/P4).** The audio part exists: `tapmatrix~` has a q15 engine with PIE kernels (int16 delay
    lines in internal SRAM, Q15 gains and interpolation, wide accumulators); the control part runs in Pd
    (libpd, pdesp firmware). Open: the natural deployment, **one node per 8-driver module** rendering only
