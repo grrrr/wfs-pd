@@ -414,7 +414,10 @@
     S.spk.forEach((sp, i) => m.push(`out ${i} ${sp.channel}`));
     S.spk.forEach((sp, i) => { if (sp.sub) m.push(`sub ${i} ${fmt(sp.trim)}`); });
     if (S.subpan) S.spk.forEach((sp) => { if (sp.sub) m.push("subdir " + unit(sub(sp.pos, S.ref)).map(fmt).join(" ")); });
-    if (S.hybrid) m.push("hybridcfg " + S.hybrid.map(fmt).join(" ")); // the hybrid's defaults (and the capability for the engine)
+    if (S.hybrid) { // the hybrid's defaults (and the capability for the engine), and (2.5D) the positions of all array speakers (the VBAP pair)
+      m.push("hybridcfg " + S.hybrid.map(fmt).join(" "));
+      if (!S.dim) S.spk.forEach((sp) => { if (!sp.sub) m.push(`vpos ${fmt(sp.pos[0])} ${fmt(sp.pos[1])}`); });
+    }
     m.push(`nhull ${S.planes.length}`);
     S.planes.forEach(([n, d], k) => m.push(`hull ${k} ` + n.map(fmt).join(" ") + ` ${fmt(d)}`));
     m.push("done");

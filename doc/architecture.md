@@ -431,13 +431,18 @@ trixie's arm64 build.
      `[pd hy]` writes `gH[k]` = the array gain times min(1, wh / wl) (0 off, 0 for subs). `wfs.config` keeps the state (`[pd hybrid]`:
      `hybrid <Hz> <r> <mode>`, `hybrid on 0/1`, the capability from `hybridcfg` taking effect at `done`). `tests/hybpdtest.py`: every speaker
      against the model in the window mode (within 3.4e-3 of the band's largest gain; point, plane, focused; off; on and off).
-   - *Open*: Pd, VBAP mode (it uses the window for now), `wfs.pdsystem~` (forwarding of `hybrid`, resend after a rebuild), the subs' delay
-     += the crossover's group delay. The original sketch: a third band per source (`wfs.xover~` splits the array band at the hybrid frequency); the high band
-     goes with the subwoofers' low band into the second `tapmatrix~` (2N inputs; silent taps cost almost nothing).
-     Window mode: the high rows hold the WFS gains times the window. VBAP mode: the rows hold the pair's gains
-     (the source finds its pair once per update from the speakers' angles around the sweet spot's centre, a loop over
-     the speakers like the hull test; the centre moves with the sweet spot, so no angle table is precomputed); the high band passes the prefilter like the
-     rest, its gain is already divided by the prefilter's nominal gain. A message `hybrid <Hz> <r> [window|vbap]` (0: off) next to `sweet`, the centre
-     and margin from the sweet spot. The subs' delay gets the crossover's group delay (2 √2 / (2π f) = 0.3 ms at
-     1.5 kHz) added, so that they stay aligned with the array. A further result to take along: in window mode the
-     prefilter's upper corner could follow the high band's higher aliasing frequency.
+   - *Pd, VBAP mode, done*: the abstraction `wfs.vbap` (one per voice, in `[pd calc]`) finds the pair once per source update:
+     a loop over all array speakers (`[text <ns>-vpos]`, the `vpos <x> <y>` lines of the setup - not tied to an index, so `spkrange` and
+     the sub-processes of `wfs.pdsystem~` find the same pair as the single engine) around the centre ([v <ns>-sweet-x/y]; the
+     setup's `ref` is the default centre and the default margin 0.3 m until a `sweet` message sets them) keeps the best
+     counter-clockwise and clockwise candidate and counts the speakers at their angles (stacked rows); `[pd hy]` turns that
+     into the speaker's gain: `b kl d Kc` at the angle aL, `b kr d Kc` at aR (d: its distance from the centre, Kc = A 4π / hpf,
+     hpf = `[v <ns>-hpf]`), plus `(1 − b)` times the plain gain. Tests: `tests/hybpdtest.py` (VBAP point, plane, focused, near the
+     centre, centre moved, centre = ref), `scalabletest.py` with `WFS_HYBRID="freq radius mode"` (single engine, `wfs.pdsystem~`
+     on 2 and 3 processes, `wfs~`, `spkrange`, with and without a sweet spot, early messages), `dyntest.py` with a moving source
+     (no clicks).
+   - *State*: `hybrid <Hz> <r> <mode>` (the user's values) and `hybrid on 0/1`; the setup's `hybridcfg` values apply only while the
+     user set none (`[v <ns>-hyb-set]`), and `wfs.pdsystem~` forwards to its sub-processes only what the user set (`sweet-set`, `hyb-set`),
+     so the setups' defaults are not frozen by a resend. The crossover's group delay (0.3 ms at 1.5 kHz) is not compensated for
+     the subs: 0.04 dB at 100 Hz. Possible refinement: in window mode the prefilter's upper corner could follow the high band's
+     higher aliasing frequency.

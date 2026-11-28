@@ -4,7 +4,7 @@
 normal/focused switches are dips (no hard discontinuities) and reports the
 largest sample-to-sample step relative to the sine's own maximum step.
 
-    venv/bin/python tests/dyntest.py [setup] [pd]   (default: ring16 through wfs.mcsystem~;
+    venv/bin/python tests/dyntest.py [setup] [pd]   (default: ring16 through wfs.mcsystem~; WFS_HYBRID="freq radius mode": the hybrid on;
                                      pd = wfs.pdsystem~ on 2 processes, moving source 2 of 3 = group 1)
 """
 
@@ -73,6 +73,12 @@ def main():
     p.connect(lb, 0, d1, 0)
     st = p.msg(10, 70, f"; pd dsp 1; rec-start bang; {ctl} ramp 10")
     p.connect(d1, 0, st, 0)
+    # WFS_HYBRID="freq radius mode": the hybrid on (the setup needs the "hybrid" key)
+    hyb = os.environ.get("WFS_HYBRID", "").split()
+    if hyb:
+        hm = p.msg(150, 70, f"hybrid {hyb[0]} {hyb[1]} {hyb[2]}, hybrid on 1")
+        p.connect(d1, 0, hm, 0)
+        p.connect(hm, 0, sysm, 0)
     # qlist plays the trajectory (lines: <delta-ms> <receiver> <message>)
     ql = p.obj(500, 100, "qlist")
     dl = p.obj(500, 40, "del 200")

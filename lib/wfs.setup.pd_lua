@@ -541,6 +541,11 @@ local function config_messages(S)
   end
   if S.hybrid then   -- the hybrid's defaults (and the capability: the engine builds the matrix for the high band)
     add_("hybridcfg", S.hybrid[1], S.hybrid[2], S.hybrid[3])
+    if S.dim == 0 then   -- the horizontal positions of all array speakers (the VBAP pair is found among all of them)
+      for _, sp in ipairs(S.spk) do
+        if not sp.sub then add_("vpos", sp.pos[1], sp.pos[2]) end
+      end
+    end
   end
   add_("nhull", #S.planes)
   for k, q in ipairs(S.planes) do add_("hull", k - 1, q[1][1], q[1][2], q[1][3], q[2]) end

@@ -44,7 +44,7 @@ To the inlet of `[wfs~]` (or of `wfs.mcsystem~` / `wfs.pdsystem~` directly):
 | `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |
 | `src <i> <message>` | to source i (see above) |
 | `sweet <cx> <cy> <r> [margin]` | sweet-spot area for the speaker selection (roadmap item 8 in [architecture.md](architecture.md)): a horizontal disc, centre and radius in m, margin = width of the cos² taper beyond `r` (default 0.3 m). Only sets the area |
-| `hybrid <Hz> <r> [mode]` | the hybrid (roadmap item 14 in [architecture.md](architecture.md)): crossover [Hz], radius of the high band's area [m] (centre and margin: the `sweet` area) and mode (0 window, 1 VBAP). Only for setups with a `hybrid` key |
+| `hybrid <Hz> <r> [mode]` | the hybrid (roadmap item 14 in [architecture.md](architecture.md)): crossover [Hz], radius of the high band's area [m] (centre and margin: the `sweet` area; until a `sweet` message the setup's `ref` and 0.3 m) and mode (0 window, 1 VBAP: the pair is found around the centre). Only for setups with a `hybrid` key |
 | `hybrid on 0/1` | switch the hybrid on or off (default off): above the crossover only the selected speakers play (the low band is untouched); off: plain WFS. All sources are recomputed |
 | `sweet on 0/1` | switch the selection off/on (default off), keeping the area: for A/B comparisons. On: a speaker stays active if its ray (from the speaker along the virtual wave's horizontal propagation direction) passes the disc, or if it lies within `r` of the source (point and focused sources: the speakers next to a source at the array keep playing it); the others get gain 0 (tapmatrix~ skips them). All sources are recomputed; their gains ramp to the new selection |
 
@@ -83,7 +83,8 @@ These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON s
 | `out i ch` | output channel of speaker i (used by `wfs.mcdac~`) |
 | `xover f [pan]` | subwoofer crossover [Hz] (Linkwitz-Riley 4th order) and the direction-dependent sub weighting b (0..1, default 0); only in setups with subwoofers. Takes effect at `done`; a configuration without it has no subwoofers (crossover off) |
 | `sub i ms` | speaker i is a subwoofer, with a delay trim [ms]; its `spk` weight is its share (1 / number of subs) × trim gain. Takes effect at `done` (`<ns>-ssub`, `<ns>-strim`); every sub plays every source below the crossover, aligned at ref |
-| `hybridcfg f r m` | the setup's `hybrid` defaults (frequency, radius, mode) and the capability: the engine builds the matrix for the high band (takes effect at `done`) |
+| `hybridcfg f r m` | the setup's `hybrid` defaults (frequency, radius, mode, applied only while no `hybrid f r m` message set values) and the capability: the engine builds the matrix for the high band (takes effect at `done`) |
+| `vpos x y` | (hybrid, 2.5D) the horizontal position of an array speaker, one line per array speaker in order, not tied to an index (`spkrange` keeps them all): the VBAP pair is found among all of them → `[text <ns>-vpos]` (cleared by `hybridcfg`) |
 | `subdir ux uy uz` | (with pan > 0) the unit direction ref → sub of every sub, in order, not tied to a speaker index: `spkrange` keeps all of them, so the weights are normalised over all subs also in a sub-process. Takes effect at `done` (`[text <ns>-subdirs]`) |
 | `nhull K`, `hull k nx ny nz d` | convex listening area: inside ⇔ n·x − d ≥ 0 for all k |
 | `done` | load the speaker data and recompute all sources |

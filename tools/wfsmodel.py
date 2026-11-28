@@ -536,8 +536,8 @@ def aliasing_frequency(g: Globals, spks: list, p: list, x, ss: SweetSpot | None 
 #     a (LP(f) w_lf + HP(f) w_hf),     w_hf = min(w_lf, window of Hybrid.spot)
 # (hybrid_bands() gives LP and HP).  With w_hf = w_lf this is a (x allpass) = the plain field: LP + HP is an
 # allpass, so no notch or bump at the crossover; a common allpass phase on all array speakers is harmless,
-# but it shifts the array against subwoofers by its group delay 2 sqrt(2) / (2 pi freq), 0.3 ms at 1.5 kHz
-# (to be added to the subs' delay when the hybrid is on in Pd).
+# but it shifts the array against subwoofers by its group delay 2 sqrt(2) / (2 pi freq), 0.3 ms at 1.5 kHz:
+# a phase of 11 degrees at 100 Hz, a level error of 0.04 dB where the array and the subs meet - not compensated.
 #
 # What it brings (tests/hybridtest.py, modules8, disc r 0.5 m, LS-fitted error to the wanted field,
 # point source 4 m, crossover 1.5 kHz, high-band radius 0.25 m):

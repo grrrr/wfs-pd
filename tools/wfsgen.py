@@ -432,6 +432,10 @@ def config_messages(S: dict) -> list[str]:
                 m.append("subdir " + " ".join(fmt(v) for v in unit(sub(sp.pos, S["ref"]))))
     if S["hybrid"]:  # the hybrid's defaults (and the capability: the engine builds the matrix for the high band)
         m.append("hybridcfg " + " ".join(fmt(v) for v in S["hybrid"]))
+        if not S["dim"]:  # the horizontal positions of all array speakers, not tied to an index (spkrange keeps them all):
+            for sp in S["spk"]:  # the VBAP finds its pair among all of them, also in a process that plays a part of the array
+                if not sp.sub:
+                    m.append(f"vpos {fmt(sp.pos[0])} {fmt(sp.pos[1])}")
     m.append(f"nhull {len(S['planes'])}")
     for k, (n, d) in enumerate(S["planes"]):
         m.append(f"hull {k} " + " ".join(fmt(v) for v in n) + f" {fmt(d)}")
