@@ -509,12 +509,13 @@
 #X text 81 422 2 steps:;
 #X text 82 438 1... calculate sigma from state list;
 #X text 82 456 2... use list including sigma;
-#X obj 16 733 outlet~;
-#X text 16 765 left outlet~: the high band \, prefiltered and air-damped (for an external delay matrix: tapmatrix~) - right outlet~: the low band for the subwoofers (both from wfs.xover~ \, which passes everything to the left without subwoofers), f 72;
+#X obj 16 790 outlet~;
+#X text 16 830 outlet~ 0: the array's band (all speakers as usual: after wfs.xover~ the subwoofer crossover's high pass \, the prefilter \, the air damping \, wfs.hybrid~'s low pass\; for an external delay matrix: tapmatrix~) - 1: the subwoofers' low band (wfs.xover~) - 2: the hybrid's high band (wfs.hybrid~'s high pass: the same prefiltered \, damped signal\; silent while the hybrid is off), f 72;
 #X obj 16 580 wfs.xover~ \$1, f 39;
 #X obj 286 733 outlet~;
+#X obj 16 725 wfs.hybrid~ \$1;
+#X obj 420 790 outlet~;
 #X connect 3 0 4 0;
-#X connect 4 0 50 0;
 #X connect 5 0 27 0;
 #X connect 6 0 35 0;
 #X connect 7 0 35 0;
@@ -591,3 +592,6 @@
 #X connect 2 0 52 0;
 #X connect 52 0 3 0;
 #X connect 52 1 53 0;
+#X connect 4 0 54 0;
+#X connect 54 0 50 0;
+#X connect 54 1 55 0;

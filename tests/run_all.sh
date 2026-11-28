@@ -10,6 +10,7 @@ $PY tests/hybridtest.py
 $PY tests/pdtest.py
 $PY tests/prefiltertest.py
 $PY tests/subpdtest.py
+$PY tests/hybpdtest.py
 $PY tests/scalabletest.py modules8sub; $PY tests/scalabletest.py modules8sub pd; $PY tests/scalabletest.py modules8sub wfs pd
 WFS_SPKRANGE="60 6" $PY tests/scalabletest.py modules8sub; WFS_PD_PROCS=3 $PY tests/scalabletest.py modules8sub pd
 WFS_JSON=1 $PY tests/scalabletest.py modules8sub; WFS_SWEET="0.1 0.3 0.4 0.3" $PY tests/scalabletest.py modules8sub pd

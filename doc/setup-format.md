@@ -107,3 +107,10 @@ centre, orange circle) or a VBAP pair in the source's direction can be switched 
 aliasing frequency) and radius; at the chosen frequency the field and error views and the speaker marks show the band that
 counts there.
 `--hybrid FH R` of `tools/aliasing.py` prints the high band's aliasing frequency.
+
+**Hybrid in a setup**: `"hybrid": {"freq": "auto", "radius": 0.25, "mode": "vbap"}` (any object, also `{}`, or `true`) tells the
+engine that the setup can run the hybrid: it gets a second `tapmatrix~` for the high band (two rows per source, together with
+the subwoofers' low band). The values are the defaults of the runtime message `hybrid <Hz> <radius> <mode 0|1>` (`freq` "auto" =
+the prefilter's upper corner c / 2dx; `mode` "window" or "vbap"); the hybrid itself starts off: `hybrid on 1` switches it on.
+Without the key the engine has no such matrix and ignores `hybrid on`. The configuration gets the lines `hybridcfg <Hz> <radius>
+<mode>` and (2.5D) the angle groups of the VBAP mode (`vgroups`, `vang`, `vgrp`).

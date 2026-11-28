@@ -412,9 +412,9 @@ trixie's arm64 build.
 
      The VBAP pair is better in every band, above 7 kHz clearly. A window up to 5 kHz with VBAP above was worse than
      either alone (the two speaker sets are not coherent where they cross). Calibration: the gain of a speaker is
-     A · 4π r · g / |H|, the subwoofers' formula divided by the prefilter's magnitude above its corner (the sqrt(f)
+     A · 4π r · g / |H|, the subwoofers' formula divided by the prefilter's gain above its corner, sqrt(fhi / flo) (the sqrt(f)
      rise compensates the stationary-phase sum of WFS, which two speakers lack; without it the pair would be 12 dB too
-     loud); the mean power over the disc at 5–8 kHz is then +1.7 dB against plain WFS. A source nearer than 0.5 m to
+     loud); the mean power over the disc at 5–8 kHz is then +0.4 dB against plain WFS. A source nearer than 0.5 m to
      ref fades the pan out (the plain selection returns); plane waves use the direction they come from; an open
      array without a bracketing pair uses the nearest speaker; stacked rows at one angle share the gain. 2.5D only (the
      pair is found in the horizontal plane; 3D setups use the window). Like any VBAP it is exact at ref: elsewhere the
@@ -423,12 +423,21 @@ trixie's arm64 build.
      crossover and radius; the field, error and level views and the speaker marks show the band that counts at the
      chosen frequency, the aliasing map that of the window), `tools/aliasing.py --hybrid` (window), tests. The hybrid
      is a runtime setting, not part of the setup file.
-   - *Open*: Pd. A third band per source (`wfs.xover~` splits the array band at the hybrid frequency); the high band
+   - *Pd, window mode, done*: `wfs.hybrid~` (in `wfs.src~`, after the air damping) splits the array band at the hybrid frequency
+     (LP: the array's band as before, HP: a third `outlet~`, silent while the hybrid is off); the voice's second `outlet~` has two
+     channels (`snake~`: the subwoofers' low band, the high band), so the second `tapmatrix~` (now 2N inputs, built for a
+     `sub` or `hybridcfg` setup) has two rows per source: `2i` (subs, `$0-gS`) and `2i + 1` (the high band, `$0-gH`), both with
+     the delays of the array row. `[pd hsweet]` in `[pd calc]` is a second sweet-spot window with the hybrid's radius,
+     `[pd hy]` writes `gH[k]` = the array gain times min(1, wh / wl) (0 off, 0 for subs). `wfs.config` keeps the state (`[pd hybrid]`:
+     `hybrid <Hz> <r> <mode>`, `hybrid on 0/1`, the capability from `hybridcfg` taking effect at `done`). `tests/hybpdtest.py`: every speaker
+     against the model in the window mode (within 3.4e-3 of the band's largest gain; point, plane, focused; off; on and off).
+   - *Open*: Pd, VBAP mode (it uses the window for now), `wfs.pdsystem~` (forwarding of `hybrid`, resend after a rebuild), `spkrange` for
+     `vgrp`, the subs' delay += the crossover's group delay. The original sketch: a third band per source (`wfs.xover~` splits the array band at the hybrid frequency); the high band
      goes with the subwoofers' low band into the second `tapmatrix~` (2N inputs; silent taps cost almost nothing).
      Window mode: the high rows hold the WFS gains times the window. VBAP mode: the rows hold the pair's gains
      (`wfs.config` gets the speaker angles around ref from the generator, ordered like the VBAP of item 9; the
-     source finds its pair once per update, as the hull test does) and the high band must bypass the prefilter,
-     or its gain stays divided by |H|. A message `hybrid <Hz> <r> [window|vbap]` (0: off) next to `sweet`, the centre
+     source finds its pair once per update, as the hull test does); the high band passes the prefilter like the
+     rest, its gain is already divided by the prefilter's nominal gain. A message `hybrid <Hz> <r> [window|vbap]` (0: off) next to `sweet`, the centre
      and margin from the sweet spot. The subs' delay gets the crossover's group delay (2 √2 / (2π f) = 0.3 ms at
      1.5 kHz) added, so that they stay aligned with the array. A further result to take along: in window mode the
      prefilter's upper corner could follow the high band's higher aliasing frequency.

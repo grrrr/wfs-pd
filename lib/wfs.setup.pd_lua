@@ -335,6 +335,35 @@ local function split_gaps(c, gap)
   return out
 end
 
+-- the setup's "hybrid" key (hybrid_spec in wfsgen.py): any table (also {}) or true enables it
+local function hybrid_spec(h, fhi)
+  if h == nil or h == false then return nil end
+  if h == true then h = {} end
+  local fr, mode = get(h, "freq", "auto"), get(h, "mode", "vbap")
+  if mode ~= "window" and mode ~= "vbap" then error("hybrid mode " .. tostring(mode) .. ": window or vbap", 0) end
+  return { fr == "auto" and fhi or fr + 0.0, get(h, "radius", 0.25) + 0.0, mode == "vbap" and 1 or 0 }
+end
+
+-- the speakers' angles around ref in the horizontal plane (vbap_groups in wfsgen.py): sorted distinct angles (6 digits)
+-- and per speaker index (1-based) { group (0-based), 1 / sqrt(group size) }
+local function vbap_groups(S)
+  local key, seen, angles = {}, {}, {}
+  for i, sp in ipairs(S.spk) do
+    if not sp.sub and math.sqrt((sp.pos[1] - S.ref[1]) ^ 2 + (sp.pos[2] - S.ref[2]) ^ 2) >= 1e-6 then
+      local a = pyround(math.atan(sp.pos[2] - S.ref[2], sp.pos[1] - S.ref[1]), 6)
+      key[i] = a
+      if not seen[a] then seen[a] = 0; angles[#angles + 1] = a end
+      seen[a] = seen[a] + 1
+    end
+  end
+  table.sort(angles)
+  local index = {}
+  for g, a in ipairs(angles) do index[a] = g - 1 end
+  local grp = {}
+  for i, a in pairs(key) do grp[i] = { index[a], 1.0 / math.sqrt(seen[a]) } end
+  return angles, grp
+end
+
 local function build_setup(spec)
   local dim3 = ({ ["3D"] = true, ["3"] = true })[string.upper(tostring(get(spec, "dim", "2.5D")))] or false
   local ref = p3(get(spec, "ref", { 0, 0, 0 }))
@@ -498,6 +527,7 @@ local function build_setup(spec)
     maxdelay = math.ceil(lat + K * maxdist),
     xover = nsub > 0 and get(get(spec, "crossover", {}), "freq", 120.0) + 0.0 or 0.0,   -- sub crossover [Hz]
     subpan = nsub > 0 and get(get(spec, "crossover", {}), "pan", 0.0) + 0.0 or 0.0,   -- direction-dependent weights
+    hybrid = hybrid_spec(spec.hybrid, pyround(fhi, 1)),   -- {crossover Hz, radius m, mode 0 window / 1 vbap} or nil
   }
 end
 
@@ -527,6 +557,18 @@ local function config_messages(S)
   if S.subpan > 0 then   -- the direction ref -> sub of every sub (for the weights' normalisation)
     for _, sp in ipairs(S.spk) do
       if sp.sub then local u = unit(sub(sp.pos, S.ref)); add_("subdir", u[1], u[2], u[3]) end
+    end
+  end
+  if S.hybrid then   -- the hybrid's defaults and (2.5D) the VBAP angle groups; spkrange renumbers 'vgrp'
+    add_("hybridcfg", S.hybrid[1], S.hybrid[2], S.hybrid[3])
+    if S.dim == 0 then
+      local angles, grp = vbap_groups(S)
+      add_("vgroups", #angles)
+      for g, a in ipairs(angles) do add_("vang", g - 1, a) end
+      local idx = {}
+      for i in pairs(grp) do idx[#idx + 1] = i end
+      table.sort(idx)
+      for _, i in ipairs(idx) do add_("vgrp", i - 1, grp[i][1], grp[i][2]) end
     end
   end
   add_("nhull", #S.planes)

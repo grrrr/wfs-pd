@@ -110,7 +110,7 @@ c, b = M.vbap_gains(g, p, spks)
 pair = [i for i, v in enumerate(c) if v]
 ang = [math.atan2(spks[i].y, spks[i].x) for i in pair]
 ua = math.atan2(p[2], p[1])
-hpf = abs(M.biquad_response(M.prefilter_sections(g.pf, g.flo, g.fhi, 48000.0), g.fhi, 48000.0))
+hpf = math.sqrt(g.fhi / g.flo)
 gains_n = [c[i] * hpf / (p[14] * 4 * math.pi * spks[i].r2) for i in pair]
 check(len(pair) == 2 and b == 1.0 and min(ang) <= ua <= max(ang) and abs(sum(v * v for v in gains_n) - 1) < 1e-9,
       f"VBAP: speakers {pair} bracket the source's direction, energy-normalised gains {gains_n[0]:.3f} {gains_n[1]:.3f}")

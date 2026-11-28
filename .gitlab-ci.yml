@@ -51,6 +51,7 @@ pd-tests:
     - python3 tests/pdtest.py
     - python3 tests/prefiltertest.py
     - python3 tests/subpdtest.py  # subwoofers: crossover and sub taps against the model, switching to a setup without
+    - python3 tests/hybpdtest.py  # the hybrid in Pd: window mode against the model, off, on and off
     - python3 tests/scalabletest.py modules8sub; python3 tests/scalabletest.py modules8sub pd
     - WFS_SPKRANGE="60 6" python3 tests/scalabletest.py modules8sub; WFS_JSON=1 python3 tests/scalabletest.py modules8sub
     - python3 tests/dyntest.py modules8sub; python3 tests/dyntest.py modules8sub pd

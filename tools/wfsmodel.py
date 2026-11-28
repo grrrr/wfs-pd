@@ -571,10 +571,10 @@ def aliasing_frequency(g: Globals, spks: list, p: list, x, ss: SweetSpot | None 
 # * the pair is found in the horizontal plane from the angles of the speakers around ref (2.5D); in 3D
 #   setups the mode falls back to the window.  Several speakers at one angle (stacked rows) share the gain;
 # * gain c_i = A 4 pi r_i g_i / |H| (A: the virtual source's amplitude at ref, r_i: the speaker's distance from ref,
-#   g_i: the energy-normalised VBAP gain, H: the prefilter above its upper corner), the calibration of the
+#   g_i: the energy-normalised VBAP gain, |H|: the prefilter's gain above its upper corner, sqrt(fhi / flo)), the calibration of the
 #   subwoofers (sub_tap) plus the prefilter: the prefilter's sqrt(f) rise compensates the stationary-phase sum
 #   of the many speakers of WFS, which two speakers do not have (without the division the pair would be 12 dB
-#   too loud above the corner in modules8: |H| = 3.9).  The power at ref then matches the plain WFS within
+#   too loud above the corner in modules8: |H| = 3.95).  The power at ref then matches the plain WFS within
 #   a few dB, so the two bands meet at the crossover without a level step;
 # * the weight b = min(R / 0.5 m, 1) fades the VBAP out for a source nearer than 0.5 m to ref (R: its horizontal
 #   distance), where its direction is undefined; the high band then returns to the plain WFS selection:
@@ -588,8 +588,9 @@ def vbap_gains(g: Globals, params: list, spks: list) -> tuple:
     the weight b of the VBAP against the plain selection (1: only VBAP; 0: the source is at ref).  The text
     above gives the reasoning."""
     c = [0.0] * len(spks)
-    # the prefilter's magnitude above its upper corner (flat there): the pair is not a stationary-phase sum
-    hpf = abs(biquad_response(prefilter_sections(g.pf, g.flo, g.fhi, 48000.0), g.fhi, 48000.0)) if g.pf else 1.0
+    # the prefilter's nominal gain above its upper corner (flat there): sqrt(fhi / flo) for 2.5D, fhi / flo for 3D,
+    # 1 if off - the pair is not a stationary-phase sum (a closed form, so that Pd and the ports need no filter math)
+    hpf = {1: math.sqrt(g.fhi / g.flo), 2: g.fhi / g.flo}.get(g.pf, 1.0) if g.flo > 0 else 1.0
     if params[0] == 0:                                     # plane wave: the direction it comes from
         u, b = (-params[1], -params[2]), 1.0
     else:

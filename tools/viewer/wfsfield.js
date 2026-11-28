@@ -248,8 +248,8 @@
   // or the nearest speaker), and b = the weight of the VBAP against the plain selection (0: the source is at ref)
   function vbapGains(S, p) {
     const sp = speakers(S), c = new Array(sp.length).fill(0);
-    let hpf = 1; // the prefilter's magnitude above its upper corner
-    if (S.pf[0]) { const h = biquadResponse(prefilterSections(S.pf[0], S.pf[1], S.pf[2], 48000), S.pf[2], 48000); hpf = Math.hypot(h[0], h[1]); }
+    // the prefilter's nominal gain above its upper corner (wfsmodel.vbap_gains)
+    const hpf = S.pf[1] > 0 ? ({ 1: Math.sqrt(S.pf[2] / S.pf[1]), 2: S.pf[2] / S.pf[1] }[S.pf[0]] || 1) : 1;
     let u, b;
     if (p[0] === 0) { u = [-p[1], -p[2]]; b = 1; } else { u = [p[1] - S.ref[0], p[2] - S.ref[1]]; b = Math.min(Math.hypot(u[0], u[1]) / 0.5, 1); }
     const un = Math.hypot(u[0], u[1]);
