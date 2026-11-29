@@ -27,6 +27,8 @@ sub-processes).
 | `xfade ms` | dip time for jumps and normal↔focused switches (with `xfademode 1`: crossfade time) | 10 |
 | `focusdir az [el]` | fixed radiation direction of a focused source | |
 | `focusauto` | focused source radiates towards the reference point | (on) |
+| `dirpat a` / `dirpat name` | directional source: every array speaker's weight is multiplied by D = a + (1 − a) cos θ, θ = angle between the source's facing and the direction source → speaker (the sign is kept: the rear lobe is out of phase). a: 1 omni, 0.5 cardioid, 0.37 supercardioid, 0.25 hypercardioid, 0 figure-8 (names: `omni cardioid supercardioid hypercardioid figure8 dipole`). Frequency independent; not for plane waves or subs; check focused sources by ear (they have `focusdir` already) | omni |
+| `dirfacing az [el]` | the direction the source faces (az 0 = +y, positive counter-clockwise) | 0 |
 | `focuswidth deg` | full opening angle of the secondary sources used for a focused source | 180 |
 | `on 0/1` | mute; `on 0` also switches the voice's DSP off | 1 |
 | `update` | recompute | |
@@ -83,7 +85,8 @@ These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON s
 | `spk i x y z nx ny nz w` | speaker i: position, normal (into the listening area), weight = spacing (2.5D: m, 3D: m²) × taper × trim gain |
 | `out i ch` | output channel of speaker i (used by `wfs.mcdac~`) |
 | `xover f [pan]` | subwoofer crossover [Hz] (Linkwitz-Riley 4th order) and the direction-dependent sub weighting b (0..1, default 0); only in setups with subwoofers. Takes effect at `done`; a configuration without it has no subwoofers (crossover off) |
-| `sub i ms` | speaker i is a subwoofer, with a delay trim [ms]; its `spk` weight is its share (1 / number of subs) × trim gain. Takes effect at `done` (`<ns>-ssub`, `<ns>-strim`); every sub plays every source below the crossover, aligned at ref |
+| `sub i ms` | speaker i is a subwoofer, with a delay [ms] (aligning its latency to the slowest speaker); its `spk` weight is its share (1 / number of subs) × trim gain. Takes effect at `done` (`<ns>-ssub`, `<ns>-strim`); every sub plays every source below the crossover, aligned at ref |
+| `dly i ms` | array speaker i gets an extra delay [ms]: the setup's measured latencies, aligned to the slowest speaker (for subs the same value is in `sub`). Staged in `<ns>-strim-new`, applied at `done` (`<ns>-strim`); speakers without a line get 0 |
 | `hybridcfg f r m` | the setup's `hybrid` defaults (frequency, radius, mode, applied only while no `hybrid f r m` message set values) and the capability: the engine builds the matrix for the high band (takes effect at `done`) |
 | `vpos x y` | (hybrid, 2.5D) the horizontal position of an array speaker, one line per array speaker in order, not tied to an index (`spkrange` keeps them all): the VBAP pair is found among all of them → `[text <ns>-vpos]` (cleared by `hybridcfg`) |
 | `subdir ux uy uz` | (with pan > 0) the unit direction ref → sub of every sub, in order, not tied to a speaker index: `spkrange` keeps all of them, so the weights are normalised over all subs also in a sub-process. Takes effect at `done` (`[text <ns>-subdirs]`) |
@@ -104,6 +107,7 @@ instance. The examples use `wfs`.
 | tables `<ns>-hnx hny hnz hd` | hull planes |
 | `<ns>-g-<param>` | global parameters, forwarded by `wfs.config` |
 | `<ns>-<i>-tap` | source → voice: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin` |
+| `<ns>-<i>-dir` | source → voice: `b fx fy fz` (b = 1 − a, the facing vector); zeros = omni |
 | `<ns>-<i>-tc` | source → voice: `ramp jumpthreshold xfade` |
 
 | `<ns>-spk-load`, `<ns>-update` | broadcasts after a configuration |

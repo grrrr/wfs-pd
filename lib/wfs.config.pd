@@ -14,7 +14,7 @@
 #X obj 574 158 table \$1-hnz \$3;
 #X obj 704 96 table \$1-hd \$3;
 #X obj 10 96 r \$1-cfg;
-#X obj 10 203 route ref c d0 dim rmin pf hyst fsoft nhull nspk out in spk hull done sweet xover sub subdir hybrid hybridcfg vpos, f 198;
+#X obj 10 203 route ref c d0 dim rmin pf hyst fsoft nhull nspk out in spk hull done sweet xover sub subdir hybrid hybridcfg vpos dly, f 198;
 #X obj 10 241 s \$1-g-ref;
 #X obj 73 270 s \$1-g-c;
 #X obj 136 237 s \$1-g-d0;
@@ -389,6 +389,11 @@
 #X obj 330 410 spigot, f 8;
 #X msg 330 370 0.3;
 #X obj 330 440 v \$1-sweet-m;
+#X obj 1400 340 unpack f f, f 10;
+#X obj 1400 370 t b f, f 10;
+#X obj 1400 400 f;
+#X obj 1400 430 tabwrite \$1-strim-new;
+#X text 1400 300 dly <i> <ms>: latency offset of array speaker i -> strim-new (the sub line sets its own trim);
 #X connect 14 0 15 0;
 #X connect 15 0 16 0;
 #X connect 15 0 46 0;
@@ -433,3 +438,9 @@
 #X connect 50 0 42 0;
 #X connect 51 0 53 0;
 #X connect 52 0 51 0;
+#X connect 15 22 54 0;
+#X connect 54 0 55 0;
+#X connect 54 1 56 1;
+#X connect 55 0 56 0;
+#X connect 55 1 57 1;
+#X connect 56 0 57 0;

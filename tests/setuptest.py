@@ -62,12 +62,17 @@ EXTRA = {
         {"type": "sphere", "n": 24, "radius": 2.0, "min_el": 0}]},
     "cov-subs": {"name": "cov-subs", "arrays": [
         {"type": "circle", "n": 24, "radius": 1.5},
-        {"type": "points", "role": "sub", "directivity": "supercardioid", "facing": -45, "delay": 1.5, "gain": -2,
+        {"type": "points", "role": "sub", "directivity": "supercardioid", "facing": -45, "latency": 1.5, "gain": -2,
          "positions": [[2, 2, 0], [-2, 2, 0], [-2, -2, 0.3], [2, -2, 0]]},
         {"type": "points", "role": "sub", "directivity": 0.3, "positions": [[0, 2.5, 0], [0, -2.5, 0]],
          "normals": [[0, -1, 0], [0, -1, 0]]},
         {"type": "points", "role": "sub", "directivity": "cardioid", "positions": [[2.5, 0, 0]]}],
      "crossover": {"freq": 90}},
+    # measured latencies: a scalar for one array, a list (one per speaker) for another, none for the third
+    "cov-latency": {"name": "cov-latency", "arrays": [
+        {"type": "line", "start": [-2, 2], "end": [2, 2], "n": 8, "latency": 1.5},
+        {"type": "line", "start": [2, 1.9], "end": [2, -2], "n": 6, "latency": [0.2, 0.9, 0.4, 2.2, 0.0, 1.1]},
+        {"type": "circle", "n": 6, "radius": 3, "span": 120, "start_az": 120}]},
     "cov-lines": {"name": "cov-lines", "taper": 0.3, "arrays": [
         {"type": "line", "start": [-2, 2], "end": [2, 2], "n": 12, "channels": 5},
         {"type": "line", "start": [2, 1.9], "end": [2, -2], "n": 10, "gain": -3},

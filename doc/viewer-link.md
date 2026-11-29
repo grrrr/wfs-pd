@@ -2,8 +2,8 @@
 
 The connection between a running Pd patch and the browser viewer (`tools/viewer/`): the viewer shows the setup
 and the live source positions, and can move sources. The bridge (`tools/viewer/bridge.py`) and the viewer's side
-(`link.js`, `osc.js`) are implemented; the Pd side (an abstraction that sends and receives these OSC messages)
-is not yet. `tools/viewer/demo_pd.js` stands in for it. The WebSocket side is kept
+(`link.js`, `osc.js`) and the Pd side (`[wfs.viewerlink]`, below) are implemented. `tools/viewer/demo_pd.js`
+stands in for a patch. The WebSocket side is kept
 tiny on purpose, so that the bridge can be a Python script on a normal OS or any other WebSocket server on an
 embedded system.
 
@@ -64,6 +64,26 @@ path is relative to the directory the bridge was started in.
 
 In the sound-field view all sources are drawn with their numbers (the one the field shows is filled). Click a
 marker to select it, shift-click to select several; dragging a selected marker moves the whole selection. The
-field shows the selected source only: sources play different signals, so a coherent sum would show interference
-that is not there. Tests: `node tools/viewer/osctest.js` (OSC encoding), `node tools/viewer/bridgetest.js`
+field shows the selected source only, unless the *sources* menu of the field view is set to *all, incoherent*
+(independent signals: the powers add; level, error) or *all, coherent* (one signal: the pressures add, with
+interference; the only reading of the pressure view, which is therefore always coherent). Only sources that
+are on count. Tests: `node tools/viewer/osctest.js` (OSC encoding), `node tools/viewer/bridgetest.js`
 (bridge, UDP and WebSocket).
+
+## The Pd side: `[wfs.viewerlink <ns> <nsrc> [port to the bridge] [port from the bridge]]`
+
+An abstraction (`lib/wfs.viewerlink.pd`, with the helper `wfs.viewerlink-src.pd`); `<ns>` is the namespace of the
+system, `<nsrc>` the number of sources; the ports default to 9001 (Pd sends to the bridge) and 9000 (Pd listens),
+the bridge's defaults. Vanilla objects only (`netsend -u -b`, `netreceive -u -b`, `oscformat`, `oscparse`, `clone`).
+
+| | |
+| --- | --- |
+| left inlet | `src <i> <message...>`: what you send to the system, shown in the viewer (as `/wfs/src/<i>/<message>`); `setup <file.json>`: the setup, a path the bridge can read (relative to the bridge's directory); `connect <host> <port>`: the bridge's address |
+| left outlet | `src <i> <message...>` from the viewer: connect it to the system (`[wfs~]`, `wfs.mcsystem~`) |
+| right outlet | `held <i> 1` on grab, `held <i> 0` on release: pause your own automation of source `i` while it is 1 |
+
+On `/wfs/hello` it sends the setup path again and the state of every source `0 … <nsrc>-1`, which it reads from
+the variables `[v <ns>-<i>-sx]`, `sy`, `sz`, `stype`, `son` that `wfs.src~` keeps (the helper reads them: they have to
+be set there). Notes: the address parts come out of `[oscparse]` as symbols, the abstraction turns the source number
+back into a number (up to 3 digits); Pd has to run without `-batch` (in batch mode it does not poll its sockets).
+Test: `venv/bin/python tests/viewerlinktest.py` (a fake bridge on UDP sockets).

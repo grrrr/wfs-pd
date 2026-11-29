@@ -1,12 +1,27 @@
 // WFS setup viewer: JSON setups -> top view, front/side/3D views, hover info, simulated sound field.
-// Needs wfsgeom.js and wfsfield.js (the sound field needs WebGL2).
+// Needs wfsgeom.js and wfsfield.js (the sound field needs WebGL2); link.js (optional) connects it to Pd.
 // API for other pages or scripts: WFSViewer.load(spec, filename) shows a parsed JSON setup.
+//
+// How the page works
+//   data      files[]: one entry per setup {name, spec (the JSON), S (WFSGeom.buildSetup(spec): speakers, hull,
+//             globals), error}; cur is the shown one.  A setup in the field view also carries its sources
+//             (f.sources, f.sel, f.selset), the frequency (f.freq), the slice (f.slice) and the sweet spot (f.sweet).
+//   drawing   render() builds one box per view (top, 3D, front, side or the sound field) and drawView() draws each
+//             into an SVG; the sound-field view has a WebGL canvas (wfsfield.js) behind its SVG, and the SVG holds
+//             the speakers, the sources and the pointer handling.  Nothing is drawn incrementally except the 3D
+//             rotation (redrawView), the field's zoom and the sources moved by a Pd patch (refreshSources).
+//   state     ui (layout, kept in localStorage), orbit (the 3D camera), hover / hoverArray (what the pointer is on)
+//             and fld (the settings of the field view: they are shared by all setups).
+//   sections  loading - svg helpers - views - sound field - hover - side panel - wiring (event handlers, API).
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const NS = "http://www.w3.org/2000/svg";
+  // one colour per array (the arrays of a setup are numbered in the order of the JSON), wrapped around
   const COLORS = ["#2a6fdb", "#e07b00", "#2a9d55", "#b03fb5", "#c8332f", "#0f9fb0", "#8a6d1f", "#6b6bd6"];
+  // number -> text with n decimals (and no "-0.000" for tiny negative values)
   const fx = (v, n = 3) => (Math.abs(v) < 5e-12 ? 0 : v).toFixed(n);
+  // HTML-escape text from the JSON (names, comments) before it goes into innerHTML
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   const files = []; // {name, spec, S, error}
@@ -16,9 +31,10 @@
   // panel (info and legend) shown;
   // kept in localStorage, so they survive a reload
   const ui = Object.assign({ lw: 0.5, legend: true, side: true }, JSON.parse(localStorage.getItem("wfsviewer.ui") || "{}"));
+  // (writes the layout settings)
   const saveUi = () => localStorage.setItem("wfsviewer.ui", JSON.stringify(ui));
   // sound field: shared settings, and one canvas + WebGL renderer reused across renders
-  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, plane: 0, dir: 0, a: 0.03, canvas: null, gl: null, err: null, view: null,
+  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, plane: 0, dir: WFSField.DIR_CARDIOID, a: 0.03, srcs: 0, canvas: null, gl: null, err: null, view: null,
     // sweet-spot selection (roadmap item 8, tools/wfsmodel.py sweet_window): on/off, radius and taper margin [m],
     // what a drag in the field view moves (0 source, 1 sweet-spot centre); the centre is kept per setup (f.sweet)
     sweet: false, sr: 0.5, sm: 0.3, drag: 0,
@@ -48,6 +64,8 @@
     return entry;
   }
 
+  // Read dropped / picked File objects, parse them as JSON and show each (a file that is not valid JSON gets a tab
+  // that shows the error instead).
   function loadFiles(list) {
     for (const f of list) {
       f.text().then((t) => {
@@ -62,12 +80,14 @@
     }
   }
 
+  // Show setup number k: forget the hover state and the tooltip of the previous one, redraw tabs and views.
   function select(k) {
     cur = k; hover = -1; hoverArray = -1;
     $("tip").hidden = true;
     renderTabs(); render();
   }
 
+  // One button per loaded setup in the header; the shown one is marked.
   function renderTabs() {
     const nav = $("tabs");
     nav.textContent = "";
@@ -81,12 +101,14 @@
   }
 
   // ---------------------------------------------------------------- svg helpers
+  // create an SVG element with attributes and append it to parent
   function el(tag, attrs, parent) {
     const e = document.createElementNS(NS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]);
     if (parent) parent.appendChild(e);
     return e;
   }
+  // an SVG <text> (anchor: "start" | "middle" | "end")
   function txt(s, x, y, cls, parent, anchor) {
     const t = el("text", { x, y, class: cls || "", "text-anchor": anchor || "start" }, parent);
     t.textContent = s;
@@ -133,6 +155,8 @@
     }
     return v;
   }
+  // The 3D view's projection: rotate by the azimuth around z, then tilt by the elevation.  Returns [u, v, depth]:
+  // u right, v up on the screen, depth for painting the far speakers first.
   function orbitMap(p) {
     const a = (orbit.az * Math.PI) / 180, e = (orbit.el * Math.PI) / 180;
     const x = p[0] * Math.cos(a) + p[1] * Math.sin(a);
@@ -140,6 +164,9 @@
     return [x, p[2] * Math.cos(e) + y * Math.sin(e), -y * Math.cos(e) + p[2] * Math.sin(e)];
   }
 
+  // Draw everything for the shown setup: the side panel, then one box per view (in a two-column grid; the field
+  // view is tall when there are more than two) and each view's SVG.  Called after every change of the setup or the
+  // options in the header.
   function render() {
     const views = $("views");
     views.textContent = "";
@@ -195,6 +222,10 @@
     h.addEventListener("dblclick", () => { ui.lw = 0.5; saveUi(); render(); });
   }
 
+  // Draw one view v (see viewDefs: map = how 3D points become 2D) of setup f into its box.  Steps: scale to the
+  // box (bounds of speakers and ref, plus the sources in the field view; the field view also has the zoom), the
+  // grid or the 3D floor, the hull, the reference point, the speakers (with normals, labels and the hover),
+  // then the field view's canvas / sources / controls, or the 3D view's drag-to-rotate.
   function drawView(box, v, f) {
     const S = f.S, spec = f.spec;
     const W = box.clientWidth, H = box.clientHeight;
@@ -221,6 +252,7 @@
     const pad = 36, mU = Math.max(u1 - u0, 0.5), mV = Math.max(v1 - v0, 0.5);
     const sc = Math.min((W - 2 * pad) / mU, (H - 2 * pad - 14) / mV) * (v.field ? fld.zoom : 1);
     const cu = 0.5 * (u0 + u1), cv = 0.5 * (v0 + v1);
+    // view coordinates (u right, v up, in metres) -> pixels, and a 3D point -> [x, y, depth] in pixels
     const X = (u) => W / 2 + (u - cu) * sc, Y = (vv) => H / 2 + 7 - (vv - cv) * sc;
     const P = (p) => { const m = v.map(p); return [X(m[0]), Y(m[1]), m[2] || 0]; };
     if (v.field) fieldCanvas(box, svg, f, { W, H, sc, cu, cv });
@@ -284,7 +316,7 @@
     const order = S.spk.map((s, i) => i);
     const proj = S.spk.map((s) => P(s.pos));
     if (v.orbit) order.sort((a, b) => proj[a][2] - proj[b][2]);
-    const showLabels = $("labels").checked, showCh = $("showch").checked;
+    const showLabels = $("labels").checked;
     // thin out labels so they stay ~14 px apart
     const lstep = Math.max(1, Math.ceil(14 / Math.max(S.spacing * sc, 1e-3)));
     const gs = el("g", {}, svg);
@@ -308,7 +340,7 @@
       c.addEventListener("mouseenter", (e) => setHover(i, e));
       c.addEventListener("mousemove", moveTip);
       c.addEventListener("mouseleave", () => setHover(-1));
-      if (showLabels && (i % lstep === 0 || i === hover)) txt(showCh ? `${s.channel}` : `${i}`, x + 5, y - 5, "", gs);
+      if (showLabels && (i % lstep === 0 || i === hover)) txt(`${s.channel}`, x + 5, y - 5, "", gs); // the output channel as the setup gives it
     }
 
     if (v.field) fieldOverlay(box, svg, f, X, Y, v);
@@ -333,6 +365,7 @@
     }
   }
 
+  // Draw view id again in its box (the 3D view while it is rotated), keeping the box and its controls.
   function redrawView(id) {
     const f = files[cur];
     const box = document.querySelector(`.view[data-id="${id}"]`);
@@ -351,6 +384,7 @@
     return WFSField.source({ pos: [S.ref[0] + 0.1 * ext, Math.max(...ys) + 0.2 * ext, S.ref[2]] });
   }
 
+  // A CSS colour variable (--bg ...) as [r, g, b] in 0..1, for the shader (background = the middle of the pressure scale).
   function cssColor(name) {
     const c = document.createElement("canvas").getContext("2d");
     c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#fff";
@@ -402,6 +436,8 @@
       t: (v) => Math.log(v / 100) / Math.log(200), label: (v) => (v >= 1000 ? `${v / 1000}k` : `${v}`),
       note: "hatched: aliased at the chosen frequency" },
   ];
+  // Draw the colour bar of the current mode (canvas with the colours of the shader, ticks and unit); only when the
+  // mode or the colour theme changed.
   function colorbar(V) {
     if (!V.cb) return;
     const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg"), key = fld.mode + bg;
@@ -429,6 +465,9 @@
       (cb.note ? `<div class="cbnote">${cb.note}</div>` : ""));
   }
 
+  // Everything that follows from the current source(s), frequency, slice and options: the parameters of the sources
+  // (wfsfield.sourceParams), the renderer (fld.gl.set + draw) and the readout under the view (what the aliasing
+  // frequency is, how many taps play, sources summed).  Called on every change, also while a source is dragged.
   function fieldUpdate() {
     const V = fld.view;
     if (!V || fld.err || !V.box.isConnected) return;
@@ -440,8 +479,17 @@
     const on = f.src.on; f.src.on = 1;
     const params = WFSField.sourceParams(S, f.src), ss = sweetSpot(f), hy = hybridSpec(f);
     f.src.on = on;
+    // the sources that sound: only the shown one, or all that are on ("sources" menu; the aliasing map always
+    // belongs to the shown source).  Incoherent = independent signals, the powers add; coherent = one signal,
+    // the pressures add (the only reading of the instantaneous pressure, so that mode is coherent whatever the menu says)
+    let srcs = null;
+    if (fld.srcs && fld.mode !== 3) {
+      const on = f.sources.filter((q) => q && q.on !== 0);
+      if (on.length) srcs = on.map((q) => WFSField.sourceParams(S, q));
+    }
+    const incoherent = fld.srcs === 1 && fld.mode !== 0;
     fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
-      mode: fld.mode, mid: cssColor("--bg"), ss, hy });
+      mode: fld.mode, mid: cssColor("--bg"), ss, hy, srcs, sum: incoherent ? 1 : 0 });
     fld.gl.draw(fld.phase || 0);
     markActive(V.svg, S, params, ss, hy);
     const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
@@ -460,7 +508,8 @@
       const n = (q) => WFSField.gains(S, params, q).filter((g) => g !== 0).length;
       al += `, hybrid ≥ ${Math.round(hy.freq)} Hz: ${hz(WFSField.aliasingFrequency(S, params, S.ref, hy))} · taps ${n(hy)} of ${n(null)}`;
     }
-    V.info.textContent = `source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ${al}` + (V.probe ? " · " + V.probe : "");
+    const several = srcs && srcs.length > 1 ? `${srcs.length} sources, ${incoherent ? "incoherent" : "coherent"} · ` : "";
+    V.info.textContent = `${several}source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ${al}` + (V.probe ? " · " + V.probe : "");
   }
 
   // the speakers that play for this source, in the field view: gain 0 (the usual WFS selection, or outside
@@ -484,6 +533,7 @@
     });
   }
 
+  // requestAnimationFrame loop of the animated pressure view: only the phase changes, the field itself is not recomputed.
   function fieldAnimate(t) {
     fld.raf = 0;
     if (!fld.view || !fld.view.box.isConnected || fld.err || !fld.anim || fld.mode !== 0) return;
@@ -491,6 +541,7 @@
     fld.gl.draw(fld.phase);
     fld.raf = requestAnimationFrame(fieldAnimate);
   }
+  // Update the field and (re)start the animation if it is on.
   function fieldStart() {
     fieldUpdate();
     if (!fld.raf && fld.anim && fld.mode === 0) fld.raf = requestAnimationFrame(fieldAnimate);
@@ -572,6 +623,9 @@
     if (!fld.zraf) fld.zraf = requestAnimationFrame(() => { fld.zraf = 0; redrawView("field"); });
   }
 
+  // The control bar on top of the field view (source type, frequency, what is shown, slice, speaker directivity,
+  // sweet spot, hybrid, zoom) and its handler.  Made once per view box; the handler changes the settings in fld (or
+  // the setup's own: frequency, slice) and updates the view with the cheapest redraw that applies.
   function fieldControls(box, f, d) {
     const S = f.S, V = fld.view, place = () => box.ov.place();
     const ctl = document.createElement("div");
@@ -587,6 +641,9 @@
       `<span class="fval">${Math.round(fld.f)} Hz</span>` +
       `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error", "aliasing"], fld.mode)}</select>` +
       `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>` +
+      `<select data-k="srcs" title="the field of the shown source, or of all sources that are on: incoherent = independent signals ` +
+      `(the powers add; level, error), coherent = one signal (the pressures add, with interference)">` +
+      `${opt(["selected", "all, incoherent", "all, coherent"], fld.srcs)}</select>` +
       `<span class="brk"></span>` +
       `<select data-k="plane" title="plane of the slice">${opt(WFSField.SLICES.map((q) => q.name), fld.plane)}</select>` +
       `<input data-k="off" type="range" min="${(Math.min(...nz) - pad).toFixed(2)}" max="${(Math.max(...nz) + pad).toFixed(2)}" step="0.01" ` +
@@ -744,12 +801,14 @@
     tip.hidden = false;
     if (e) moveTip(e);
   }
+  // The tooltip follows the pointer and stays inside the window.
   function moveTip(e) {
     const tip = $("tip");
     const x = e.clientX + 14, y = e.clientY + 14;
     tip.style.left = Math.min(x, innerWidth - tip.offsetWidth - 8) + "px";
     tip.style.top = Math.min(y, innerHeight - tip.offsetHeight - 8) + "px";
   }
+  // Highlight the speakers of array k (hovering its row in the side panel); -1: none.
   function setHoverArray(k) {
     hoverArray = k;
     const f = files[cur];
@@ -763,6 +822,8 @@
     return label ? `${label} (${a.type || "points"})` : a.type || "points";
   }
 
+  // The side panel: the setup's globals as a table, the comment, the arrays (hover a row to highlight it) and the
+  // legend (a folded <details>); the legend depends on what the field view shows.
   function renderSide(f) {
     const side = $("side");
     if (!f || f.error) { side.innerHTML = '<p class="legend">no setup loaded</p>'; return; }
@@ -866,7 +927,7 @@
   document.body.appendChild(tpl);
 
   $("file").addEventListener("change", (e) => { loadFiles(e.target.files); e.target.value = ""; });
-  ["labels", "showch", "hull", "field"].forEach((id) => $(id).addEventListener("change", render));
+  ["labels", "hull", "field"].forEach((id) => $(id).addEventListener("change", render));
   // the side panel (setup info and legend): hidden gives the views the whole width
   $("info").checked = ui.side;
   $("side").hidden = !ui.side;
@@ -887,6 +948,8 @@
   // changed (coalesced to one per frame), and hooks the field view calls when the user moves or changes a source
   const hooks = {};
   let rr = 0;
+  // A source of setup f moved or changed behind the view's back (a Pd patch): redraw the markers and the field, at
+  // most once per frame.  Does nothing when f is not the shown setup or the field view is not shown.
   function refreshSources(f) {
     if (rr) return;
     rr = requestAnimationFrame(() => {

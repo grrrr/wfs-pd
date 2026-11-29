@@ -367,6 +367,16 @@ local function build_setup(spec)
     end
     ch = mx + 1
     for _, sp in ipairs(flat) do spks[#spks + 1] = sp end
+    if a.delay ~= nil then error("array " .. (k0 - 1) .. ': "delay" was renamed "latency" (the speakers\' own latency)', 0) end
+    if a.latency ~= nil then
+      -- measured latency [ms] of the array's speakers (subs too): a number, or one per speaker (wfsgen.py)
+      if type(a.latency) == "table" and #a.latency ~= #flat then
+        error("array " .. (k0 - 1) .. ": latency has " .. #a.latency .. " values for " .. #flat .. " speakers")
+      end
+      for i, sp in ipairs(flat) do
+        sp.latency = (type(a.latency) == "table" and a.latency[i] or a.latency) + 0.0
+      end
+    end
     if get(a, "role", "array") == "sub" then
       -- subwoofers: not part of the WFS geometry (spacing, weights, normals, hull); they count for the latency.
       -- directivity a + (1 - a) cos(theta) (name or a), "facing" azimuth (wfsgen.py)
@@ -375,7 +385,7 @@ local function build_setup(spec)
       if da == nil or da < 0 or da > 1 then error("directivity " .. tostring(d) .. ": a must lie in 0..1", 0) end
       local fc = a.facing and math.rad(a.facing + 0.0) or nil
       for _, sp in ipairs(flat) do
-        sp.sub, sp.trim, sp.dir_a = true, get(a, "delay", 0.0) + 0.0, da
+        sp.sub, sp.dir_a = true, da
         if fc then sp.facing = { -math.sin(fc), math.cos(fc), 0.0 } end
       end
     elseif is_contour then
@@ -500,11 +510,19 @@ local function build_setup(spec)
     rmin = rmin + 0.0
   end
   local maxdist = get(spec, "max_source_distance", 100.0) + 0.0
+  -- measured speaker latencies: every speaker is delayed to the slowest one (dly >= 0, d0 unchanged); a sub gets it as its delay trim
+  local lmax, maxdly = 0.0, 0.0
+  for _, sp in ipairs(spks) do lmax = math.max(lmax, sp.latency or 0.0) end
+  for _, sp in ipairs(spks) do
+    sp.dly = lmax - (sp.latency or 0.0)
+    if sp.sub then sp.trim, sp.dly = sp.dly, 0.0 end
+    maxdly = math.max(maxdly, sp.dly, sp.trim or 0.0)
+  end
   return {
     name = get(spec, "name", "wfs"), spk = spks, planes = planes, c = c, ref = ref, dim = dim3 and 1 or 0,
     d0 = lat + 0.0, rmin = rmin, pf = { pftype, flo, pyround(fhi, 1) }, hyst = get(spec, "hysteresis", 0.2) + 0.0,
     fsoft = get(spec, "focus_softness", 0.1) + 0.0, spacing = med_sp,
-    maxdelay = math.ceil(lat + K * maxdist),
+    maxdelay = math.ceil(lat + K * maxdist + maxdly),
     xover = nsub > 0 and get(get(spec, "crossover", {}), "freq", 120.0) + 0.0 or 0.0,   -- sub crossover [Hz]
     subpan = nsub > 0 and get(get(spec, "crossover", {}), "pan", 0.0) + 0.0 or 0.0,   -- direction-dependent weights
     hybrid = hybrid_spec(spec.hybrid, pyround(fhi, 1)),   -- {crossover Hz, radius m, mode 0 window / 1 vbap} or nil
@@ -534,6 +552,7 @@ local function config_messages(S)
   end
   for i, sp in ipairs(S.spk) do add_("out", i - 1, sp.channel) end
   for i, sp in ipairs(S.spk) do if sp.sub then add_("sub", i - 1, sp.trim) end end   -- subwoofers: delay trim [ms]
+  for i, sp in ipairs(S.spk) do if not sp.sub and sp.dly ~= 0 then add_("dly", i - 1, sp.dly) end end   -- latency compensation [ms]
   if S.subpan > 0 then   -- the direction ref -> sub of every sub (for the weights' normalisation)
     for _, sp in ipairs(S.spk) do
       if sp.sub then local u = unit(sub(sp.pos, S.ref)); add_("subdir", u[1], u[2], u[3]) end

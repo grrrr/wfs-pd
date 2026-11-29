@@ -129,6 +129,32 @@ files.forEach((f, fi) => {
     if (pts.length > 1 && Math.abs(pr[1]) > 1e-9 * Math.hypot(...pr)) bad.push(`src ${k}: not real at ref: ${pr}`);
     if (r > e * (1 + 1e-9)) bad.push(`src ${k}: fitted error ${r} above the field ${e}`);
   });
+  // several sources (the viewer's "sources" menu): one source is the old normalisation; coherent sum: RMS 1 of the
+  // summed field, real at ref; incoherent: a real norm with RMS 1 of sqrt(sum |p_s|^2); each case has fitted factors
+  {
+    const mk = (so) => F.sourceParams(S, F.source(JSON.parse(JSON.stringify(so)))), fr = FREQ[0], dir = { mode: 0, a: 0 };
+    const mul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+    const srcs = [mk(SOURCES[0]), mk(SOURCES[1]), mk(SOURCES[3])];
+    const coefs = srcs.map((p) => F.coefficients(S, p, fr, Float64Array, null)), pts = F.areaPoints(S);
+    const one = F.normalisation(S, srcs[0], fr, coefs[0], dir), multi1 = F.normalisationMulti(S, [srcs[0]], fr, [coefs[0]], dir, 0);
+    const d = Math.hypot(one.norm[0] - multi1.norm[0], one.norm[1] - multi1.norm[1], one.inorm[0] - multi1.alpha[0][0], one.inorm[1] - multi1.alpha[0][1]);
+    if (d > 1e-12) bad.push(`one source through normalisationMulti differs by ${d}`);
+    for (const sum of [0, 1]) {
+      const nm = F.normalisationMulti(S, srcs, fr, coefs, dir, sum);
+      let e = 0;
+      pts.forEach((x) => {
+        const v = srcs.map((p, k) => mul(F.field(S, p, x, fr, coefs[k], dir), nm.norm));
+        e += sum ? v.reduce((t, c) => t + c[0] * c[0] + c[1] * c[1], 0)
+          : Math.pow(v.reduce((t, c) => t + c[0], 0), 2) + Math.pow(v.reduce((t, c) => t + c[1], 0), 2);
+      });
+      if (Math.abs(Math.sqrt(e / pts.length) - 1) > 1e-9) bad.push(`sum ${sum}: area RMS ${Math.sqrt(e / pts.length)}`);
+      if (sum && nm.norm[1] !== 0) bad.push("incoherent norm is not real");
+      if (!sum) {
+        const pr = mul(srcs.reduce((t, p, k) => { const v = F.field(S, p, S.ref, fr, coefs[k], dir); return [t[0] + v[0], t[1] + v[1]]; }, [0, 0]), nm.norm);
+        if (pts.length > 1 && Math.abs(pr[1]) > 1e-9 * Math.hypot(...pr)) bad.push(`coherent sum not real at ref: ${pr}`);
+      }
+    }
+  }
   console.log(`${bad.length ? "FAIL" : "ok  "} ${path.basename(f)} (${SOURCES.length} sources, ${sp.length} speakers)`);
   if (bad.length) { fail++; console.log("  " + bad.slice(0, 5).join("\n  ")); }
 });

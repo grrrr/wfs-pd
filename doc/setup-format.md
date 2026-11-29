@@ -44,12 +44,19 @@ setups load.
 Each array can also take `gain` (dB trim), `channels` (first channel, or a list), `taper` (overrides the global
 value) and `join` (false: never join it to other contours).
 
+**Measured latencies**: `latency` (ms) of an array, sub arrays included, is the latency inherent to its
+loudspeakers/channels (amplifier, DSP, driver), not a delay to add: as one number for the whole array or as a list with one value per speaker (the length
+must match). The generator aligns all speakers to the slowest one: every other speaker gets the difference
+as an extra delay (`dly <index> <ms>`, for a sub it is the trim of its `sub` line), so the wave fronts stay right and the global pre-delay `d0` is
+unchanged; `maxdelay` grows by the largest offset. Only differences matter. (The former sub key `delay` is gone, it
+is an error: use `latency`.)
+
 **Subwoofers**: an array with `"role": "sub"` (usually `"type": "points"` with `positions`) holds the
 subwoofers. They are not part of the WFS geometry: not in the spacing, weights, normals, hull or `rmin`, but in
 the latency. Every sub plays every source below the crossover, delayed so that it reaches `ref` together with
 the WFS wave front, with a gain such that all subs together give the virtual source's level there
 (`sub_tap` in `tools/wfsmodel.py`, where the reasoning is written down). `gain` (dB) trims a sub's level,
-`delay` (ms) its time, e.g. to compensate the acoustic delay of a sub's own filters. `directivity` makes the
+`directivity` makes the
 subs directional: a first-order pattern a + (1 − a) cos θ around their normal, given as a (0..1) or by name
 (`omni` 1, `cardioid` 0.5, `supercardioid` 0.37, `hypercardioid` 0.25); the normal is `normals` (points), else
 `facing` (azimuth in degrees, as for modules), else towards `ref`. The generator divides each sub's weight by
@@ -61,7 +68,7 @@ their sum at `ref` stays the source's level (`sub_weight` in `tools/wfsmodel.py`
 subs: +4.6 dB for the pair on the source's side, −10.7 dB for the other one). It fades out for sources within
 0.5 m of `ref`. The array gets the
 crossover's high pass (in addition to the prefilter), the subs its low pass. The configuration has the extra
-lines `xover <Hz>` and `sub <index> <delay trim>`; a sub's `spk` weight is its share (1 / number of subs) times
+lines `xover <Hz>` and `sub <index> <delay>` (from the latencies); a sub's `spk` weight is its share (1 / number of subs) times
 its trim gain. Example: `setups/modules8sub.json`. In Pd every source has a crossover (`wfs.xover~`), and the
 engine gets a second `tapmatrix~` for the low band only for setups with subwoofers.
 
@@ -96,8 +103,7 @@ the JSON file. It computes the geometry with `tools/viewer/wfsgeom.js`, a port o
 colour = array, red = normal, shaded area = listening area (hull); hover a speaker for its values. Arrays
 may carry a `name` or `label`, which the viewer shows. The sound-field view (WebGL2) shows the monochromatic
 field of one source in a plane (xy, xz or yz, by default through `ref`), with the driving functions of `tools/wfsmodel.py`
-(ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`). The speakers radiate as ideal monopoles, as in the model; the viewer can optionally add a piston or cardioid
-directivity around each speaker's normal, which is an extra of the viewer and not part of `wfsmodel.py`.
+(ported in `tools/viewer/wfsfield.js`, checked by `node tools/viewer/fieldtest.js`). The speakers radiate as ideal monopoles in the model; the viewer adds a directivity around each speaker's normal (default cardioid for array speakers, subs carry their own pattern, omni unless set; piston or monopole selectable), an extra of the viewer and not part of `wfsmodel.py`. Virtual sources can be directional too (`dirpat`, `dirfacing`, see [protocol.md](protocol.md)); `wfsfield.js` takes `dirpat` / `dirfacing` in `source()`.
 A colour bar at the bottom right of the field view shows the scale and the unit of the chosen mode (pressure in multiples of the
 RMS over the listening area, level and error in dB, aliasing in Hz on a log scale).
 The mode "aliasing" maps the spatial aliasing frequency of the ray model in `wfsmodel.py` (2.5D; white line:

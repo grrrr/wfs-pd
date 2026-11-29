@@ -5,6 +5,18 @@
 // Plain script, no dependencies: in a browser it defines the global `WFSGeom`, in node it is a module.
 //   const S = WFSGeom.buildSetup(spec);   // spec = parsed JSON setup
 //   WFSGeom.configMessages(S)             // the lines of <name>.wfs.txt (without the comment line)
+//
+// What buildSetup(spec) does (the same steps, in the same order, as build_setup() in wfsgen.py)
+//   1. expandArray: every entry of spec.arrays becomes speakers (positions, optional normals / weights / gain), as
+//      points, a line, circle, ring, grid, sphere, modules ... ; arrays that form a boundary are contours
+//   2. output channels: numbered one after the other, or as the array's `channels` says
+//   3. contours are joined (walls that meet) and split at gaps; the spacing weight of each speaker is the length
+//      (2.5D) or the area (3D) it represents; the taper fades the ends of an open contour
+//   4. normals (into the listening area), the hull planes of the listening area, the global values (c, ref, d0,
+//      rmin, prefilter, hysteresis ...), the median spacing and the longest delay
+//   configMessages(S) then lists them as the messages a Pd patch gets (what wfsgen.py writes to <name>.wfs.txt).
+// A speaker of the result: {pos, normal, weight (spacing), taper, gainDb, channel, array, contour, w (= weight x
+// taper x gain, what Pd gets), sub, dx ...}.
 (function (root) {
   "use strict";
 
@@ -58,13 +70,15 @@
       array: array,
       sub: false, // subwoofer (an array with "role": "sub")
       trim: 0, // subwoofer delay trim [ms]
+      latency: 0, // array speaker: measured latency [ms]
+      dly: 0, // array speaker: delay offset [ms] = slowest latency - own
       dirA: 1, // subwoofer directivity a + (1 - a) cos(theta) (1: omni)
       facing: null, // subwoofer "facing" as a vector
       dcomp: 1, // subwoofer: 1 / directivity towards ref (in the weight)
     };
   }
 
-  // -> [speakers or groups of speakers, isContour, closed]
+  // One entry of spec.arrays -> [speakers or groups of speakers (modules: one group per bar), isContour, closed, grouped]
   function expandArray(a, idx) {
     const t = get(a, "type", "points");
     const g = Number(get(a, "gain", 0));
@@ -237,6 +251,9 @@
     return out;
   }
 
+  // The whole pipeline (see the overview at the top of the file): spec (parsed JSON) -> S = {name, spk, contours,
+  // planes (hull), c, ref, dim, d0, rmin, pf, hyst, fsoft, spacing (median), maxdelay ...}.  Throws an Error with
+  // a message for a setup that cannot be built (the viewer shows it in the tab).
   function buildSetup(spec) {
     const dim3 = ["3D", "3"].includes(String(get(spec, "dim", "2.5D")).toUpperCase());
     const ref = p3(get(spec, "ref", [0, 0, 0]));
@@ -258,13 +275,19 @@
       });
       ch = Math.max(...s.map((sp) => sp.channel)) + 1;
       spks.push(...s);
+      if (a.delay != null) throw new Error(`array ${k}: "delay" was renamed "latency" (the speakers' own latency)`);
+      if (a.latency != null) {
+        // measured latency [ms] of the array's speakers: a number, or one per speaker
+        if (Array.isArray(a.latency) && a.latency.length !== s.length) throw new Error(`array ${k}: latency has ${a.latency.length} values for ${s.length} speakers`);
+        s.forEach((sp, i) => { sp.latency = Number(Array.isArray(a.latency) ? a.latency[i] : a.latency); });
+      }
       if (get(a, "role", "array") === "sub") {
         // subwoofers: not part of the WFS geometry (spacing, weights, normals, hull); they count for the latency
         const d = get(a, "directivity", "omni"), da = typeof d === "string" ? PATTERNS[d] : Number(d);
         if (!(da >= 0 && da <= 1)) throw new Error(`directivity ${d}: a must lie in 0..1`);
         const fc = a.facing != null ? rad(Number(a.facing)) : null;
         for (const sp of s) {
-          sp.sub = true; sp.trim = Number(get(a, "delay", 0)); sp.dirA = da;
+          sp.sub = true; sp.dirA = da;
           if (fc !== null) sp.facing = [-Math.sin(fc), Math.cos(fc), 0];
         }
       } else if (isContour) {
@@ -376,6 +399,10 @@
       rmin = Math.round(Math.min(2 * medSp, 0.3 * rref) * 1e4) / 1e4;
     } else rmin = Number(rmin);
     const maxdist = Number(get(spec, "max_source_distance", 100));
+    // measured speaker latencies: every array speaker is delayed to the slowest one (dly >= 0, d0 unchanged)
+    const lmax = Math.max(0, ...spks.map((sp) => sp.latency));
+    for (const sp of spks) { sp.dly = lmax - sp.latency; if (sp.sub) { sp.trim = sp.dly; sp.dly = 0; } }
+    const maxdly = Math.max(0, ...spks.map((sp) => Math.max(sp.dly, sp.sub ? sp.trim : 0)));
     for (const sp of spks) sp.w = sp.weight * sp.taper * 10 ** (sp.gainDb / 20) * sp.dcomp; // weight as sent to Pd
     return {
       name: get(spec, "name", "wfs"),
@@ -383,7 +410,7 @@
       c, ref, dim: dim3 ? 1 : 0, d0: Number(lat), rmin,
       pf: [pftype, flo, Math.round(fhi * 10) / 10], hyst: Number(get(spec, "hysteresis", 0.2)),
       fsoft: Number(get(spec, "focus_softness", 0.1)), spacing: medSp,
-      maxdelay: Math.ceil(Number(lat) + K * maxdist),
+      maxdelay: Math.ceil(Number(lat) + K * maxdist + maxdly),
       xover: subs.length ? Number(get(get(spec, "crossover", {}), "freq", 120)) : 0, // sub crossover [Hz]
       subpan: subs.length ? panB(get(get(spec, "crossover", {}), "pan", 0)) : 0, // direction-dependent sub weights
       hybrid: hybridSpec(spec.hybrid, Math.round(fhi * 10) / 10), // [crossover Hz, radius m, mode 0 window / 1 vbap] or null
@@ -413,6 +440,7 @@
     S.spk.forEach((sp, i) => m.push(`spk ${i} ` + sp.pos.concat(sp.normal).map(fmt).join(" ") + ` ${fmt(sp.w)}`));
     S.spk.forEach((sp, i) => m.push(`out ${i} ${sp.channel}`));
     S.spk.forEach((sp, i) => { if (sp.sub) m.push(`sub ${i} ${fmt(sp.trim)}`); });
+    S.spk.forEach((sp, i) => { if (!sp.sub && sp.dly) m.push(`dly ${i} ${fmt(sp.dly)}`); }); // latency compensation [ms]
     if (S.subpan) S.spk.forEach((sp) => { if (sp.sub) m.push("subdir " + unit(sub(sp.pos, S.ref)).map(fmt).join(" ")); });
     if (S.hybrid) { // the hybrid's defaults (and the capability for the engine), and (2.5D) the positions of all array speakers (the VBAP pair)
       m.push("hybridcfg " + S.hybrid.map(fmt).join(" "));

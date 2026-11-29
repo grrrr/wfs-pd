@@ -7,6 +7,10 @@
 <link rel="stylesheet" href="viewer.css">
 </head>
 <body>
+<!-- Page structure: header (open a file, tabs of the loaded setups, link to Pd, view options), main = the views
+     (filled by viewer.js: one box per view) and the side panel (setup info and legend), then the tooltip and the drop
+     overlay.  Scripts, in order: wfsgeom.js (geometry of a setup), wfsfield.js (driving functions, field, WebGL),
+     viewer.js (the page), osc.js and link.js (the link to Pd through bridge.py; optional). -->
 <header>
   <h1>WFS setup viewer</h1>
   <label class="button">Open JSON…<input id="file" type="file" accept=".json,application/json" multiple hidden></label>
@@ -17,7 +21,6 @@
     <span id="linkstat"></span>
   </span>
   <label><input id="labels" type="checkbox" checked> labels</label>
-  <label><input id="showch" type="checkbox"> channels</label>
   <label><input id="hull" type="checkbox" checked> hull</label>
   <label title="show the simulated sound field instead of the map (top view, 3D views)"><input id="field" type="checkbox" checked> sound field</label>
   <label title="side panel: setup info and legend"><input id="info" type="checkbox" checked> info</label>

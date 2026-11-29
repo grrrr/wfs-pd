@@ -102,11 +102,14 @@
   }
 
   // ---------------------------------------------------------------- outgoing (hooks of the field view)
-  const mine = (f) => f === link.entry && link.ws && link.ws.readyState === 1;
+  // While connected, what the user does to the sources of the shown setup goes to Pd, whether or not Pd has
+  // announced a setup or sources yet (the source numbers are Pd's).
+  const mine = () => link.ws && link.ws.readyState === 1;
   function flush() {
     link.timer = 0;
+    const f = link.pendingIn;
     for (const i of link.pending) {
-      const q = link.sources[i];
+      const q = f && f.sources[i];
       if (q) send(`/wfs/src/${i}/pos`, q.pos);
     }
     link.pending.clear();
@@ -115,6 +118,7 @@
   V.hooks.pos = (f, ids) => {
     if (!mine(f)) return;
     ids.forEach((i) => link.pending.add(i));
+    link.pendingIn = f;
     if (!link.timer) link.timer = setTimeout(flush, 1000 / PER_SECOND);
   };
   V.hooks.release = (f, ids) => {

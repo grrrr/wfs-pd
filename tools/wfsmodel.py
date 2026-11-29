@@ -86,6 +86,7 @@ class Speaker:
     pan: float = 0.0   # subwoofers: direction-dependent weighting b (0 = all equal), see sub_weight()
     ref: tuple = (0.0, 0.0, 0.0)  # subwoofers: the reference point (for the source direction)
     grp: tuple = ()    # subwoofers: the unit directions ref -> sub of all subs (for the normalisation)
+    dly: float = 0.0   # array speakers: latency compensation [ms] (the setup's `dly`), added to the delay
 
 
 @dataclass
@@ -127,6 +128,14 @@ class Source:
     focuswidth: float = 180.0     # full opening angle of focused source [deg]
     on: int = 1
     sigma: int = 1                # internal state (hysteresis)
+    dirpat: float = 1.0           # directivity a of D = a + (1 - a) cos theta: 1 omni, .5 cardioid, .25 hypercardioid, 0 figure 8
+    dirfacing: tuple = (0.0, 1.0, 0.0)  # unit vector the source faces (message dirfacing az el: 0 = +y, counter-clockwise)
+
+
+def facing_vector(az: float, el: float = 0.0) -> tuple:
+    """Unit vector of `dirfacing az el` (degrees; az 0 = +y, positive towards -x)."""
+    a, e = math.radians(az), math.radians(el)
+    return (-math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e))
 
 
 def from_setup(S: dict, **overrides) -> tuple:
@@ -148,7 +157,7 @@ def from_setup(S: dict, **overrides) -> tuple:
                             _norm(_sub(sp.pos, kw["ref"])), sp.weight, getattr(sp, "sub", False),
                             getattr(sp, "trim", 0.0), getattr(sp, "dir_a", 1.0),
                             S.get("subpan", 0.0) if getattr(sp, "sub", False) else 0.0, tuple(ref),
-                            grp if getattr(sp, "sub", False) else ()))
+                            grp if getattr(sp, "sub", False) else (), getattr(sp, "dly", 0.0)))
     return Globals(**kw), spks
 
 
@@ -323,14 +332,16 @@ def crossover_sections(f: float, sr: float, high: bool) -> list:
     return [sec, list(sec)]
 
 
-def tap(p: list, sp: Speaker) -> tuple:
-    """(delay_ms, gain) for one tap, mirroring the [expr]s in [pd calc] of wfs.mcvoice~."""
+def tap(p: list, sp: Speaker, dirv: tuple | None = None) -> tuple:
+    """(delay_ms, gain) for one tap, mirroring the [expr]s in [pd calc] of wfs.mcvoice~.  dirv = (a, fx, fy, fz): the
+    source's directivity a + (1 - a) cos theta around its facing direction (theta: facing vs source -> speaker); not
+    for plane waves or subs."""
     if sp.sub:
         return sub_tap(p, sp)
     sig, X, Y, Z, G, FX, FY, FZ, FC, FS, K, D0, dim, rmin = p[:14]
     x0, y0, z0, nx, ny, nz, w, r2 = sp.x, sp.y, sp.z, sp.nx, sp.ny, sp.nz, sp.w, sp.r2
     if sig == 0:  # plane wave: X,Y,Z = propagation direction
-        delay = D0 + K * (X * x0 + Y * y0 + Z * z0)
+        delay = D0 + K * (X * x0 + Y * y0 + Z * z0) + sp.dly
         c = max(X * nx + Y * ny + Z * nz, 0.0)
         gain = G * w * c * (1.0 if dim else math.sqrt(r2))
         return delay, gain
@@ -353,7 +364,10 @@ def tap(p: list, sp: Speaker) -> tuple:
     if sig < 0:
         cf = ((X - x0) * FX + (Y - y0) * FY + (Z - z0) * FZ) / max(r, 1e-6)
         wf = min(max((cf - FC) / FS, 0.0), 1.0)
-    return delay, G * w * ceff * phi * wf
+    if dirv is not None:
+        a, fx, fy, fz = dirv
+        wf *= a + (1.0 - a) * ((x0 - X) * fx + (y0 - Y) * fy + (z0 - Z) * fz) / max(r, 1e-6)
+    return delay + sp.dly, G * w * ceff * phi * wf
 
 
 # ---------------------------------------------------------------- prefilter

@@ -20,7 +20,7 @@ if (process.argv.length <= 2) {
   const extra = path.join(tmp, "cov-subs.json");
   fs.writeFileSync(extra, JSON.stringify({"name": "cov-subs", "arrays": [
         {"type": "circle", "n": 24, "radius": 1.5},
-        {"type": "points", "role": "sub", "directivity": "supercardioid", "facing": -45, "delay": 1.5, "gain": -2,
+        {"type": "points", "role": "sub", "directivity": "supercardioid", "facing": -45, "latency": 1.5, "gain": -2,
          "positions": [[2, 2, 0], [-2, 2, 0], [-2, -2, 0.3], [2, -2, 0]]},
         {"type": "points", "role": "sub", "directivity": 0.3, "positions": [[0, 2.5, 0], [0, -2.5, 0]],
          "normals": [[0, -1, 0], [0, -1, 0]]},

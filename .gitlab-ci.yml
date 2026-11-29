@@ -69,6 +69,7 @@ pd-tests:
     - python3 tests/scalabletest.py modules8 wfs; python3 tests/scalabletest.py modules8 wfs pd
     - python3 tests/iotest.py
     - python3 tests/setuptest.py
+    - python3 tests/viewerlinktest.py
     - for s in ring16 modules8 dome3d; do WFS_JSON=1 python3 tests/scalabletest.py $s; done
     - for s in ring16 irregular modules8 dome3d; do python3 tests/dyntest.py $s; python3 tests/dyntest.py $s pd; done
   artifacts:

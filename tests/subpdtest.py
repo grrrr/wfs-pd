@@ -65,8 +65,10 @@ def compare(S, ref, x, srckw, first=0, ss=None):
     whole-block latency (ss: an optional sweet spot)."""
     g, spks = M.from_setup(S)
     spks = spks[first:first + x.shape[1]]
-    p = M.source_params(g, M.Source(**srckw))
-    taps = [(d, a * M.sweet_window(p, sp, ss)) for (d, a), sp in ((M.tap(p, sp), sp) for sp in spks)]
+    src = M.Source(**srckw)
+    p = M.source_params(g, src)
+    dirv = None if src.dirpat == 1.0 else (src.dirpat, *src.dirfacing)  # a directional source (array speakers only)
+    taps = [(d, a * M.sweet_window(p, sp, ss)) for (d, a), sp in ((M.tap(p, sp, dirv), sp) for sp in spks)]
     gmax = {b: max([abs(t[1]) for t, sp in zip(taps, spks) if sp.sub == b] or [1e-12]) for b in (False, True)}
     R = np.fft.rfft(ref)
     f = np.fft.rfftfreq(len(ref), 1 / SR)

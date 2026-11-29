@@ -54,6 +54,8 @@ class Spk:
         self.array = array
         self.sub = False              # subwoofer (an array with "role": "sub")
         self.trim = 0.0               # subwoofer delay trim [ms]
+        self.latency = 0.0            # array speaker: measured latency of its own chain [ms] ("latency" of its array)
+        self.dly = 0.0                # array speaker: delay offset [ms] = slowest latency - own (aligns all speakers)
         self.dir_a = 1.0              # subwoofer directivity a + (1 - a) cos(theta) around the normal (1: omni)
         self.facing = None            # subwoofer: "facing" azimuth as a vector (else the normal / towards ref)
         self.dcomp = 1.0              # subwoofer: 1 / directivity towards ref (folded into the weight)
@@ -263,12 +265,20 @@ def build_setup(spec: dict) -> dict:
                 sp.channel = ch + i
         ch = max(sp.channel for sp in s) + 1
         spks += s
+        if "delay" in a:
+            raise ValueError(f"array {k}: \"delay\" was renamed \"latency\" (the speakers' own latency)")
+        if a.get("latency") is not None:
+            lt = a["latency"]  # measured latency [ms] of the array's speakers (subs too): a number, or one per speaker
+            if isinstance(lt, list) and len(lt) != len(s):
+                raise ValueError(f"array {k}: latency has {len(lt)} values for {len(s)} speakers")
+            for i, sp in enumerate(s):
+                sp.latency = float(lt[i] if isinstance(lt, list) else lt)
         if a.get("role", "array") == "sub":
             # subwoofers: not part of the WFS geometry (spacing, weights, normals, hull), see sub_tap in
             # wfsmodel.py; they count for the latency
             fc = a.get("facing")
             for sp in s:
-                sp.sub, sp.trim = True, float(a.get("delay", 0.0))
+                sp.sub = True
                 sp.dir_a = directivity_a(a.get("directivity", "omni"))
                 if fc is not None:
                     f = math.radians(float(fc))
@@ -387,13 +397,21 @@ def build_setup(spec: dict) -> dict:
     else:
         rmin = float(rmin)
     maxdist = float(spec.get("max_source_distance", 100.0))
+    # measured speaker latencies: every speaker is delayed to the slowest one (dly >= 0, d0 is unchanged); a
+    # sub gets it as its delay trim
+    lmax = max((sp.latency for sp in spks), default=0.0)
+    for sp in spks:
+        sp.dly = lmax - sp.latency
+        if sp.sub:
+            sp.trim, sp.dly = sp.dly, 0.0
+    maxdly = max([sp.dly for sp in spks] + [sp.trim for sp in spks if sp.sub], default=0.0)
     return {
         "name": spec.get("name", "wfs"),
         "spk": spks, "contours": contours, "planes": planes,
         "c": c, "ref": ref, "dim": 1 if dim3 else 0, "d0": float(lat), "rmin": rmin,
         "pf": (pftype, flo, round(fhi, 1)), "hyst": float(spec.get("hysteresis", 0.2)),
         "fsoft": float(spec.get("focus_softness", 0.1)), "spacing": med_sp,
-        "maxdelay": int(math.ceil(float(lat) + K * maxdist)),
+        "maxdelay": int(math.ceil(float(lat) + K * maxdist + maxdly)),
         # sub crossover [Hz]: Linkwitz-Riley 4th order (wfsmodel.crossover_sections); 0 without subs
         "xover": float(spec.get("crossover", {}).get("freq", 120.0)) if subs else 0.0,
         # direction-dependent sub weights b (wfsmodel.sub_weight), 0..1
@@ -424,6 +442,9 @@ def config_messages(S: dict) -> list[str]:
     for i, sp in enumerate(S["spk"]):  # subwoofers: index and delay trim [ms]
         if sp.sub:
             m.append(f"sub {i} {fmt(sp.trim)}")
+    for i, sp in enumerate(S["spk"]):  # array speakers: latency compensation [ms] (only where nonzero)
+        if not sp.sub and sp.dly:
+            m.append(f"dly {i} {fmt(sp.dly)}")
     # ... and the unit direction ref -> sub of every sub, not tied to an index (spkrange keeps them all): the
     # normalisation of the direction-dependent weights sums over all subs (wfsmodel.sub_weight)
     if S["subpan"]:
