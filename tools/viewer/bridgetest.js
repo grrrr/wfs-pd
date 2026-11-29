@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // End-to-end test of tools/viewer/bridge.py: OSC over UDP <-> WebSocket, setup push, origin check, static files.
-//   node tools/viewer/bridgetest.js        (python: $PY, default python3; needs node >= 22 for the WebSocket client)
+//   node tools/viewer/bridgetest.js        (python: $PY, default python3; node >= 22 has the WebSocket client, node 20.10+ needs --experimental-websocket)
 "use strict";
 const { spawn } = require("child_process");
 const dgram = require("dgram");
@@ -29,6 +29,8 @@ function rawHttp(request) { // one request on a plain socket, the whole response
     setTimeout(() => s.destroy(), 1000);
   });
 }
+
+if (typeof WebSocket === "undefined") { console.log("FAIL bridge: no WebSocket client (node 20: node --experimental-websocket)"); process.exit(1); }
 
 function client() { // a viewer: collects the frames it gets
   const c = { texts: [], bins: [] };
