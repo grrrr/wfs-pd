@@ -448,3 +448,15 @@ trixie's arm64 build.
      so the setups' defaults are not frozen by a resend. The crossover's group delay (0.3 ms at 1.5 kHz) is not compensated for
      the subs: 0.04 dB at 100 Hz. Possible refinement: in window mode the prefilter's upper corner could follow the high band's
      higher aliasing frequency.
+15. **Preview mode** (planned): audition a piece without the speaker system, as a separate renderer behind the same source
+    protocol (`src <i> pos …`), so a piece plays unchanged on the WFS engine, in a preview or on a discrete layout.
+    - *Binaural (HRTF) with a probe*, first: a listener (position and head orientation) that can be moved around the
+      listening area. Per source and speaker the driving function already gives delay and gain (`wfsmodel.py`,
+      `wfsfield.js`); the preview adds the direction speaker → head and convolves each speaker signal with the HRTF for that
+      direction (SOFA data; check the licence before bundling a set), summed over all speakers. At 256 speakers that is 256
+      short convolutions per source (`partconv~` in Pd, a worker in the viewer). The probe can also show the local error and
+      aliasing frequency at the listener. First step: the viewer, where the model exists.
+    - *Discrete multichannel* layouts (5.1, 7.1.4, ...): a speaker table plus a panner (VBAP, item 9; the hybrid's VBAP
+      already finds the pair around a point, triplets extend it).
+    - *Ambisonics* (item 10): encode per source, decode to a layout or binaurally (rotatable with the probe's head
+      orientation); the decoder is a setup-dependent matrix, kept in its own abstraction.
