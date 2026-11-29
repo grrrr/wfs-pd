@@ -1,0 +1,90 @@
+{
+ "name": "line128",
+ "comment": "front line of 64 speakers at 11 cm (8 modules of 8, 7.04 m) and a second row directly above it, shifted by half a spacing: 5.5 cm effective spacing in 2.5D, 128 drivers",
+ "c": 343,
+ "dim": "2.5D",
+ "taper": 0.4,
+ "arrays": [
+  {
+   "type": "modules",
+   "n": 8,
+   "spacing": 0.11,
+   "placements": [
+    {
+     "center": [
+      -3.08,
+      2.5,
+      0
+     ],
+     "facing": 180
+    },
+    {
+     "center": [
+      -2.2,
+      2.5,
+      0
+     ],
+     "facing": 180
+    },
+    {
+     "center": [
+      -1.32,
+      2.5,
+      0
+     ],
+     "facing": 180
+    },
+    {
+     "center": [
+      -0.44,
+      2.5,
+      0
+     ],
+     "facing": 180
+    },
+    {
+     "center": [
+      0.44,
+      2.5,
+      0
+     ],
+     "facing": 180
+    },
+    {
+     "center": [
+      1.32,
+      2.5,
+      0
+     ],
+     "facing": 180
+    },
+    {
+     "center": [
+      2.2,
+      2.5,
+      0
+     ],
+     "facing": 180
+    },
+    {
+     "center": [
+      3.08,
+      2.5,
+      0
+     ],
+     "facing": 180
+    }
+   ],
+   "rows": [
+    {
+     "z": 0.0,
+     "shift": 0.0
+    },
+    {
+     "z": 0.1,
+     "shift": 0.055
+    }
+   ]
+  }
+ ]
+}

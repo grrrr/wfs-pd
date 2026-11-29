@@ -1,0 +1,13 @@
+{
+ "name": "gameoflife",
+ "comment": "WFSCollider's Game of Life system: 192 speakers on a 10 x 10 m square, 48 per side, 2 m gap at each corner (so each side spans 8 m, 17 cm spacing). Layout from a description; check against the real channel table.",
+ "c": 343,
+ "dim": "2.5D",
+ "taper": 0.4,
+ "arrays": [
+  {"type": "line", "n": 48, "start": [-4, -5], "end": [4, -5]},
+  {"type": "line", "n": 48, "start": [5, -4], "end": [5, 4]},
+  {"type": "line", "n": 48, "start": [4, 5], "end": [-4, 5]},
+  {"type": "line", "n": 48, "start": [-5, 4], "end": [-5, -4]}
+ ]
+}
