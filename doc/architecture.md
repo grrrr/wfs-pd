@@ -380,6 +380,18 @@ trixie's arm64 build.
    reflection point must lie on the finite wall). Moving sources move their images; a dip-and-jump
    when an image appears or disappears. Late reverberation as a few decorrelated plane waves. CPU:
    each image source costs as much as a source (M taps), so this is where item 8 helps most.
+   - *Frequency-dependent absorption*: each boundary carries absorption coefficients per octave band (63 Hz ... 8 kHz,
+     e.g. `"absorption": [0.1, 0.1, 0.15, 0.2, 0.3, 0.4]` or a named material), turned into the reflection filter of
+     its image sources: the pressure reflection factor sqrt(1 - alpha) per band, realised as a short minimum-phase
+     filter (a few biquads or a shelving pair) per image; for order n the product of the walls' filters. Air absorption
+     is already there (`damp`) and can be added per path length.
+   - *Diffuse scattering*: a scattering coefficient s per band and boundary splits the reflected energy into a specular
+     part (1 - s) and a diffuse part s. The specular part stays an image source. Options for the diffuse part: (a) leave
+     it to the late reverberation (a decorrelated tail whose onset and density follow from the room, fed with the
+     scattered energy); (b) a few diffuse early reflections as decorrelated sources distributed over the wall (a feedback
+     delay network or velvet-noise taps on the wall's image direction); (c) radiosity / ray-traced energy
+     histogram offline, turned into a per-band decay and an early-reflection list. Recommendation: (a) with the energy
+     bookkeeping of (c) for the tail's per-band decay; (b) only if the early scatter is audible.
 14. **Hybrid: local WFS in the high band** (the idea of OPSI, Wittek / IRT, with the timing of WFS). Above the
    aliasing frequency plain WFS of the whole array gives coloration and an unsharp image, and the sweet-spot
    selection (item 8) over the whole band costs the low frequencies. So the selection applies to the high band
