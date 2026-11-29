@@ -472,3 +472,17 @@ trixie's arm64 build.
       already finds the pair around a point, triplets extend it).
     - *Ambisonics* (item 10): encode per source, decode to a layout or binaurally (rotatable with the probe's head
       orientation); the decoder is a setup-dependent matrix, kept in its own abstraction.
+16. **Compensating the loudspeakers' frequency-dependent directivity** (planned): real drivers lose high frequencies off axis
+    (duller at the side). For a virtual source, the wave leaves speaker i along its ray, at the angle φ_i to the speaker's
+    normal (normal and focused sources, plane waves: from the geometry). With a directivity model D(f, φ) the loss can be
+    pre-compensated per speaker and source, within limits.
+    - *Model*: a piston from the driver radius (4FE32: about 3 cm), D = 2 J1(ka sin φ) / (ka sin φ), later measured
+      curves per angle and band in the setup file (as `directivity` for subs).
+    - *Pd*: no filter per source × speaker (M × N): a two-band shelf through the existing second `tapmatrix~` (the hybrid's
+      high-band row per source): low band gain gL, high band gain gH = 1 / D_high(φ), capped (about +6 to +9 dB, driver load,
+      noise); split at 2-4 kHz. Computed per source update next to `[pd hy]`. Combined with the hybrid it needs a third row or
+      a merged weight.
+    - *Limits*: right only along the ray, so a compromise for the sweet spot and its surroundings (the angle changes quickly
+      for near and focused sources); the boost also hits what is already aliased.
+    - *Order*: first in `wfsmodel.py` and the viewer (field and error maps show the effect; the viewer already radiates
+      speakers as cardioid or piston), then Pd.
