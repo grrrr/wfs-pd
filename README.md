@@ -53,13 +53,13 @@ mapping).
 | `lib/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; per source: `wfs.config` (configuration store), `wfs.src~` (source state, crossover, prefilter, air damping), `wfs.xover~` (subwoofer crossover), `wfs.prefilter~` + `wfs.pfsection`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
 | `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`), the reference for `wfs.setup`; stdlib only |
-| `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js`; `wfsfield.js` ports the driving functions of `wfsmodel.py` (sound-field view), checked by `fieldtest.js` |
+| `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js`; `wfsfield.js` ports the driving functions of `wfsmodel.py` (sound-field view), checked by `fieldtest.js`; `bridge.py`, `osc.js`, `link.js`: link to a running Pd patch over OSC ([doc/viewer-link.md](doc/viewer-link.md)) |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only), also the spatial-aliasing ray model and the sweet-spot selection (roadmap item 8) |
 | `tools/aliasing.py` | aliasing frequency of a setup at ref, in the listening area and in a sweet spot, with and without the sweet-spot selection, and the number of active taps |
 | `tools/pdpatch.py`, `tools/pdedit.py` | patch writer for the tests; small structural editor for the hand-made patches |
 | `setups/` | JSON setups (the `.wfs.txt` are generated, not in git): ring, room (4 joined walls), irregular with gap and wing, 8×8 module octagon, stacked half-shifted modules, 3D dome |
 | `tests/` | `aliasingtest.py`: the aliasing model and the sweet-spot window (no Pd); `subtest.py`: subwoofers - crossover, alignment and level at ref (no Pd); `hybridtest.py`: the hybrid, local WFS in the high band (no Pd); `subpdtest.py`: the subwoofers in Pd against the model; `damptest.py`: air damping against the model; `timetest.py`: time course of moving sources (ramps, dips, hysteresis); Pd batch tests vs. the model (all source types), engine rebuild test (also multi-core, `spkrange`), moving-source click test, I/O mapping test, JSON loader test, benchmarks |
-| `doc/` | [architecture](doc/architecture.md), [protocol](doc/protocol.md), [setup format](doc/setup-format.md), [viewer link](doc/viewer-link.md) (planned), [CPU and memory estimator](doc/performance.md) |
+| `doc/` | [architecture](doc/architecture.md), [protocol](doc/protocol.md), [setup format](doc/setup-format.md), [viewer link](doc/viewer-link.md), [CPU and memory estimator](doc/performance.md) |
 
 The patches `wfs~.pd`, `wfs~-help.pd` and those in `lib/` are maintained by hand. They are
 structurally static: all setup-dependent data arrives at run time, and the engines rebuild their DSP by

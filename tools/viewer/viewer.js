@@ -45,6 +45,7 @@
     const k = files.findIndex((f) => f.name === entry.name);
     if (k >= 0) files[k] = entry; else files.push(entry);
     select(k >= 0 ? k : files.length - 1);
+    return entry;
   }
 
   function loadFiles(list) {
@@ -201,6 +202,7 @@
     box.insertBefore(svg, box.firstChild); // under the controls and the readout, which a redraw keeps
     // bounds: speakers and ref (orbit: a sphere around them, so rotating doesn't rescale)
     const pts = S.spk.map((s) => s.pos).concat([S.ref]);
+    if (v.field && f.sources) f.sources.forEach((q) => { if (q) pts.push(q.pos); }); // (the field view also shows the sources)
     let u0, u1, v0, v1;
     if (v.orbit) {
       const c = [0, 1, 2].map((k) => 0.5 * (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))));
@@ -358,10 +360,14 @@
 
   // the canvas behind the svg of the field view, sized to the box; m: mapping of drawView
   function fieldCanvas(box, svg, f, m) {
-    if (!f.src) { // first view of a setup: start below the aliasing frequency
-      f.src = defaultSource(f.S);
+    // f.sources: the sources by number (a live link fills them, see link.js), f.sel the one the field shows
+    if (!f.sources) f.sources = [];
+    if (!f.sources.some(Boolean)) f.sources[0] = defaultSource(f.S);
+    if (!f.sources[f.sel]) f.sel = f.sources.findIndex(Boolean);
+    f.src = f.sources[f.sel];
+    if (!f.selset) f.selset = new Set();
+    if (f.freq === undefined) // first view of a setup: start below the aliasing frequency
       f.freq = Math.max(50, Math.min(1000, Math.round(0.6 * f.S.c / (2 * f.S.spacing) / 10) * 10));
-    }
     fld.f = f.freq;
     if (!f.slice || f.slice.plane !== fld.plane) f.slice = { plane: fld.plane, off: f.S.ref[WFSField.SLICES[fld.plane].n] };
     if (!fld.canvas && !fld.err) {
@@ -430,7 +436,10 @@
     const { f, m } = V, S = f.S;
     // world rectangle of the box (inverse of X/Y in drawView)
     const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
+    // (a muted source keeps its position: its field is shown all the same)
+    const on = f.src.on; f.src.on = 1;
     const params = WFSField.sourceParams(S, f.src), ss = sweetSpot(f), hy = hybridSpec(f);
+    f.src.on = on;
     fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
       mode: fld.mode, mid: cssColor("--bg"), ss, hy });
     fld.gl.draw(fld.phase || 0);
@@ -499,7 +508,6 @@
       const u = m.cu + (e.clientX - r.left - m.W / 2) / m.sc, w = m.cv + (m.H / 2 + 7 - (e.clientY - r.top)) / m.sc;
       return [0, 1, 2].map((k) => sl.origin[k] + u * sl.U[k] + w * sl.V[k]);
     };
-    const moved = (x) => { const q = f.src.pos.slice(); q[d.u] = x[d.u]; q[d.v] = x[d.v]; return q; };
     if (!f.sweet) f.sweet = S.ref.slice(); // the sweet spot starts at ref
     const mk = el("g", {}, svg);
     const place = () => {
@@ -517,13 +525,30 @@
         el("circle", { cx: x0, cy: y0, r: fld.hr * m.sc, class: "sweet hf" }, mk);
         el("circle", { cx: x0, cy: y0, r: (fld.hr + fld.sm) * m.sc, class: "sweet hf margin" }, mk);
       }
-      const [sx, sy] = v.map(f.src.pos), [rx, ry] = v.map(S.ref);
-      const [x, y] = [X(sx), Y(sy)];
-      if (fld.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
-        const dx = X(rx) - x, dy = Y(ry) - y, l = Math.hypot(dx, dy) || 1;
-        el("path", { d: `M${x},${y}l${(dx / l) * 30},${(dy / l) * 30}`, class: "srcdir" }, mk);
-      }
-      el("circle", { cx: x, cy: y, r: 6, class: "src" }, mk);
+      // the sources: the one the field shows is filled, selected ones have a ring; numbers when there are several
+      const [rx, ry] = v.map(S.ref), several = f.sources.filter(Boolean).length > 1;
+      f.sources.forEach((q, i) => {
+        if (!q) return;
+        const [sx, sy] = v.map(q.pos), [x, y] = [X(sx), Y(sy)];
+        if (q.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
+          const dx = X(rx) - x, dy = Y(ry) - y, l = Math.hypot(dx, dy) || 1;
+          el("path", { d: `M${x},${y}l${(dx / l) * 30},${(dy / l) * 30}`, class: "srcdir" }, mk);
+        }
+        el("circle", { cx: x, cy: y, r: 6, class: "src" + (i === f.sel ? " main" : "") + (f.selset.has(i) ? " picked" : "") +
+          (q.on === 0 ? " muted" : "") }, mk);
+        if (several) txt(`${i}`, x + 9, y + 4, "srcn", mk);
+      });
+    };
+    // the source marker nearest to the pointer (within 14 px), or -1
+    const pick = (e) => {
+      const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+      let best = -1, bd = 14 * 14;
+      f.sources.forEach((q, i) => {
+        if (!q) return;
+        const [sx, sy] = v.map(q.pos), dd = (X(sx) - px) ** 2 + (Y(sy) - py) ** 2;
+        if (dd < bd) { bd = dd; best = i; }
+      });
+      return best;
     };
     place();
     // the controls and the readout are made once per view box; a redraw of the view alone (zoom) keeps them,
@@ -533,7 +558,7 @@
       V.info = box.querySelector(".fieldinfo");
       V.cb = box.querySelector(".cbar"); // (the bar is redrawn by fieldUpdate)
     } else fieldControls(box, f, d);
-    fieldPointer(box, svg, f, d, world, moved);
+    fieldPointer(box, svg, f, d, world, pick);
     fieldStart();
   }
 
@@ -556,6 +581,7 @@
     const nz = S.spk.map((q) => q.pos[d.n]).concat([S.ref[d.n]]);
     const pad = Math.max(0.5, 0.25 * (Math.max(...nz) - Math.min(...nz)));
     const offLabel = () => `${"xyz"[d.n]} = ${fx(f.slice.off, 2)} m`;
+    fld.type = f.src.type; // the type is the selected source's
     ctl.innerHTML = `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
       `<input data-k="f" type="range" min="0" max="1000" title="frequency" value="${Math.round(1000 * Math.log(fld.f / 50) / Math.log(100))}">` +
       `<span class="fval">${Math.round(fld.f)} Hz</span>` +
@@ -604,7 +630,7 @@
       else if (k === "hf") { fld.hf = 200 * 50 ** (e.target.value / 1000); ctl.querySelector(".hfval").textContent = `≥ ${Math.round(fld.hf)} Hz`; }
       else if (k === "hm") { fld.hm = +e.target.value; place(); }
       else if (k === "hr") { fld.hr = e.target.value / 100; ctl.querySelector(".hrval").textContent = `r ${fx(fld.hr, 2)} m`; place(); }
-      else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; place(); } }
+      else { fld[k] = +e.target.value; if (k === "type") { f.src.type = fld.type; hooks.prop && hooks.prop(f, f.sel, "type", fld.type); place(); } }
       enable();
       fieldStart();
     });
@@ -624,22 +650,49 @@
     V.cb = document.createElement("div");
     V.cb.className = "cbar";
     box.appendChild(V.cb);
-    f.src.type = fld.type;
   }
 
   // dragging the source / the sweet spot, and the readout under the pointer: bound to each new svg
-  function fieldPointer(box, svg, f, d, world, moved) {
+  function fieldPointer(box, svg, f, d, world, pick) {
     const V = fld.view, place = () => box.ov.place();
-    let drag = false;
-    // a drag moves the source or (sweet spot on, "drag: sweet spot", xy plane) the sweet-spot centre
+    let drag = false, grabbed = null; // grabbed: {ids, x0 (pointer), main, org: starting positions, hit}
+    const sweetDrag = () => (fld.sweet || fld.hy) && fld.drag === 1 && fld.plane === 0;
+    // select a source: the field shows it, the type menu follows
+    const choose = (i) => {
+      f.sel = i; f.src = f.sources[i]; fld.type = f.src.type;
+      const t = box.querySelector('[data-k="type"]');
+      if (t) t.value = fld.type;
+    };
+    // a drag moves the picked sources (all selected ones if the pointer is on one of them; else the shown one,
+    // to the pointer) or (sweet spot on, "drag: sweet spot", xy plane) the sweet-spot centre
     const dragTo = (x) => {
-      if ((fld.sweet || fld.hy) && fld.drag === 1 && fld.plane === 0) { f.sweet = [x[0], x[1], f.sweet[2]]; }
-      else f.src.pos = moved(x);
+      if (!grabbed) { f.sweet = [x[0], x[1], f.sweet[2]]; place(); return; }
+      const g = grabbed, o = g.org[g.main];
+      const to = g.hit ? [o[d.u] + x[d.u] - g.x0[d.u], o[d.v] + x[d.v] - g.x0[d.v]] : [x[d.u], x[d.v]];
+      const du = to[0] - o[d.u], dv = to[1] - o[d.v];
+      g.ids.forEach((i) => { const q = f.sources[i].pos.slice(); q[d.u] = g.org[i][d.u] + du; q[d.v] = g.org[i][d.v] + dv; f.sources[i].pos = q; });
+      hooks.pos && hooks.pos(f, g.ids);
       place();
     };
     svg.addEventListener("pointerdown", (e) => {
+      const x = world(e);
+      if (sweetDrag()) { drag = true; grabbed = null; svg.setPointerCapture(e.pointerId); dragTo(x); fieldUpdate(); return; }
+      const hit = pick(e);
+      if (hit >= 0 && e.shiftKey) { // shift-click: add to / remove from the selection (moved together)
+        if (f.selset.has(hit)) f.selset.delete(hit); else { f.selset.add(f.selset.size ? hit : f.sel); f.selset.add(hit); }
+        place();
+        return;
+      }
+      const main = hit >= 0 ? hit : f.sel;
+      if (hit >= 0 && !f.selset.has(hit)) f.selset = new Set([hit]);
+      if (hit < 0 && !f.selset.has(main)) f.selset = new Set();
+      const ids = f.selset.size > 1 && f.selset.has(main) ? [...f.selset] : [main];
+      if (hit >= 0) choose(hit);
+      grabbed = { ids, main, hit: hit >= 0, x0: x, org: {} };
+      ids.forEach((i) => { grabbed.org[i] = f.sources[i].pos.slice(); });
       drag = true; svg.setPointerCapture(e.pointerId);
-      dragTo(world(e)); fieldUpdate();
+      hooks.grab && hooks.grab(f, ids);
+      dragTo(x); fieldUpdate();
     });
     svg.addEventListener("pointermove", (e) => {
       const x = world(e);
@@ -649,7 +702,12 @@
         (isFinite(q.fal) ? `, aliasing ${Math.round(q.fal)} Hz` : "");
       fieldUpdate();
     });
-    svg.addEventListener("pointerup", () => { drag = false; });
+    const end = () => {
+      if (drag && grabbed && hooks.release) hooks.release(f, grabbed.ids);
+      drag = false; grabbed = null;
+    };
+    svg.addEventListener("pointerup", end);
+    svg.addEventListener("pointercancel", end);
     svg.addEventListener("pointerleave", () => { V.probe = null; });
   }
 
@@ -825,5 +883,25 @@
   addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 100); });
   render();
 
-  window.WFSViewer = { load };
+  // for link.js (the connection to a Pd patch): the shown setup, a redraw of the sources and the field after they
+  // changed (coalesced to one per frame), and hooks the field view calls when the user moves or changes a source
+  const hooks = {};
+  let rr = 0;
+  function refreshSources(f) {
+    if (rr) return;
+    rr = requestAnimationFrame(() => {
+      rr = 0;
+      const V = fld.view;
+      if (V && V.f === f && V.box.isConnected && V.box.ov) {
+        if (!f.sources[f.sel]) f.sel = f.sources.findIndex(Boolean);
+        f.src = f.sources[f.sel];
+        if (!f.src) return;
+        const t = V.box.querySelector('[data-k="type"]'); // the type menu shows the selected source's type
+        if (t && fld.type !== f.src.type) { fld.type = f.src.type; t.value = fld.type; }
+        V.box.ov.place(); fieldUpdate();
+      }
+    });
+  }
+
+  window.WFSViewer = { load, current: () => files[cur], refresh: refreshSources, render, hooks };
 })();

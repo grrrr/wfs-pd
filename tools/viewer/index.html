@@ -12,6 +12,10 @@
   <label class="button">Open JSON…<input id="file" type="file" accept=".json,application/json" multiple hidden></label>
   <nav id="tabs"></nav>
   <span class="spacer"></span>
+  <span id="link" title="connection to a Pd patch through tools/viewer/bridge.py (doc/viewer-link.md)">
+    <input id="linkurl" type="text" size="22" spellcheck="false"><button id="linkbtn" type="button">connect</button>
+    <span id="linkstat"></span>
+  </span>
   <label><input id="labels" type="checkbox" checked> labels</label>
   <label><input id="showch" type="checkbox"> channels</label>
   <label><input id="hull" type="checkbox" checked> hull</label>
@@ -32,5 +36,7 @@
 <script src="wfsgeom.js"></script>
 <script src="wfsfield.js"></script>
 <script src="viewer.js"></script>
+<script src="osc.js"></script>
+<script src="link.js"></script>
 </body>
 </html>

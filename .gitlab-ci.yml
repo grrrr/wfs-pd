@@ -39,6 +39,8 @@ generated-files:
     - python3 tools/wfsgen.py config setups/*.json -o build/setups     # every setup must generate
     - node tools/viewer/geomtest.js  # the viewer's JS port of the geometry
     - node tools/viewer/fieldtest.js  # ... and of the driving functions (tools/wfsmodel.py)
+    - node tools/viewer/osctest.js  # OSC of the viewer link
+    - node tools/viewer/bridgetest.js  # the bridge between Pd (OSC/UDP) and the viewer (WebSocket)
     - python3 tests/aliasingtest.py  # the aliasing ray model and the sweet-spot window (no Pd)
     - python3 tests/subtest.py  # subwoofers: crossover, alignment and level at ref (no Pd)
     - python3 tests/hybridtest.py  # the hybrid (local WFS in the high band): model and its claim (no Pd)

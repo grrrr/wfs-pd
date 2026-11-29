@@ -68,7 +68,11 @@ text.axis { fill: var(--axis); }
 #views .view.tall { grid-row: span 2; }
 .view.field canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .view.field svg { cursor: crosshair; }
-.src { fill: var(--bg); stroke: var(--fg); stroke-width: 2; cursor: move; }
+.src { fill: var(--bg); stroke: var(--fg); stroke-width: 2; cursor: move; opacity: 0.75; }
+.src.main { fill: var(--fg); opacity: 1; }
+.src.picked { stroke: var(--hi); stroke-width: 3; opacity: 1; }
+.src.muted { stroke-dasharray: 2 2; opacity: 0.4; }
+text.srcn { fill: var(--fg); font-weight: 600; pointer-events: none; }
 .srcdir { stroke: var(--fg); stroke-width: 1.5; }
 .sweet { fill: none; stroke: var(--fg); stroke-width: 1.5; pointer-events: none; }
 .sweet.margin { stroke-dasharray: 4 3; stroke-width: 1; }
@@ -99,3 +103,9 @@ text.axis { fill: var(--axis); }
 .cbar .cbticks { position: relative; height: 14px; }
 .cbar .cbticks span { position: absolute; top: 1px; transform: translateX(-50%); white-space: nowrap; }
 .cbar .cbnote { max-width: 220px; text-align: center; font-size: 10px; }
+#link { display: inline-flex; gap: 4px; align-items: center; }
+#link input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; padding: 1px 4px; }
+#link button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 8px; cursor: pointer; }
+#linkstat { color: var(--muted); font-size: 12px; min-width: 6em; }
+#linkstat.ok { color: #2a9d55; }
+#linkstat.err { color: var(--normal); }

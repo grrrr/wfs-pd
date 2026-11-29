@@ -1,7 +1,9 @@
-# Viewer link (planned)
+# Viewer link
 
-Design of the connection between a running Pd patch and the browser viewer (`tools/viewer/`): the viewer shows
-the setup and live source positions, and can move sources. **Not implemented yet.** The WebSocket side is kept
+The connection between a running Pd patch and the browser viewer (`tools/viewer/`): the viewer shows the setup
+and the live source positions, and can move sources. The bridge (`tools/viewer/bridge.py`) and the viewer's side
+(`link.js`, `osc.js`) are implemented; the Pd side (an abstraction that sends and receives these OSC messages)
+is not yet. `tools/viewer/demo_pd.js` stands in for it. The WebSocket side is kept
 tiny on purpose, so that the bridge can be a Python script on a normal OS or any other WebSocket server on an
 embedded system.
 
@@ -48,3 +50,20 @@ A source message of protocol.md becomes an OSC message with the source number in
 * Neither side sends back a value it just received (no echo loops).
 * Pd → viewer position updates are limited to ~30 per second per source, bundled if possible.
 * UDP datagrams are small: nothing large goes through OSC, which is why the setup is passed by path.
+
+## Trying it
+
+```
+python3 tools/viewer/bridge.py                      # --port 8080 (viewer + WebSocket), --listen 9001 (OSC from Pd), --pd 127.0.0.1:9000
+node tools/viewer/demo_pd.js setups/modules8.json   # moves three sources, as a patch would
+```
+
+Open `http://127.0.0.1:8080/?link` (the bridge serves the viewer; `?link` connects at once). A page opened from
+`file://` works too: type the WebSocket address into the field in the header and press *connect*. The setup
+path is relative to the directory the bridge was started in.
+
+In the sound-field view all sources are drawn with their numbers (the one the field shows is filled). Click a
+marker to select it, shift-click to select several; dragging a selected marker moves the whole selection. The
+field shows the selected source only: sources play different signals, so a coherent sum would show interference
+that is not there. Tests: `node tools/viewer/osctest.js` (OSC encoding), `node tools/viewer/bridgetest.js`
+(bridge, UDP and WebSocket).
