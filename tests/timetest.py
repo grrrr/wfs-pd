@@ -60,9 +60,9 @@ def main():
     ev = [
         (["pos 1.5 3.5 0"], "ramp", "small move"),
         (["doppler 0", "pos 0.3 4 0"], "dip", "doppler 0: dip-and-jump"),
-        (["doppler 1", "pos -4 3 0"], "dip", "large jump (delay change > ramp * maxdoppler)"),
-        (["xfade 20", "doppler 0", "pos 0.3 4 0"], "dip40", "xfade 20"),
-        (["xfade 10", "doppler 1", "ramp 40", "pos 1.5 3.5 0"], "ramp40", "ramp 40"),
+        (["xfade 20", "doppler 0", "pos 1.5 3.5 0"], "dip40", "xfade 20"),
+        (["doppler 1", "xfade 10", "pos 0.3 9 0"], "dip", "large jump (delay change > ramp * maxdoppler)"),
+        (["ramp 40", "pos 0.3 4 0"], "ramp40", "ramp 40"),
         (["ramp 20", f"pos {x0} {yo + 0.0} 0"], "ramp?", "to just outside"),
         (["pos %g %g 0" % (x0, ya)], "ramp", "0.1 m inside: stays normal"),
         (["pos %g %g 0" % (x0, yb)], "dip", "0.3 m inside: focused"),
@@ -194,7 +194,8 @@ def main():
               "dip": 2 * state["xfade"], "dip40": 2 * state["xfade"]}[kind]
         if kind.startswith("dip") and both:
             fx /= 2          # half-depth width of the dip = xfade
-        good = bool(sel) and abs(dmin - fx) < 4 and abs(dmax - fx) < 4 and fin < 2e-3
+        tol = max(4.0, 0.3 * fx)   # a dip's half-depth width falls short of xfade when the gains before and after differ
+        good = bool(sel) and abs(dmin - fx) < tol and abs(dmax - fx) < tol and fin < 2e-3
         if kind.startswith("dip"):
             good &= bool(mins) and max(mins) < 0.05
             exp_dip = True

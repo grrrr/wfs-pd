@@ -28,7 +28,7 @@
 #X obj 124 882 f, f 4;
 #X obj 142 562 f, f 4;
 #X obj 186 561 f, f 4;
-#X obj 141 719 expr abs($f3-($f1+$f2*$f4)) > $f5, f 43;
+#X obj 141 719 expr abs($f3-$f1) > $f5 && (abs($f2) > 1e-4 || abs($f4) > 1e-4), f 43;
 #X obj 144 506 t b b b f, f 10;
 #X obj 141 629 t f f f f, f 59;
 #X obj 368 671 tabwrite \$0-dT;
@@ -446,7 +446,7 @@
 #X text 765 13 HOW IT WORKS: one source. On every update pd calc computes the delay and gain of every speaker into \$0-dT and \$0-gT (the targets). The DSP is tapmatrix~ in wfs.mcsystem~ (delay lines \, ramps \, dips): per update this voice sends it one message (row or jump) via s <ns>-tm. The outlet~ is the source signal for it., f 62;
 #X text 765 128 (0) SIGNAL: catch~ <ns>-in-<i> -> wfs.src~ (prefilter \, air damping) -> outlet~ 0 (the array's band) -> clone -do in wfs.mcsystem~ -> tapmatrix~ input i., f 62;
 #X text 765 195 (1) UPDATE: r <ns>-<i>-tap delivers the source state list. t b b b a b fires right to left: get the current delays and gains of the row from tapmatrix~ into \$0-dC \$0-gC and clear the jump flag - the list goes to pd calc (state of the exprs) and its first element sigma to expr $f1 - pd calc loops over all speakers (A) - the decision (B)., f 62;
-#X text 765 310 (A) PER SPEAKER k: pd calc sends the delay first (stored cold) and then the gain. The gain fires t b b b f right to left: keep the gain in f - set the index k: t f f f f sets the write index of dT and gT and reads the current delay dC of speaker k: |d_new - dC| > jump threshold sets the jump flag - write the delay to dT - write the gain to gT., f 62;
+#X text 765 310 (A) PER SPEAKER k: pd calc sends the delay first (stored cold) and then the gain. The gain fires t b b b f right to left: keep the gain in f - set the index k: t f f f f sets the write index of dT and gT and reads the current delay dC of speaker k: |d_new - dC| > jump threshold sets the jump flag (not for a speaker that is silent before and after: gC and the new gain 0) - write the delay to dT - write the gain to gT., f 62;
 #X text 765 425 (B) DECISION after all speakers: 1 = dip-and-jump (jump flag or normal <-> focused: |sigma - sigma_old| > 0.5) - 2 = ramp. Then sigma_old = sigma. The 99 at load and rebuild forces a dip-and-jump for the first position. (An update during a dip is fine: tapmatrix~ only changes the targets after it.), f 62;
 #X text 765 540 (2) RAMP (mode 2): row <i> <ramp> \$0-dT \$0-gT: tapmatrix~ ramps every cell of the row from where it is to the targets (Doppler)., f 62;
 #X text 765 639 (3) DIP-AND-JUMP (mode 1): jump <i> <xfade> \$0-dT \$0-gT: tapmatrix~ fades the row out \, jumps to the new delays at the turning point and fades in., f 62;
@@ -505,6 +505,7 @@
 #X restore 139 1127 pd subrow;
 #X obj 551 311 array define \$0-gH \$3;
 #X obj 128 299 snake~ in 2, f 13;
+#X obj 290 674 tabread \$0-gC;
 #X connect 5 0 6 0;
 #X connect 6 0 70 0;
 #X connect 6 1 77 0;
@@ -547,7 +548,10 @@
 #X connect 30 1 28 0;
 #X connect 30 2 27 0;
 #X connect 30 3 48 1;
+#X connect 30 3 29 3;
 #X connect 31 0 34 0;
+#X connect 31 1 78 0;
+#X connect 78 0 29 1;
 #X connect 31 2 32 1;
 #X connect 31 3 33 1;
 #X connect 34 0 29 0;
