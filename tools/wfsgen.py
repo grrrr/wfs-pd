@@ -95,7 +95,8 @@ def directivity_a(v) -> float:
 def _expand_array(a: dict, idx: int) -> tuple[list, bool, bool]:
     """-> (speakers, is_contour, closed)"""
     t = a.get("type", "points")
-    g = float(a.get("gain", 0.0))
+    g = a.get("gain", 0.0)
+    g = 0.0 if isinstance(g, list) else float(g)  # a list (one per speaker) is applied after the expansion
     if t == "line":
         s, e, n = p3(a["start"]), p3(a["end"]), int(a["n"])
         pts = [add(s, mul(sub(e, s), i / (n - 1))) if n > 1 else s for i in range(n)]
@@ -267,6 +268,11 @@ def build_setup(spec: dict) -> dict:
         spks += s
         if "delay" in a:
             raise ValueError(f"array {k}: \"delay\" was renamed \"latency\" (the speakers' own latency)")
+        if isinstance(a.get("gain"), list):  # trim [dB] per speaker (measured sensitivities)
+            if len(a["gain"]) != len(s):
+                raise ValueError(f"array {k}: gain has {len(a['gain'])} values for {len(s)} speakers")
+            for i, sp in enumerate(s):
+                sp.gain_db = float(a["gain"][i])
         if a.get("latency") is not None:
             lt = a["latency"]  # measured latency [ms] of the array's speakers (subs too): a number, or one per speaker
             if isinstance(lt, list) and len(lt) != len(s):

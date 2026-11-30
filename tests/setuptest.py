@@ -73,6 +73,10 @@ EXTRA = {
         {"type": "line", "start": [-2, 2], "end": [2, 2], "n": 8, "latency": 1.5},
         {"type": "line", "start": [2, 1.9], "end": [2, -2], "n": 6, "latency": [0.2, 0.9, 0.4, 2.2, 0.0, 1.1]},
         {"type": "circle", "n": 6, "radius": 3, "span": 120, "start_az": 120}]},
+    "cov-gains": {"name": "cov-gains", "arrays": [
+        {"type": "line", "start": [-2, 2], "end": [2, 2], "n": 6, "gain": [0, -1.5, 0.5, 0, 2, -3]},
+        {"type": "points", "role": "sub", "positions": [[2, 2, 0], [-2, 2, 0]], "gain": [-2, 1]},
+        {"type": "circle", "n": 4, "radius": 3, "span": 90, "gain": -1}]},
     "cov-lines": {"name": "cov-lines", "taper": 0.3, "arrays": [
         {"type": "line", "start": [-2, 2], "end": [2, 2], "n": 12, "channels": 5},
         {"type": "line", "start": [2, 1.9], "end": [2, -2], "n": 10, "gain": -3},

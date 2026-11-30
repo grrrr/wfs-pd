@@ -164,7 +164,9 @@ end
 
 local function expand_array(a, idx)   -- -> speakers (or a list of groups for modules), is_contour, closed
   local t = get(a, "type", "points")
-  local g = get(a, "gain", 0.0) + 0.0
+  local g = get(a, "gain", 0.0)
+  if type(g) == "table" then g = 0.0 end -- a list (one per speaker) is applied after the expansion
+  g = g + 0.0
   local out = {}
   if t == "line" then
     local s, e, n = p3(a.start), p3(a["end"]), math.floor(a.n)
@@ -368,6 +370,10 @@ local function build_setup(spec)
     ch = mx + 1
     for _, sp in ipairs(flat) do spks[#spks + 1] = sp end
     if a.delay ~= nil then error("array " .. (k0 - 1) .. ': "delay" was renamed "latency" (the speakers\' own latency)', 0) end
+    if type(a.gain) == "table" then -- trim [dB] per speaker (wfsgen.py)
+      if #a.gain ~= #flat then error("array " .. (k0 - 1) .. ": gain has " .. #a.gain .. " values for " .. #flat .. " speakers", 0) end
+      for i, sp in ipairs(flat) do sp.gain_db = a.gain[i] + 0.0 end
+    end
     if a.latency ~= nil then
       -- measured latency [ms] of the array's speakers (subs too): a number, or one per speaker (wfsgen.py)
       if type(a.latency) == "table" and #a.latency ~= #flat then

@@ -41,7 +41,7 @@ setups load.
 
 ## Array types
 
-Each array can also take `gain` (dB trim), `channels` (first channel, or a list), `taper` (overrides the global
+Each array can also take `gain` (dB trim: one number for the array, or a list with one value per speaker, the length must match), `channels` (first channel, or a list), `taper` (overrides the global
 value) and `join` (false: never join it to other contours).
 
 **Measured latencies**: `latency` (ms) of an array, sub arrays included, is the latency inherent to its

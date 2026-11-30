@@ -81,7 +81,7 @@
   // One entry of spec.arrays -> [speakers or groups of speakers (modules: one group per bar), isContour, closed, grouped]
   function expandArray(a, idx) {
     const t = get(a, "type", "points");
-    const g = Number(get(a, "gain", 0));
+    const g = Array.isArray(a.gain) ? 0 : Number(get(a, "gain", 0)); // a list (one per speaker) is applied after the expansion
     const mk = (p) => Spk(p, null, null, g, idx);
     if (t === "line") {
       const s = p3(a.start), e = p3(a.end), n = parseInt(a.n);
@@ -276,6 +276,10 @@
       ch = Math.max(...s.map((sp) => sp.channel)) + 1;
       spks.push(...s);
       if (a.delay != null) throw new Error(`array ${k}: "delay" was renamed "latency" (the speakers' own latency)`);
+      if (Array.isArray(a.gain)) { // trim [dB] per speaker
+        if (a.gain.length !== s.length) throw new Error(`array ${k}: gain has ${a.gain.length} values for ${s.length} speakers`);
+        s.forEach((sp, i) => { sp.gainDb = Number(a.gain[i]); });
+      }
       if (a.latency != null) {
         // measured latency [ms] of the array's speakers: a number, or one per speaker
         if (Array.isArray(a.latency) && a.latency.length !== s.length) throw new Error(`array ${k}: latency has ${a.latency.length} values for ${s.length} speakers`);
