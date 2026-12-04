@@ -24,7 +24,7 @@ sub-processes).
 | `ramp ms` | smoothing time for delays and gains | 20 |
 | `doppler 0/1` | 1: delay changes are ramped (Doppler); 0: every change is a dip-and-jump (WFSCollider *static*) | 1 |
 | `maxdoppler r` | largest delay slope (ms/ms) that is still ramped; larger jumps use dip-and-jump | 0.5 |
-| `xfade ms` | dip time for jumps and normal↔focused switches (with `xfademode 1`: crossfade time) | 10 |
+| `xfade ms` | crossfade time for jumps and normal↔focused switches (dip time with `xfademode 0` or without the compiled `tapmatrix~`) | 10 |
 | `focusdir az [el]` | fixed radiation direction of a focused source | |
 | `focusauto` | focused source radiates towards the reference point | (on) |
 | `dirpat a` / `dirpat name` | directional source: every array speaker's weight is multiplied by D = a + (1 − a) cos θ, θ = angle between the source's facing and the direction source → speaker (the sign is kept: the rear lobe is out of phase). a: 1 omni, 0.5 cardioid, 0.37 supercardioid, 0.25 hypercardioid, 0 figure-8 (names: `omni cardioid supercardioid hypercardioid figure8 dipole`). Frequency independent; not for plane waves or subs; check focused sources by ear (they have `focusdir` already) | omni |
@@ -43,7 +43,7 @@ To the inlet of `[wfs~]` (or of `wfs.mcsystem~` / `wfs.pdsystem~` directly):
 | `loadabs <path>` | the same with an absolute path |
 | `reload` | read the last setup again |
 | `spkrange <first> <count>` | use only the speakers first … first+count−1 of the setups (numbered from 0 in the engine); for splitting a large array over processes or machines (`wfs.mcsystem~`; default: all) |
-| `xfademode 0/1` | 1: jumps and normal↔focused switches are true crossfades (old and new tap sound together for `xfade` ms, no dip) instead of dip-and-jump; sent to `tapmatrix~` (`xfademode`), which needs the compiled external (the abstraction fallback ignores it). Lost on an engine rebuild: send it again | 0 |
+| `xfademode 0/1` | 1: jumps and normal↔focused switches are true crossfades (old and new tap sound together for `xfade` ms, no dip) instead of dip-and-jump; sent to `tapmatrix~` (`xfademode`), which needs the compiled external (the abstraction fallback ignores it). Reset to 1 on an engine rebuild; compiled `tapmatrix~` only, without it the jumps stay dip-and-jump | 1 |
 | `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |
 | `src <i> <message>` | to source i (see above) |
 | `sweet <cx> <cy> <r> [margin]` | sweet-spot area for the speaker selection (roadmap item 8 in [architecture.md](architecture.md)): a horizontal disc, centre and radius in m, margin = width of the cos² taper beyond `r` (default 0.3 m). Only sets the area |
@@ -80,7 +80,7 @@ These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON s
 | `d0 ms` | global latency (pre-delay); must cover focused sources and plane waves (≥ array diameter / c) |
 | `rmin m` | near-field clamp |
 | `pf type flo fhi` | prefilter: 0 off, 1 = 2.5D (+3 dB/oct), 2 = 3D (+6 dB/oct) between flo and fhi (≈ aliasing frequency) |
-| `hyst m` | hysteresis of the automatic normal/focused switch: focused once the source is more than `m` inside the listening area, normal as soon as it is outside |
+| `hyst m` | hysteresis of the automatic normal/focused switch: focused once the source is more than `m` inside the listening area, normal as soon as it is outside; default 0 (a band > 0 leaves an inward-moving source nearly silent for `m` metres) |
 | `fsoft c` | softness of the focus window (in cosine units) |
 | `spk i x y z nx ny nz w` | speaker i: position, normal (into the listening area), weight = spacing (2.5D: m, 3D: m²) × taper × trim gain |
 | `out i ch` | output channel of speaker i (used by `wfs.mcdac~`) |

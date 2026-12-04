@@ -526,7 +526,7 @@ local function build_setup(spec)
   end
   return {
     name = get(spec, "name", "wfs"), spk = spks, planes = planes, c = c, ref = ref, dim = dim3 and 1 or 0,
-    d0 = lat + 0.0, rmin = rmin, pf = { pftype, flo, pyround(fhi, 1) }, hyst = get(spec, "hysteresis", 0.2) + 0.0,
+    d0 = lat + 0.0, rmin = rmin, pf = { pftype, flo, pyround(fhi, 1) }, hyst = get(spec, "hysteresis", 0.0) + 0.0,
     fsoft = get(spec, "focus_softness", 0.1) + 0.0, spacing = med_sp,
     maxdelay = math.ceil(lat + K * maxdist + maxdly),
     xover = nsub > 0 and get(get(spec, "crossover", {}), "freq", 120.0) + 0.0 or 0.0,   -- sub crossover [Hz]

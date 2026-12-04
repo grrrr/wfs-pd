@@ -5,9 +5,9 @@ the model's expectation:
 
 * ramp  : the gains go linearly from the old to the new values in `ramp` ms, no dip (small delay change)
 * dip   : the gains fade to 0 and up to the new values in 2 * xfade ms (jumps, doppler 0, normal <-> focused)
-* rampx : with `xfademode 1` (the two readers of tapmatrix~) a jump is a crossfade over xfade ms, linear, no dip
-* the auto type's hysteresis: a source less than `hyst` inside the listening area stays normal (ramp), deeper
-  it switches to focused (dip); on its way back it stays focused (ramp) until it is outside (dip)
+* rampx : with `xfademode 1` (the default; the two readers of tapmatrix~) a jump is a crossfade over xfade ms, linear, no dip
+* the auto type's switch at the array (default `hyst` 0): a source inside the listening area is focused at once
+  (no silent band), deeper it stays focused (ramp); on its way back it stays focused until it is outside
 
 and the gains after the transition equal the model's (`source_params`, `tap`) with its sigma state.
 
@@ -53,20 +53,21 @@ def main():
     S = wfsgen.build_setup(spec)
     g, spks = M.from_setup(S)
     x0 = 0.13
-    ya = find_hd(g, x0, 0.0, 3.0, 0.1 * g.hyst / g.hyst)   # 0.1 m inside (< hyst = 0.2)
-    yb = find_hd(g, x0, 0.0, 3.0, 0.3)                      # 0.3 m inside (> hyst)
+    ya = find_hd(g, x0, 0.0, 3.0, 0.1)   # 0.1 m inside
+    yb = find_hd(g, x0, 0.0, 3.0, 0.3)                      # 0.3 m inside
     yo = find_hd(g, x0, 0.0, 3.0, -0.3)                     # 0.3 m outside
     # (messages, new position, expected kind, label)
     ev = [
         (["pos 1.5 3.5 0"], "ramp", "small move"),
-        (["doppler 0", "pos 0.3 4 0"], "dip", "doppler 0: dip-and-jump"),
+        (["doppler 0", "pos 0.3 3 0"], "rampx", "default (xfademode 1): jump = crossfade"),
+        (["!xfademode 0", "pos 0.3 4 0"], "dip", "xfademode 0: dip-and-jump"),
         (["xfade 20", "doppler 0", "pos 1.5 3.5 0"], "dip40", "xfade 20"),
         (["doppler 1", "xfade 10", "pos 0.3 9 0"], "dip", "large jump (delay change > ramp * maxdoppler)"),
         (["ramp 40", "pos 0.3 4 0"], "ramp40", "ramp 40"),
         (["ramp 20", f"pos {x0} {yo + 0.0} 0"], "ramp?", "to just outside"),
-        (["pos %g %g 0" % (x0, ya)], "ramp", "0.1 m inside: stays normal"),
-        (["pos %g %g 0" % (x0, yb)], "dip", "0.3 m inside: focused"),
-        (["pos %g %g 0" % (x0, ya)], "ramp", "back to 0.1 m: stays focused (hysteresis)"),
+        (["pos %g %g 0" % (x0, ya)], "dip", "0.1 m inside: focused at once (no silent band)"),
+        (["pos %g %g 0" % (x0, yb)], "ramp", "deeper inside: stays focused"),
+        (["pos %g %g 0" % (x0, ya)], "ramp", "back to 0.1 m: still focused"),
         (["pos %g %g 0" % (x0, yo)], "dip", "outside: normal again"),
         # xfademode 1: tapmatrix~'s two readers: a jump is a crossfade over xfade ms, without a dip
         (["!xfademode 1", "doppler 0", "pos 0.3 3 0"], "rampx", "xfademode 1: first jump (two xfades in one block)"),
@@ -78,7 +79,7 @@ def main():
     if not glob.glob(os.path.join(ROOT, "ext", "tapmatrix", "tapmatrix~.pd_*")) and \
             not glob.glob(os.path.join(ROOT, "ext", "tapmatrix", "tapmatrix~.*.so")):
         print("SKIP rampx (xfademode 1): no compiled tapmatrix~ external in ext/tapmatrix")
-        ev = [e for e in ev if e[1] != "rampx" and not any("xfademode" in m for m in e[0])]
+        ev = [e for e in ev if e[1] != "rampx" and not any("xfademode 1" in m for m in e[0])]
     out = os.path.join(ROOT, "build", "test", "time")
     os.makedirs(out, exist_ok=True)
     wfsgen.write_txt(S, os.path.join(out, "setup.wfs.txt"))

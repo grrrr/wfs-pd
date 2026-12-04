@@ -63,7 +63,7 @@ class Globals:
     pf: int = 1               # prefilter type 0 off, 1 = 2.5D (3dB/oct), 2 = 3D (6dB/oct)
     flo: float = 100.0        # prefilter lower corner [Hz]
     fhi: float = 1200.0       # prefilter upper corner (~ aliasing frequency) [Hz]
-    hyst: float = 0.2         # normal/focused switching hysteresis [m]
+    hyst: float = 0.0         # normal/focused switching hysteresis [m]
     fsoft: float = 0.1        # focus window softness (cosine units)
     hull: list = field(default_factory=list)  # [(nx, ny, nz, d)], inside: n.x - d >= 0
     xover: float = 0.0        # sub crossover [Hz] (Linkwitz-Riley 4th order); 0 = no subs, no crossover
@@ -213,7 +213,7 @@ def source_params(g: Globals, s: Source) -> list:
         s.sigma = -1
     else:
         # auto: focused once the source is more than hyst inside the listening area, normal as soon as it
-        # is outside (hull distance < 0), else unchanged.  The hysteresis band lies on the inside only: a
+        # is outside (hull distance < 0), else unchanged.  Default hyst 0: switch at the array.  A band lies on the inside only: a
         # focused source behind the array has no speaker in front of it and falls silent, while a normal
         # source a little inside still plays on the speakers behind it.  (A band of +-hyst around the array
         # left a source that moves outwards silent for hyst metres.)

@@ -415,7 +415,7 @@ def build_setup(spec: dict) -> dict:
         "name": spec.get("name", "wfs"),
         "spk": spks, "contours": contours, "planes": planes,
         "c": c, "ref": ref, "dim": 1 if dim3 else 0, "d0": float(lat), "rmin": rmin,
-        "pf": (pftype, flo, round(fhi, 1)), "hyst": float(spec.get("hysteresis", 0.2)),
+        "pf": (pftype, flo, round(fhi, 1)), "hyst": float(spec.get("hysteresis", 0.0)),
         "fsoft": float(spec.get("focus_softness", 0.1)), "spacing": med_sp,
         "maxdelay": int(math.ceil(float(lat) + K * maxdist + maxdly)),
         # sub crossover [Hz]: Linkwitz-Riley 4th order (wfsmodel.crossover_sections); 0 without subs

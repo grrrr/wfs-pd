@@ -412,7 +412,7 @@
       name: get(spec, "name", "wfs"),
       spk: spks, contours, planes,
       c, ref, dim: dim3 ? 1 : 0, d0: Number(lat), rmin,
-      pf: [pftype, flo, Math.round(fhi * 10) / 10], hyst: Number(get(spec, "hysteresis", 0.2)),
+      pf: [pftype, flo, Math.round(fhi * 10) / 10], hyst: Number(get(spec, "hysteresis", 0.0)),
       fsoft: Number(get(spec, "focus_softness", 0.1)), spacing: medSp,
       maxdelay: Math.ceil(Number(lat) + K * maxdist + maxdly),
       xover: subs.length ? Number(get(get(spec, "crossover", {}), "freq", 120)) : 0, // sub crossover [Hz]

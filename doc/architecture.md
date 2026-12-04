@@ -166,9 +166,11 @@ These are implemented identically in `tools/wfsmodel.py` (the reference) and the
   on or near the array audible on the nearest speakers (≈ ±2.5 dB level error with rmin ≈ 2 × spacing).
 * **Overlap area**: in the "wrong" half space the delay is continued as σ(2l − r), where l is the lateral
   distance (the WFSCollider trick). Delays stay continuous while a source crosses the array, and the
-  normal/focused switch has its hysteresis band on the inside of the array: focused only once the source
-  is `hyst` inside, normal as soon as it is outside (a focused source behind the array has no speaker in
-  front of it and would be silent).
+  normal/focused switch sits at the array (hull distance 0, default `hysteresis` 0): a normal source
+  just inside is a point source in front of the speakers and a focused source just outside has none in
+  front of it, both nearly silent, so any hysteresis band leaves a source moving through it silent
+  (inwards for a band on the inside, outwards for one around the array). Both formulations are about
+  equally loud at the array, the remaining delay step is covered by the dip or crossfade.
 * **Focused sources**: the active speakers lie behind the source, as seen along the focus direction F
   (default: towards xref). The window is clip((⟨xs − x0, F⟩/r − cos(width/2)) / fsoft, 0, 1).
 
@@ -245,7 +247,7 @@ trixie's arm64 build.
 ## Roadmap / open points
 
 1. Better fractional delay (e.g. windowed-sinc / Thiran allpass / oversampled Lagrange) in `tapmatrix~`.
-2. ~~Optional dual-reader tap for true normal↔focused and static crossfades (desktop).~~ Done: `tapmatrix~` message `xfademode 1` (a `jump` then fades the old tap out at its old delay while the new one fades in, no dip); `xfademode 0/1` on `wfs.mcsystem~` / `wfs.pdsystem~`. Needs the compiled external; tested by `ext/tapmatrix/tests/msgtest.py` and the `rampx` events of `tests/timetest.py`.
+2. ~~Optional dual-reader tap for true normal↔focused and static crossfades (desktop).~~ Done: `tapmatrix~` message `xfademode 1` (a `jump` then fades the old tap out at its old delay while the new one fades in, no dip); `xfademode 0/1` on `wfs.mcsystem~` / `wfs.pdsystem~`; `wfs.mcsystem~` sets 1 after every build, so crossfade is the default there. Needs the compiled external (without it the jumps stay dip-and-jump); tested by `ext/tapmatrix/tests/msgtest.py` and the `rampx` events of `tests/timetest.py`.
 3. **Subwoofers.** The 4FE32 modules are LF-limited.
    - *Design* (`sub_tap` in `tools/wfsmodel.py`): not a second WFS array - with one to four subs the WFS
      selection would often keep none (one sub in front, the source behind) and the aliasing-free band of
