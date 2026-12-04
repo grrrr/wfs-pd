@@ -1,0 +1,13 @@
+{
+  "name": "quad",
+  "comment": "Quadraphonic studio setup",
+  "c": 343,
+  "dim": "2.5D",
+  "arrays": [
+    { "type": "points", "contour": true, "positions": [
+        [-1.25, 1, 0], [1.25,  1, 0],
+        [-1.25, -1, 0], [1.25,  -1, 0]
+      ]
+    }
+  ]
+}
