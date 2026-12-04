@@ -247,7 +247,7 @@ trixie's arm64 build.
 ## Roadmap / open points
 
 1. Better fractional delay (e.g. windowed-sinc / Thiran allpass / oversampled Lagrange) in `tapmatrix~`.
-2. ~~Optional dual-reader tap for true normal↔focused and static crossfades (desktop).~~ Done: `tapmatrix~` message `xfademode 1` (a `jump` then fades the old tap out at its old delay while the new one fades in, no dip); `xfademode 0/1` on `wfs.mcsystem~` / `wfs.pdsystem~`; `wfs.mcsystem~` sets 1 after every build, so crossfade is the default there. Needs the compiled external (without it the jumps stay dip-and-jump); tested by `ext/tapmatrix/tests/msgtest.py` and the `rampx` events of `tests/timetest.py`.
+2. ~~Optional dual-reader tap for true normal↔focused and static crossfades (desktop).~~ Done: `tapmatrix~` message `xfademode 1` (a `jump` then fades the old tap out at its old delay while the new one fades in, no dip); `xfademode 0/1` on `wfs.mcsystem~` / `wfs.pdsystem~`; `wfs.mcsystem~` sets 1 after every build, so crossfade is the default there. The abstraction fallback has it too (a second `delread4~` per cell); tested by `ext/tapmatrix/tests/msgtest.py` (external and, with `TM_PATH`, abstraction), `ext/tapmatrix/tests/pdmatchtest.py` (external against abstraction) and the `rampx` events of `tests/timetest.py`.
 3. **Subwoofers.** The 4FE32 modules are LF-limited.
    - *Design* (`sub_tap` in `tools/wfsmodel.py`): not a second WFS array - with one to four subs the WFS
      selection would often keep none (one sub in front, the source behind) and the aliasing-free band of

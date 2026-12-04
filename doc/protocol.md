@@ -43,7 +43,7 @@ To the inlet of `[wfs~]` (or of `wfs.mcsystem~` / `wfs.pdsystem~` directly):
 | `loadabs <path>` | the same with an absolute path |
 | `reload` | read the last setup again |
 | `spkrange <first> <count>` | use only the speakers first … first+count−1 of the setups (numbered from 0 in the engine); for splitting a large array over processes or machines (`wfs.mcsystem~`; default: all) |
-| `xfademode 0/1` | 1: jumps and normal↔focused switches are true crossfades (old and new tap sound together for `xfade` ms, no dip) instead of dip-and-jump; sent to `tapmatrix~` (`xfademode`), which needs the compiled external (the abstraction fallback ignores it). Reset to 1 on an engine rebuild; compiled `tapmatrix~` only, without it the jumps stay dip-and-jump | 1 |
+| `xfademode 0/1` | 1: jumps and normal↔focused switches are true crossfades (old and new tap sound together for `xfade` ms, no dip) instead of dip-and-jump; sent to `tapmatrix~` (`xfademode`). Reset to 1 on an engine rebuild; the compiled external and the abstraction fallback both support it | 1 |
 | `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |
 | `src <i> <message>` | to source i (see above) |
 | `sweet <cx> <cy> <r> [margin]` | sweet-spot area for the speaker selection (roadmap item 8 in [architecture.md](architecture.md)): a horizontal disc, centre and radius in m, margin = width of the cos² taper beyond `r` (default 0.3 m). Only sets the area |

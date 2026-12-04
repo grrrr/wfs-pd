@@ -13,7 +13,7 @@ $PY tests/subpdtest.py
 $PY tests/damptest.py
 $PY tests/latencytest.py
 $PY tests/dirsrctest.py
-# the rampx events (xfademode 1) need the compiled tapmatrix~ in ext/tapmatrix, otherwise they are skipped
+# the rampx events (xfademode 1) run with the compiled tapmatrix~ or the abstraction fallback
 $PY tests/timetest.py
 $PY tests/hybpdtest.py
 $PY tests/scalabletest.py modules8sub; $PY tests/scalabletest.py modules8sub pd; $PY tests/scalabletest.py modules8sub wfs pd

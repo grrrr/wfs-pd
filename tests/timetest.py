@@ -16,7 +16,6 @@ and the gains after the transition equal the model's (`source_params`, `tap`) wi
 
 from __future__ import annotations
 
-import glob
 import os
 import subprocess
 import sys
@@ -75,11 +74,6 @@ def main():
         (["pos %g %g 0" % (x0, yb)], "rampx", "xfademode 1: 0.3 m inside: focused, crossfade"),
         (["!xfademode 0", "pos 0.3 4 0"], "dip", "xfademode 0: dip-and-jump again"),
     ]
-    # the abstraction fallback of tapmatrix~ has no second reader: the crossfades need the compiled external
-    if not glob.glob(os.path.join(ROOT, "ext", "tapmatrix", "tapmatrix~.pd_*")) and \
-            not glob.glob(os.path.join(ROOT, "ext", "tapmatrix", "tapmatrix~.*.so")):
-        print("SKIP rampx (xfademode 1): no compiled tapmatrix~ external in ext/tapmatrix")
-        ev = [e for e in ev if e[1] != "rampx" and not any("xfademode 1" in m for m in e[0])]
     out = os.path.join(ROOT, "build", "test", "time")
     os.makedirs(out, exist_ok=True)
     wfsgen.write_txt(S, os.path.join(out, "setup.wfs.txt"))

@@ -338,7 +338,7 @@
 #X obj 773 311 list trim;
 #X obj 773 337 s \$1-tm;
 #X obj 893 337 s \$1-tms;
-#X text 799 366 xfademode 0/1: tapmatrix~ crossfades without a dip instead of dip-and-jump at every jump. Default 1 (set after every build) \, 0 switches back to dip-and-jump. Goes to the running tapmatrix~ and is lost at a rebuild (back to 1). Needs the compiled tapmatrix~ (the abstraction ignores it). The unconnected r only keeps s quiet when there is no second tapmatrix~, f 30;
+#X text 799 366 xfademode 0/1: tapmatrix~ crossfades without a dip instead of dip-and-jump at every jump. Default 1 (set after every build) \, 0 switches back to dip-and-jump. Goes to the running tapmatrix~ and is lost at a rebuild (back to 1). The abstraction fallback supports it too. The unconnected r only keeps s quiet when there is no second tapmatrix~, f 30;
 #X obj 974 303 r \$1-tms;
 #X obj 773 205 r \$1-built;
 #X obj 773 231 del 1;
