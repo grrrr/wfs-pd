@@ -76,7 +76,7 @@
 #X obj 27 305 t b b;
 #X msg 120 340 bang;
 #X obj 250 370 outlet;
-#X text 220 10 chunked: n -> k = 0 .. n-1, 4 per Pd tick (del 1.4 ms = next block). Fires the right outlet (bang) after the last k. A new n restarts (stops the pending del). Keeps the speakers in sync: the parent only applies the row after the last chunk.;
+#X text 220 10 chunked: n -> k = 0 .. n-1 / 4 per Pd tick (del 1.4 ms = next block). Fires the right outlet (bang) after the last k. A new n restarts (stops the pending del). Keeps the speakers in sync: the parent only applies the row after the last chunk.;
 #X connect 0 0 5 0;
 #X connect 1 0 3 1;
 #X connect 2 0 3 0;
