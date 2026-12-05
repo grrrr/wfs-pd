@@ -44,6 +44,7 @@ To the inlet of `[wfs~]` (or of `wfs.mcsystem~` / `wfs.pdsystem~` directly):
 | `reload` | read the last setup again |
 | `spkrange <first> <count>` | use only the speakers first … first+count−1 of the setups (numbered from 0 in the engine); for splitting a large array over processes or machines (`wfs.mcsystem~`; default: all) |
 | `xfademode 0/1` | 1: jumps and normal↔focused switches are true crossfades (old and new tap sound together for `xfade` ms, no dip) instead of dip-and-jump; sent to `tapmatrix~` (`xfademode`). Reset to 1 on an engine rebuild; the compiled external and the abstraction fallback both support it | 1 |
+| `ratelimit <ms>` | minimum interval between two position/state updates of one source (default 100, 0 = no limit). The first update goes through at once; further ones within the interval are collapsed to the latest and sent when it ends. Bounds the control-rate DSP work (e.g. on the ESP32) to 1000/ms updates per second per source. |
 | `build <nsrc> <nspk> <maxdelay>` | rebuild the engine |
 | `src <i> <message>` | to source i (see above) |
 | `sweet <cx> <cy> <r> [margin]` | sweet-spot area for the speaker selection (roadmap item 8 in [architecture.md](architecture.md)): a horizontal disc, centre and radius in m, margin = width of the cos² taper beyond `r` (default 0.3 m). Only sets the area |

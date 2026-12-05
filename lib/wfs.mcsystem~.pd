@@ -4,7 +4,7 @@
 #X text 10 53 messages: load <file.wfs.txt> \, loadabs <absolute path> \, spkrange <first> <count> \, reload \, build <nsrc> <nspk> <maxdelay> \, src <i> <message...>, f 72;
 #X obj 545 18 wfs.config \$1 1 64;
 #X obj 10 96 inlet;
-#X obj 10 141 route src build load reload loadabs spkrange sweet hybrid xfademode, f 74;
+#X obj 10 141 route src build load reload loadabs spkrange sweet hybrid xfademode ratelimit, f 74;
 #X obj 10 186 s \$0-ctl;
 #X obj 252 530 pack f f f f;
 #X obj 138 93 loadbang;
@@ -331,6 +331,9 @@
 #X obj 773 205 r \$1-built;
 #X obj 773 231 del 1;
 #X msg 773 257 1;
+#X obj 800 20 v \$1-g-ratelimit;
+#X obj 800 -30 loadbang;
+#X msg 800 -5 100, f 4;
 #X connect 3 0 4 0;
 #X connect 4 0 5 0;
 #X connect 4 1 9 0;
@@ -405,3 +408,6 @@
 #X connect 74 0 75 0;
 #X connect 75 0 76 0;
 #X connect 76 0 68 0;
+#X connect 4 9 77 0;
+#X connect 78 0 79 0;
+#X connect 79 0 77 0;
