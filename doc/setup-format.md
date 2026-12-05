@@ -123,3 +123,9 @@ the prefilter's upper corner c / 2dx; `mode` "window" or "vbap"); the hybrid its
 Without the key the engine has no such matrix and ignores `hybrid on`. The configuration gets the lines `hybridcfg <Hz> <radius>
 <mode>` and (2.5D) the horizontal positions of all array speakers (`vpos <x> <y>`). The VBAP mode finds its speaker pair at runtime from the speakers' angles around the sweet spot's centre
 (the listening point, `ref` by default), so moving the sweet spot moves the phantom source's reference with it.
+
+## Start positions of the virtual sources
+
+Optional `"sources": [[x, y, z], ...]` (at most 8). Without, `wfs.setup` places 8 sources along x, spread over twice the width of the speakers
+(at least 2 m), centred on the speakers, 0.5 m behind the array (on a line through the centre when the speakers enclose the area), at the height of `ref`.
+After a `.json` setup is loaded (pdlua only), they go to `[r wfs-defsrc]` as `src <i> pos x y z`; where that receiver is wired to the system, the sources move there.

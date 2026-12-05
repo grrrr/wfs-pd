@@ -578,6 +578,31 @@ local function config_messages(S)
   return m
 end
 
+-- ---------------------------------------------------------------- default source positions
+
+-- JSON "sources": [[x, y, z], ...] (optional, at most 8) are the start positions of the virtual sources. Without,
+-- 8 sources are spread along x over 2x the setup's width, centred on the speakers, 0.5 m behind the array (when the
+-- speakers enclose the area: on a line through the centre), at the height of ref.
+local function default_sources(spec, S)
+  local out = {}
+  if type(spec.sources) == "table" then
+    for i, p in ipairs(spec.sources) do
+      if i > 8 then break end
+      out[i] = { p[1] or 0, p[2] or 0, p[3] or S.ref[3] }
+    end
+    return out
+  end
+  local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
+  for _, sp in ipairs(S.spk) do
+    x0 = math.min(x0, sp.pos[1]); x1 = math.max(x1, sp.pos[1])
+    y0 = math.min(y0, sp.pos[2]); y1 = math.max(y1, sp.pos[2])
+  end
+  local w = math.max(x1 - x0, 2)
+  local y = (y1 - y0 > 0.5 * w) and (y0 + y1) / 2 or y1 + 0.5
+  for i = 1, 8 do out[i] = { (x0 + x1) / 2 + (i - 4.5) * w / 4, y, S.ref[3] } end
+  return out
+end
+
 -- ---------------------------------------------------------------- the object
 
 function setup:in_1_load(atoms)
@@ -588,7 +613,13 @@ function setup:in_1_load(atoms)
   if not fh then self:error("wfs.setup: can't open " .. path) return end
   local txt = fh:read("a")
   fh:close()
-  local ok, res = pcall(function() return config_messages(build_setup(json_decode(txt))) end)
+  local spec, defsrc
+  local ok, res = pcall(function()
+    spec = json_decode(txt)
+    local S = build_setup(spec)
+    defsrc = default_sources(spec, S)
+    return config_messages(S)
+  end)
   if not ok then self:error("wfs.setup: " .. path .. ": " .. tostring(res)) return end
   if self.text then
     pd.send(self.text, "clear", {})
@@ -603,4 +634,6 @@ function setup:in_1_load(atoms)
       self:outlet(1, sel, msg)
     end
   end
+  -- start positions of the sources: [r wfs-defsrc] in the main patch (if there is none, nothing happens)
+  for i, p in ipairs(defsrc) do pd.send("wfs-defsrc", "src", { i - 1, "pos", p[1], p[2], p[3] }) end
 end
