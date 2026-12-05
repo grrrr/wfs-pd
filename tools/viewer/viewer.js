@@ -645,6 +645,7 @@
     const offLabel = () => `${"xyz"[d.n]} = ${fx(f.slice.off, 2)} m`;
     fld.type = f.src.type; // the type is the selected source's
     ctl.innerHTML = `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
+      `<label title="source on / off (off = muted, its DSP stops in Pd)"><input data-k="on" type="checkbox"${f.src.on === 0 ? "" : " checked"}> on</label>` +
       `<input data-k="f" type="range" min="0" max="1000" title="frequency" value="${Math.round(1000 * Math.log(fld.f / 50) / Math.log(100))}">` +
       `<span class="fval">${Math.round(fld.f)} Hz</span>` +
       `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error", "aliasing"], fld.mode)}</select>` +
@@ -684,6 +685,7 @@
       const k = e.target.dataset.k;
       if (k === "f") { fld.f = f.freq = 50 * 100 ** (e.target.value / 1000); ctl.querySelector(".fval").textContent = `${Math.round(fld.f)} Hz`; }
       else if (k === "anim") fld.anim = e.target.checked;
+      else if (k === "on") { setOn(f.sel, e.target.checked); return; }
       else if (k === "plane") { fld.plane = +e.target.value; render(); return; } // other axes: redraw the view
       else if (k === "off") { f.slice.off = +e.target.value; ctl.querySelector(".oval").textContent = offLabel(); }
       else if (k === "a") { fld.a = e.target.value / 1000; ctl.querySelector(".aval").textContent = `r ${e.target.value} mm`; }
@@ -727,6 +729,8 @@
       f.sel = i; f.src = f.sources[i]; fld.type = f.src.type;
       const t = box.querySelector('[data-k="type"]');
       if (t) t.value = fld.type;
+      const o = box.querySelector('[data-k="on"]');
+      if (o) o.checked = f.src.on !== 0;
     };
     // a drag moves the picked sources (all selected ones if the pointer is on one of them; else the shown one,
     // to the pointer) or (sweet spot on, "drag: sweet spot", xy plane) the sweet-spot centre
@@ -773,6 +777,10 @@
       drag = false; grabbed = null;
       if (was) { clearTimeout(fuTimer); fuTimer = 0; fieldUpdate(); } // final state, drawn once
     };
+    svg.addEventListener("dblclick", (e) => { // double-click on a source marker: on / off
+      const i = pick(e);
+      if (i >= 0) { choose(i); setOn(i, f.sources[i].on === 0); }
+    });
     svg.addEventListener("pointerup", end);
     svg.addEventListener("pointercancel", end);
     svg.addEventListener("pointerleave", () => { V.probe = null; });
@@ -960,6 +968,15 @@
   let rr = 0;
   // A source of setup f moved or changed behind the view's back (a Pd patch): redraw the markers and the field, at
   // most once per frame.  Does nothing when f is not the shown setup or the field view is not shown.
+  // switch a source on or off (checkbox, double-click on the marker); goes to Pd through the prop hook
+  function setOn(i, on) {
+    const V = fld.view, f = V && V.f, q = f && f.sources[i];
+    if (!q) return;
+    q.on = on ? 1 : 0;
+    hooks.prop && hooks.prop(f, i, "on", q.on);
+    refreshSources(f);
+  }
+
   function refreshSources(f) {
     if (rr) return;
     rr = requestAnimationFrame(() => {
@@ -971,6 +988,8 @@
         if (!f.src) return;
         const t = V.box.querySelector('[data-k="type"]'); // the type menu shows the selected source's type
         if (t && fld.type !== f.src.type) { fld.type = f.src.type; t.value = fld.type; }
+        const o = V.box.querySelector('[data-k="on"]'); // the on box too
+        if (o) o.checked = f.src.on !== 0;
         V.box.ov.place(); fieldUpdate();
       }
     });
