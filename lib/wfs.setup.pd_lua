@@ -17,7 +17,16 @@ function setup:initialize(sel, atoms)
   self.inlets = 1
   self.outlets = 1
   self.text = type(atoms[1]) == "string" and atoms[1] or nil
+  -- pd.send to a name nobody listens to is an error in pdlua ("invalid atoms table"): bind a dummy receiver, so the
+  -- start positions (see in_1_load) are harmless without a [r wfs-defsrc] in the patch
+  self.defsrc_rcv = pd.Receive:new():register(self, "wfs-defsrc", "defsrc_ignore")
   return true
+end
+
+function setup:defsrc_ignore(sel, atoms) end
+
+function setup:finalize()
+  if self.defsrc_rcv then self.defsrc_rcv:destruct() end
 end
 
 -- ---------------------------------------------------------------- JSON (decode only)
@@ -634,6 +643,6 @@ function setup:in_1_load(atoms)
       self:outlet(1, sel, msg)
     end
   end
-  -- start positions of the sources: [r wfs-defsrc] in the main patch (if there is none, nothing happens)
+  -- start positions of the sources: [r wfs-defsrc] in the main patch (if there is none, the dummy receiver of initialize takes it)
   for i, p in ipairs(defsrc) do pd.send("wfs-defsrc", "src", { i - 1, "pos", p[1], p[2], p[3] }) end
 end
