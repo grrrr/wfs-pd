@@ -541,6 +541,14 @@
     fld.gl.draw(fld.phase);
     fld.raf = requestAnimationFrame(fieldAnimate);
   }
+  // Throttled fieldUpdate for pointer moves: at most one redraw per `ms` (the last state always follows), so that
+  // dragging a source does not keep the GPU / CPU busy (on a machine that is also the audio host this showed up as
+  // dropouts).  A redraw at the end of a drag is made directly.
+  let fuTimer = 0, fuLast = 0;
+  function fieldUpdateSoon(ms) {
+    if (fuTimer) return;
+    fuTimer = setTimeout(() => { fuTimer = 0; fuLast = performance.now(); fieldUpdate(); }, Math.max(0, fuLast + ms - performance.now()));
+  }
   // Update the field and (re)start the animation if it is on.
   function fieldStart() {
     fieldUpdate();
@@ -753,15 +761,17 @@
     });
     svg.addEventListener("pointermove", (e) => {
       const x = world(e);
-      if (drag) dragTo(x);
+      if (drag) { dragTo(x); fieldUpdateSoon(160); return; } // while dragging: marker at once, field ~6 times a second, no probe
       const q = fld.gl.probe(x);
       V.probe = q && `at ${"xyz"[d.u]} ${fx(x[d.u], 2)}, ${"xyz"[d.v]} ${fx(x[d.v], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB` +
         (isFinite(q.fal) ? `, aliasing ${Math.round(q.fal)} Hz` : "");
-      fieldUpdate();
+      fieldUpdateSoon(60);
     });
     const end = () => {
       if (drag && grabbed && hooks.release) hooks.release(f, grabbed.ids);
+      const was = drag;
       drag = false; grabbed = null;
+      if (was) { clearTimeout(fuTimer); fuTimer = 0; fieldUpdate(); } // final state, drawn once
     };
     svg.addEventListener("pointerup", end);
     svg.addEventListener("pointercancel", end);
