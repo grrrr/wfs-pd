@@ -530,7 +530,7 @@
     const { f, m } = V, S = f.S;
     // world rectangle of the box (inverse of X/Y in drawView)
     const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
-    // (a muted source keeps its position: its field is shown all the same)
+    // (the params of a muted source are made all the same: its field is hidden below)
     const on = f.src.on; f.src.on = 1;
     const params = WFSField.sourceParams(S, f.src), ss = sweetSpot(f), hy = hybridSpec(f);
     f.src.on = on;
@@ -543,6 +543,9 @@
       if (on.length) srcs = on.map((q) => WFSField.sourceParams(S, q));
     }
     const incoherent = fld.srcs === 1 && fld.mode !== 0;
+    // nothing sounds (the shown source is off; with "all" sources: none is on): no field, the map only
+    const silent = fld.srcs && fld.mode !== 3 ? !f.sources.some((q) => q && q.on !== 0) : on === 0;
+    fld.canvas.style.visibility = silent ? "hidden" : "";
     fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
       mode: fld.mode, mid: cssColor("--bg"), ss, hy, srcs, sum: incoherent ? 1 : 0 });
     fld.gl.draw(fld.phase || 0);
@@ -726,7 +729,6 @@
       `<span class="srval">r ${fx(fld.sr, 2)} m</span>` +
       `<input data-k="sm" type="range" min="0" max="100" title="taper margin outside the radius" value="${Math.round(fld.sm * 100)}">` +
       `<span class="smval">margin ${fx(fld.sm, 2)} m</span>` +
-      `<select data-k="drag" title="what a drag moves (the centre is the sweet spot's, also for the hybrid)">${opt(["drag: source", "drag: sweet spot"], fld.drag)}</select>` +
       `<span class="brk"></span>` +
       `<label title="hybrid: plain WFS below the crossover, above it only the speakers whose ray passes a small area (roadmap item 14)">` +
       `<input data-k="hy" type="checkbox"${fld.hy ? " checked" : ""}> hybrid</label>` +
@@ -764,7 +766,7 @@
     const enable = () => {
       ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
       ctl.querySelector('[data-k="sr"]').disabled = !fld.sweet;
-      for (const q of ["sm", "drag"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !(fld.sweet || fld.hy);
+      for (const q of ["sm"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !(fld.sweet || fld.hy);
       for (const q of ["hf", "hm"]) ctl.querySelector(`[data-k="${q}"]`).disabled = !fld.hy;
       ctl.querySelector('[data-k="hr"]').disabled = !fld.hy || fld.hm === 1;
     };
@@ -781,7 +783,13 @@
   function fieldPointer(box, svg, f, d, world, pick) {
     const V = fld.view, place = () => box.ov.place();
     let drag = false, grabbed = null; // grabbed: {ids, x0 (pointer), main, org: starting positions, hit}
-    const sweetDrag = () => (fld.sweet || fld.hy) && fld.drag === 1 && fld.plane === 0;
+    // the sweet spot (xy plane) is grabbed inside its circle (radius + margin; the hybrid's area, the same centre)
+    let soff = [0, 0];
+    const sweetHit = (x) => {
+      if (fld.plane !== 0 || !f.sweet) return false;
+      const r = Math.max(fld.sweet ? fld.sr : 0, fld.hy && fld.hm === 0 ? fld.hr : 0) + fld.sm;
+      return (fld.sweet || fld.hy) && Math.hypot(x[0] - f.sweet[0], x[1] - f.sweet[1]) <= r;
+    };
     // select a source: the field shows it, the type menu follows
     const choose = (i) => {
       f.sel = i; f.src = f.sources[i]; fld.type = f.src.type;
@@ -793,9 +801,9 @@
       if (o) o.checked = f.src.on !== 0;
     };
     // a drag moves the picked sources (all selected ones if the pointer is on one of them; else the shown one,
-    // to the pointer) or (sweet spot on, "drag: sweet spot", xy plane) the sweet-spot centre
+    // to the pointer) or (sweet spot on, xy plane, grabbed inside its circle) the sweet-spot centre
     const dragTo = (x) => {
-      if (!grabbed) { f.sweet = [x[0], x[1], f.sweet[2]]; place(); return; }
+      if (!grabbed) { f.sweet = [x[0] + soff[0], x[1] + soff[1], f.sweet[2]]; place(); return; }
       const g = grabbed, o = g.org[g.main];
       const to = g.hit ? [o[d.u] + x[d.u] - g.x0[d.u], o[d.v] + x[d.v] - g.x0[d.v]] : [x[d.u], x[d.v]];
       const du = to[0] - o[d.u], dv = to[1] - o[d.v];
@@ -805,8 +813,11 @@
     };
     svg.addEventListener("pointerdown", (e) => {
       const x = world(e);
-      if (sweetDrag()) { e.wfsHandled = true; drag = true; grabbed = null; svg.setPointerCapture(e.pointerId); dragTo(x); fieldUpdate(); return; }
       const hit = pick(e);
+      if (hit < 0 && sweetHit(x)) {
+        e.wfsHandled = true; drag = true; grabbed = null; soff = [f.sweet[0] - x[0], f.sweet[1] - x[1]];
+        svg.setPointerCapture(e.pointerId); fieldUpdate(); return;
+      }
       if (hit >= 0 && e.shiftKey) { e.wfsHandled = true; // shift-click: add to / remove from the selection (moved together)
         if (f.selset.has(hit)) f.selset.delete(hit); else { f.selset.add(f.selset.size ? hit : f.sel); f.selset.add(hit); }
         place();
@@ -826,9 +837,9 @@
     });
     svg.addEventListener("pointermove", (e) => {
       const x = world(e);
-      if (!drag) { // highlight what a click would grab: a source marker, or the sweet spot (drag: sweet spot)
+      if (!drag) { // highlight what a click would grab: a source marker, or the sweet spot 
         const h = pick(e);
-        const hs = h < 0 && sweetDrag() && f.sweet && Math.hypot(x[0] - f.sweet[0], x[1] - f.sweet[1]) <= fld.sr + fld.sm;
+        const hs = h < 0 && sweetHit(x);
         if (h !== fld.hot || hs !== !!fld.hotSweet) { fld.hot = h; fld.hotSweet = hs; place(); }
         svg.style.cursor = h >= 0 || hs ? "grab" : "";
       }

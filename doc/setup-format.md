@@ -108,7 +108,7 @@ A colour bar at the bottom right of the field view shows the scale and the unit 
 RMS over the listening area, level and error in dB, aliasing in Hz on a log scale).
 The mode "aliasing" maps the spatial aliasing frequency of the ray model in `wfsmodel.py` (2.5D; white line:
 the chosen frequency), and "sweet spot" applies the speaker selection for a disc (radius, taper margin;
-drag the centre with "drag: sweet spot") to every mode, so the error view shows what it costs elsewhere.
+drag the centre inside its circle) to every mode, so the error view shows what it costs elsewhere.
 `python3 tools/aliasing.py <setup.json> --src X Y --sweet CX CY R` prints the same as numbers.
 "hybrid" (plain WFS below a crossover, above it only the speakers selected for a small area around the sweet spot's
 centre, orange circle) or a VBAP pair in the source's direction can be switched on, with its crossover (default: the
