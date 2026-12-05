@@ -123,3 +123,7 @@ text.srcn { fill: var(--fg); font-weight: 600; pointer-events: none; }
 #linkstat { color: var(--muted); font-size: 12px; min-width: 6em; }
 #linkstat.ok { color: #2a9d55; }
 #linkstat.err { color: var(--normal); }
+
+/* what a click would grab */
+.src.hot { stroke: var(--hi); stroke-width: 4; opacity: 1; cursor: grab; }
+.sweet.hot { stroke-width: 3; opacity: 1; }
