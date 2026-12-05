@@ -558,6 +558,13 @@
 #X msg 1120 1290 0, f 2;
 #X obj 1010 1100 t b b, f 8;
 #X obj 1010 1130 v \$2-g-ratelimit;
+#X text 1250 1000 stagger: after loading each source starts its first interval at a different phase (golden ratio of the source number \, scaled by ratestagger 0..1) so the updates of all sources do not coincide., f 40;
+#X obj 1250 1100 loadbang;
+#X obj 1250 1130 del 500;
+#X obj 1250 1160 t b b b b, f 16;
+#X obj 1300 1200 v \$2-g-ratelimit;
+#X obj 1300 1230 expr (\$1*0.618034-floor(\$1*0.618034))*\$f1*\$f2, f 40;
+#X obj 1400 1200 v \$2-g-ratestagger;
 #X connect 5 0 6 0;
 #X connect 6 0 70 0;
 #X connect 6 1 77 0;
@@ -663,4 +670,12 @@
 #X connect 90 1 91 0;
 #X connect 91 0 88 1;
 #X connect 90 0 84 0;
-
+#X connect 95 0 96 0;
+#X connect 96 0 97 0;
+#X connect 97 3 86 0;
+#X connect 97 2 100 0;
+#X connect 100 0 99 1;
+#X connect 97 1 98 0;
+#X connect 98 0 99 0;
+#X connect 99 0 85 1;
+#X connect 97 0 85 0;
