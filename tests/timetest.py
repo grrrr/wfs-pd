@@ -90,6 +90,9 @@ def main():
     init = p.msg(300, 40, "src 0 pos 0.3 4 0")
     p.connect(d, 0, init, 0)
     p.connect(init, 0, sysm, 0)
+    rl = p.msg(400, 40, "ratelimit 0")   # the model compares the gains per message: no per-source update limiter
+    p.connect(lb, 0, rl, 0)
+    p.connect(rl, 0, sysm, 0)
     st = p.msg(500, 40, "; pd dsp 1; rec-start bang")
     p.connect(d, 0, st, 0)
     one = p.msg(300, 140, "1")
