@@ -9,7 +9,7 @@ default:
 
 variables:
   DEBIAN_FRONTEND: noninteractive
-  # ext/tapmatrix (tapmatrix~) and ext/wfscalc (in-tree; its pd-lib-builder is the one of tapmatrix), each with its abstraction fallback; not recursive: its pd-lib-builder isn't needed
+  # ext/tapmatrix (tapmatrix~) and ext/wfs.calc and ext/wfs.srcparam (in-tree; its pd-lib-builder is the one of tapmatrix), each with its abstraction fallback; not recursive: its pd-lib-builder isn't needed
   GIT_SUBMODULE_STRATEGY: normal
   PD: /usr/local/bin/pd
   # Pd release and patch set for tests/docker/build_pd.sh (opt = catch~ fix + float interpolation)
@@ -52,8 +52,10 @@ pd-tests:
   script:
     - python3 tests/pdtest.py
     - python3 tests/prefiltertest.py
-    - python3 ext/wfscalc/tests/test_core.py  # [wfscalc] core (C) against tools/wfsmodel.py
-    - python3 ext/wfscalc/tests/equivtest.py 60  # the [wfscalc] external, its abstraction and the model agree (builds the external against Pd's headers)
+    - python3 ext/wfs.calc/tests/test_core.py  # [wfs.calc] core (C) against tools/wfsmodel.py
+    - python3 ext/wfs.calc/tests/equivtest.py 60  # the [wfs.calc] external, its abstraction and the model agree (builds the external against Pd's headers)
+    - python3 ext/wfs.srcparam/tests/test_core.py  # [wfs.srcparam] core (C) against tools/wfsmodel.py
+    - python3 ext/wfs.srcparam/tests/equivtest.py 100  # the [wfs.srcparam] external and its abstraction agree
     - python3 tests/subpdtest.py  # subwoofers: crossover and sub taps against the model, switching to a setup without
     - python3 tests/hybpdtest.py  # the hybrid in Pd: window mode against the model, off, on and off
     - python3 tests/scalabletest.py modules8sub; python3 tests/scalabletest.py modules8sub pd

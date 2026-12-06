@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Equivalence of [wfscalc] (the C external) against its abstraction wfscalc.pd and both against tools/wfsmodel.py.
+"""Equivalence of [wfs.calc] (the C external) against its abstraction wfs.calc.pd and both against tools/wfsmodel.py.
 
     python3 equivtest.py [n_cases] [seed]          (PD=/path/to/pd, PDINCLUDE=dir of m_pd.h; default: macOS app / system Pd)
 
 The random setups and sources are those of test_core.py.  For every distinct speaker count one Pd batch run (-nogui) holds
-the external and the abstraction (copied to wfscalc-abs.pd, so both load at once) next to the tables, [v]s and texts of
+the external and the abstraction (copied to wfs.calc-abs.pd, so both load at once) next to the tables, [v]s and texts of
 a namespace 'e'; a qlist feeds every case (tables, state, dir, bang).  Per case three updates are sent: the first one
 always jumps (output 1), the second with a current row close to the target ramps (2), the third with a row far off
 jumps (1) - the outputs of the external and the abstraction must be the same.  The arrays dT gT gS gH after the first
@@ -33,11 +33,11 @@ def include_dir():
 
 def build(dirn):
     """The external and the abstraction under another name, in one folder."""
-    shutil.copy(os.path.join(EXT, "wfscalc.pd"), os.path.join(dirn, "wfscalc-abs.pd"))
+    shutil.copy(os.path.join(EXT, "..", "..", "lib", "wfs.calc.pd"), os.path.join(dirn, "wfs.calc-abs.pd"))
     ext = "pd_darwin" if sys.platform == "darwin" else "pd_linux"
     flags = ["-undefined", "dynamic_lookup"] if sys.platform == "darwin" else ["-lm"]
-    subprocess.check_call(["cc", "-O2", "-shared", "-fPIC", "-I" + include_dir(), "-I" + EXT, os.path.join(EXT, "wfscalc.c"),
-                           "-o", os.path.join(dirn, "wfscalc." + ext)] + flags)
+    subprocess.check_call(["cc", "-O2", "-shared", "-fPIC", "-I" + include_dir(), "-I" + EXT, os.path.join(EXT, "wfs.calc.c"),
+                           "-o", os.path.join(dirn, "wfs.calc." + ext)] + flags)
 
 
 def f(x):
@@ -71,8 +71,8 @@ def make_patch(n):
         conns.append((r, 0, d, 0))
     arg = f"e {n} e-dC e-gC"
     inl = add(f"#X obj 400 20 r e-in;")
-    ex = add(f"#X obj 400 60 wfscalc {arg} x-dT x-gT x-gS x-gH;")
-    ab = add(f"#X obj 600 60 wfscalc-abs {arg} a-dT a-gT a-gS a-gH;")
+    ex = add(f"#X obj 400 60 wfs.calc {arg} x-dT x-gT x-gS x-gH;")
+    ab = add(f"#X obj 600 60 wfs.calc-abs {arg} a-dT a-gT a-gS a-gH;")
     conns += [(inl, 0, ex, 0), (inl, 0, ab, 0)]
     res = add("#X obj 400 300 text define res;")
     rin = add("#X obj 400 270 r res-in;")

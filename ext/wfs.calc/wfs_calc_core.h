@@ -1,4 +1,4 @@
-/* wfscalc core: delay and gain of every speaker for one source state, float, no Pd dependency.
+/* wfs.calc core: delay and gain of every speaker for one source state, float, no Pd dependency.
  *
  * RELATION TO THE WFS MODEL (tools/wfsmodel.py, the reference of all tests; tests/test_core.py compares this code
  * with it on random setups, rel. ~1e-4):

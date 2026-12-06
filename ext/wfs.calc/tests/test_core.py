@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Numeric test of wfscalc_core.h against tools/wfsmodel.py (tap, sweet_window, sub_tap, vbap_gains, hybrid).
+"""Numeric test of wfs_calc_core.h against tools/wfsmodel.py (tap, sweet_window, sub_tap, vbap_gains, hybrid).
 
     python3 test_core.py [n_cases] [seed]
 Builds core_so.c with the C compiler (cc), feeds random setups and sources, compares delay and gain of every speaker."""

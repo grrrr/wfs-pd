@@ -1,4 +1,4 @@
-/* [wfscalc <ns> <nspk> <dC> <gC> <dT> <gT> <gS> <gH>]: delay and gain of all speakers for one source, in C.
+/* [wfs.calc <ns> <nspk> <dC> <gC> <dT> <gT> <gS> <gH>]: delay and gain of all speakers for one source, in C.
  *
  * Replaces the speaker loop of the former wfs.mcvoice~ (pd calc, sweet, hsweet, sub, pan, hy), now used in wfs.mcvoice~.pd.
  * Messages (all to the one inlet):
@@ -9,23 +9,23 @@
  *   reset         forget the last sigma (the next update jumps)
  * Reads (by name, per bang): the tables <ns>-sx sy sz snx sny snz sw sr ssub strim, [v <ns>-sweet-x sweet-y sweet-r sweet-m
  * hyb-r hyb-act hyb-m subpan refz hpf], [text define <ns>-subdirs <ns>-vpos], the message <ns>-g-ref (3 floats), dC and gC (the current row).
- * The math is in wfscalc_core.h (host-testable without Pd) and mirrors tools/wfsmodel.py (tap, sweet_window, sub_tap,
+ * The math is in wfs_calc_core.h (host-testable without Pd) and mirrors tools/wfsmodel.py (tap, sweet_window, sub_tap,
  * the hybrid in field()); the list input is wfsmodel.source_params(), the tables are the Speaker fields.  See the
  * header comment there for the element-by-element correspondence. */
 #include "m_pd.h"
-#include "wfscalc_core.h"
+#include "wfs_calc_core.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
 #define WC_MAXGRP 64
 
-static t_class *wfscalc_class, *wfscalc_ref_class;
+static t_class *wfs_calc_class, *wfs_calc_ref_class;
 
-struct _wfscalc;
-typedef struct { t_pd pd; struct _wfscalc *owner; } t_wfscalc_ref;
+struct _wfs_calc;
+typedef struct { t_pd pd; struct _wfs_calc *owner; } t_wfs_calc_ref;
 
-typedef struct _wfscalc {
+typedef struct _wfs_calc {
     t_object x_obj;
     t_outlet *x_out;
     int x_n;
@@ -41,8 +41,8 @@ typedef struct _wfscalc {
     int x_vpcap;
     float *x_buf;                          /* 10 tables + dc gc + 4 outputs, n each */
     float x_grp[3 * WC_MAXGRP];
-    t_wfscalc_ref *x_ref;
-} t_wfscalc;
+    t_wfs_calc_ref *x_ref;
+} t_wfs_calc;
 
 static const char *tabname[10] = { "sx", "sy", "sz", "snx", "sny", "snz", "sw", "sr", "ssub", "strim" };
 static const char *valname[10] = { "sweet-x", "sweet-y", "sweet-r", "sweet-m", "hyb-r", "hyb-act", "subpan", "hyb-m", "refz", "hpf" };
@@ -55,14 +55,14 @@ static int wc_getarray(t_symbol *s, int n, t_word **w)
     return 1;
 }
 
-static void wfscalc_bang(t_wfscalc *x)
+static void wfs_calc_bang(t_wfs_calc *x)
 {
     const int n = x->x_n;
     float *tb[10], *dc = x->x_buf + 10 * n, *gc = dc + n, *o = gc + n;
     t_word *w;
     for (int i = 0; i < 10; i++) {
         tb[i] = x->x_buf + i * n;
-        if (!wc_getarray(x->x_ts[i], n, &w)) { pd_error(x, "wfscalc: table %s missing or too short", x->x_ts[i]->s_name); return; }
+        if (!wc_getarray(x->x_ts[i], n, &w)) { pd_error(x, "wfs.calc: table %s missing or too short", x->x_ts[i]->s_name); return; }
         for (int k = 0; k < n; k++) tb[i][k] = w[k].w_float;
     }
     if (wc_getarray(x->x_dC, n, &w)) for (int k = 0; k < n; k++) dc[k] = w[k].w_float; else memset(dc, 0, n * sizeof(float));
@@ -110,35 +110,35 @@ static void wfscalc_bang(t_wfscalc *x)
     outlet_float(x->x_out, mode);
 }
 
-static void wfscalc_list(t_wfscalc *x, t_symbol *s, int argc, t_atom *argv)
+static void wfs_calc_list(t_wfs_calc *x, t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
     if (argc > WC_NSTATE) argc = WC_NSTATE;
     for (int i = 0; i < argc; i++) x->x_state[i] = atom_getfloat(argv + i);
 }
 
-static void wfscalc_float(t_wfscalc *x, t_floatarg f) { x->x_state[0] = f; }
+static void wfs_calc_float(t_wfs_calc *x, t_floatarg f) { x->x_state[0] = f; }
 
-static void wfscalc_dir(t_wfscalc *x, t_symbol *s, int argc, t_atom *argv)
+static void wfs_calc_dir(t_wfs_calc *x, t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
     for (int i = 0; i < 4 && i < argc; i++) x->x_cfg.dir[i] = atom_getfloat(argv + i);
 }
 
-static void wfscalc_thresh(t_wfscalc *x, t_floatarg f) { x->x_cfg.thr = f; }
-static void wfscalc_reset(t_wfscalc *x) { x->x_sigold = 99.f; }
+static void wfs_calc_thresh(t_wfs_calc *x, t_floatarg f) { x->x_cfg.thr = f; }
+static void wfs_calc_reset(t_wfs_calc *x) { x->x_sigold = 99.f; }
 
-static void wfscalc_ref_list(t_wfscalc_ref *r, t_symbol *s, int argc, t_atom *argv)
+static void wfs_calc_ref_list(t_wfs_calc_ref *r, t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
     for (int i = 0; i < 3 && i < argc; i++) r->owner->x_cfg.ref[i] = atom_getfloat(argv + i);
 }
 
-static void *wfscalc_new(t_symbol *s, int argc, t_atom *argv)
+static void *wfs_calc_new(t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
-    if (argc < 8) { pd_error(0, "wfscalc: arguments <ns> <nspk> <dC> <gC> <dT> <gT> <gS> <gH>"); return 0; }
-    t_wfscalc *x = (t_wfscalc *)pd_new(wfscalc_class);
+    if (argc < 8) { pd_error(0, "wfs.calc: arguments <ns> <nspk> <dC> <gC> <dT> <gT> <gS> <gH>"); return 0; }
+    t_wfs_calc *x = (t_wfs_calc *)pd_new(wfs_calc_class);
     x->x_ns = atom_getsymbol(argv);
     x->x_n = (int)atom_getfloat(argv + 1);
     if (x->x_n < 1) x->x_n = 1;
@@ -165,7 +165,7 @@ static void *wfscalc_new(t_symbol *s, int argc, t_atom *argv)
     { char nm[64]; snprintf(nm, sizeof nm, "%s-subdirs", x->x_ns->s_name); x->x_subdirs = gensym(nm); }
     { char nm[64]; snprintf(nm, sizeof nm, "%s-vpos", x->x_ns->s_name); x->x_vpos = gensym(nm); }
     x->x_vp = 0; x->x_vpcap = 0;
-    x->x_ref = (t_wfscalc_ref *)pd_new(wfscalc_ref_class);
+    x->x_ref = (t_wfs_calc_ref *)pd_new(wfs_calc_ref_class);
     x->x_ref->owner = x;
     { char nm[64]; snprintf(nm, sizeof nm, "%s-g-ref", x->x_ns->s_name); x->x_refsym = gensym(nm); }
     pd_bind(&x->x_ref->pd, x->x_refsym);
@@ -173,7 +173,7 @@ static void *wfscalc_new(t_symbol *s, int argc, t_atom *argv)
     return x;
 }
 
-static void wfscalc_free(t_wfscalc *x)
+static void wfs_calc_free(t_wfs_calc *x)
 {
     for (int i = 0; i < 10; i++) value_release(x->x_vs[i]);
     pd_unbind(&x->x_ref->pd, x->x_refsym);
@@ -182,16 +182,20 @@ static void wfscalc_free(t_wfscalc *x)
     free(x->x_vp);
 }
 
-void wfscalc_setup(void)
+void wfs_calc_setup(void)
 {
-    wfscalc_class = class_new(gensym("wfscalc"), (t_newmethod)wfscalc_new, (t_method)wfscalc_free,
-                              sizeof(t_wfscalc), CLASS_DEFAULT, A_GIMME, 0);
-    class_addbang(wfscalc_class, wfscalc_bang);
-    class_addlist(wfscalc_class, wfscalc_list);
-    class_addfloat(wfscalc_class, wfscalc_float);
-    class_addmethod(wfscalc_class, (t_method)wfscalc_dir, gensym("dir"), A_GIMME, 0);
-    class_addmethod(wfscalc_class, (t_method)wfscalc_thresh, gensym("thresh"), A_FLOAT, 0);
-    class_addmethod(wfscalc_class, (t_method)wfscalc_reset, gensym("reset"), 0);
-    wfscalc_ref_class = class_new(gensym("wfscalc-ref"), 0, 0, sizeof(t_wfscalc_ref), CLASS_PD, 0);
-    class_addlist(wfscalc_ref_class, wfscalc_ref_list);
+    wfs_calc_class = class_new(gensym("wfs.calc"), (t_newmethod)wfs_calc_new, (t_method)wfs_calc_free,
+                              sizeof(t_wfs_calc), CLASS_DEFAULT, A_GIMME, 0);
+    class_addbang(wfs_calc_class, wfs_calc_bang);
+    class_addlist(wfs_calc_class, wfs_calc_list);
+    class_addfloat(wfs_calc_class, wfs_calc_float);
+    class_addmethod(wfs_calc_class, (t_method)wfs_calc_dir, gensym("dir"), A_GIMME, 0);
+    class_addmethod(wfs_calc_class, (t_method)wfs_calc_thresh, gensym("thresh"), A_FLOAT, 0);
+    class_addmethod(wfs_calc_class, (t_method)wfs_calc_reset, gensym("reset"), 0);
+    wfs_calc_ref_class = class_new(gensym("wfs.calc-ref"), 0, 0, sizeof(t_wfs_calc_ref), CLASS_PD, 0);
+    class_addlist(wfs_calc_ref_class, wfs_calc_ref_list);
 }
+
+/* Pd's loader looks for setup_<name> with '.' written as 0x2e for a class name with a dot ("wfs.calc");
+ * wfs_calc_setup() is the name for static linking (pdesp). */
+void setup_wfs0x2ecalc(void) { wfs_calc_setup(); }

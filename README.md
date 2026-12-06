@@ -52,7 +52,8 @@ mapping).
 | `wfs~.pd`, `wfs~-help.pd` | the object: creates `wfs.mcsystem~` (processes 0, default) or `wfs.pdsystem~` (processes > 0); its help patch |
 | `lib/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; per source: `wfs.config` (configuration store), `wfs.src~` (source state, crossover, prefilter, air damping), `wfs.xover~` (subwoofer crossover), `wfs.prefilter~` + `wfs.pfsection`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
-| `ext/wfscalc` | the `wfscalc` external (C: all speakers' delay/gain for one source, `wfsmodel.py` in float) with its abstraction fallback `wfscalc.pd` and equivalence tests (C = abstraction = model) |
+| `ext/wfs.calc` | the `wfs.calc` external (C: all speakers' delay/gain for one source, `wfsmodel.py` in float) with its abstraction fallback `lib/wfs.calc.pd` and equivalence tests (C = abstraction = model) |
+| `ext/wfs.srcparam` | the `wfs.srcparam` external (C: the per-update source parameters of `wfs.src~` - sigma, air-damping cutoff, tc and tap lists, `wfsmodel.py` in float) with its abstraction fallback `lib/wfs.srcparam.pd` and equivalence tests |
 | `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`), the reference for `wfs.setup`; stdlib only |
 | `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js`; `wfsfield.js` ports the driving functions of `wfsmodel.py` (sound-field view), checked by `fieldtest.js`; `bridge.py`, `osc.js`, `link.js`: link to a running Pd patch over OSC ([doc/viewer-link.md](doc/viewer-link.md)) |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only), also the spatial-aliasing ray model and the sweet-spot selection (roadmap item 8) |
