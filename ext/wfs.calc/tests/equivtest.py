@@ -96,6 +96,9 @@ def make_patch(n):
     conns += [(wr, 0, m, 0), (m, 0, res, 0)]
     q = add("#X obj 10 700 qlist;")
     lb = add("#X obj 10 650 loadbang;")
+    tm = add("#X msg 10 680 2;")            # [v e_0_tthr]: the source's jump threshold [ms], read by [wfs.calc]
+    tv = add("#X obj 60 680 v e_0_tthr;")
+    conns += [(lb, 0, tm, 0), (tm, 0, tv, 0)]
     m2 = add("#X msg 10 670 read CASEFILE \\, rewind \\, bang;")
     conns += [(lb, 0, m2, 0), (m2, 0, q, 0)]
     return "#N canvas 0 0 1100 800 12;\n" + "\n".join(objs) + "\n" + "\n".join("#X connect %d %d %d %d;" % c for c in conns) + "\n"

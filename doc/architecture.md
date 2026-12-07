@@ -130,7 +130,7 @@ Everything after `inlet~` (crossover, prefilter, damping, all outputs) is linear
 (`G = C·max(R, 0.1)`, `A = 1`). The voice does not receive a list when the geometry changes: it gets a bang
 (`<ns>_<i>_tap`) and `wfs.calc` reads the tap values (see the value groups below).
 
-### Value groups and update phases (design, not built yet)
+### Value groups and update phases (partly built)
 
 Parameters are `[v]` values and tables read where they are used (in `[expr]` and in `wfs.calc`), not lists that travel
 from object to object. Values that belong together form a **group**; whoever changes a group sets its **group flag**
@@ -147,23 +147,24 @@ from object to object. Values that belong together form a **group**; whoever cha
 | setup constants | `<ns>_c d0 dim rmin hyst fsoft rx ry rz pf K C` | `wfs.config` | `dcfg` | all sources: everything that depends on them is dirty |
 | sweet spot / hybrid | `<ns>_sweet_*`, `hyb_*`, `hpf`, `subpan` | `wfs.config` | `dsw` | `wfs.calc` (window, VBAP, subs) |
 
-A message only sets values and flags (cheap, no computing). Computing runs in three phases, so that many sources
-moving at once do not pile up in one DSP block:
+**Built so far** (switch: `stagger K` to the system, value `<ns>_g_stagger`, default 0 = off, everything immediate as
+before): one flag, `<ns>_<i>_sdirty`, for the whole tap update of a source; the scheduler `wfs.sched` and the hold stage
+`wfs.hold` in front of `tapmatrix~`. The other flags of the table are not separate yet. The two lists below describe
+what runs with `stagger K > 0`:
 
-1. **Write.** The control message sets its values and the flag of its group. Several messages for one source before the
-   next phase merge: the flag is set once, the stage runs once.
-2. **Compute, staggered.** A scheduler (one counter per block, or a `[metro]`) walks round-robin over the sources and
-   handles at most K flagged sources per tick: hull distance and sigma, then the tap values, then `wfs.calc`, which
-   writes the target rows `dT gT gS gH`. K is the load limit: with N sources an update takes up to N/K ticks longer.
-   Flags that a stage depends on (a setup constant changed) mark all sources dirty; they are then worked off over
-   several ticks.
-3. **Apply, synchronously.** When a cycle has finished, one trigger sends every finished row to `tapmatrix~` (`row` /
-   `jump`), so the speaker DSPs get all new values at the same time and never a mix of old and new rows.
+1. **Write.** The control message sets its values and the flag (`wfs.src~`: the bang that would run `wfs.srctap` and
+   send `<ns>_<i>_tap` only sets `<ns>_<i>_sdirty`; the hull distance is still computed at once). Several messages for
+   one source before the next phase merge: the flag is set once, the stage runs once.
+2. **Compute, staggered.** `wfs.sched` (a `[metro 2]`, value `<ns>_g_nsrc` = number of sources) walks round-robin
+   over the sources and bangs `<ns>_<i>_sch` for K of them per tick; a source with its flag set clears it and runs
+   `wfs.srctap`, then the voice (`wfs.calc`), which produces the row or jump. K is the load limit: with N sources an
+   update takes up to N/K ticks longer.
+3. **Apply, synchronously.** The voice's last stage `wfs.hold` keeps the latest row and the latest jump (a jump wins:
+   it already carries the newest values); at the end of every tick the scheduler bangs `<ns>_apply` and all holds send
+   their message to `tapmatrix~` (`<ns>_tm`, `<ns>_tms`) in one go. The `get` of the current row (`dC gC`) is not held.
 
-Points to settle: the jump test compares the target with the current row (`dC gC`, read from `tapmatrix~`): these must be
-read in phase 3 or right before it, otherwise the test works on stale values. The flags are written by one object and
-cleared by one other, so there is no race inside one Pd scheduler tick. The gain of the staggering has to be measured
-on the board (how big the clumps of the current immediate scheme really are) before it is built.
+Points to settle: the gain of the staggering has to be measured on the board (how big the clumps of the immediate
+scheme really are). Flags for the other groups (setup constants mark all sources dirty) are not built.
 
 ### Per source × speaker (`[pd calc]` in `wfs.mcvoice~`)
 

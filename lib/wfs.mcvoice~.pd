@@ -43,7 +43,7 @@
 #X obj 30 590 list append \$0_dT \$0_gT;
 #X obj 30 615 list prepend jump \$1;
 #X obj 30 640 list trim;
-#X obj 30 695 s \$2_tm;
+#X obj 30 695 wfs.hold \$2 tm;
 #X obj 42 296 outlet~;
 #X obj 108 665 t a a;
 #X obj 30 665 t a a;
@@ -61,7 +61,7 @@
 #X obj 23 238 pack s f f s s;
 #X obj 151 240 pack s f f s s;
 #X obj 21 279 list trim;
-#X obj 21 311 s \$2_tms;
+#X obj 21 311 wfs.hold \$2 tms;
 #X text 295 19 pd subrow: with the second tapmatrix~ (subwoofers and / or the hybrid: 2 rows per source) the same row / jump message for its two inputs of this source: 'row|jump <2i> <ms> <\$0>-dT <\$0>-gS' (the low band: the subwoofers) and '<2i+1> ... <\$0>-gH' (the hybrid's high band) to [r <ns>_tms] in wfs.mcsystem~. Without that matrix the messages find no receiver., f 50;
 #X connect 0 0 1 0;
 #X connect 1 0 2 0;

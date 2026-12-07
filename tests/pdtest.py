@@ -121,6 +121,10 @@ def build_patch(S, msgs, path, wav):
     ld = p.msg(100, 10, "load setup.wfs.txt")  # relative to this patch
     p.connect(lb, 0, ld, 0)
     p.connect(ld, 0, sysm, 0)
+    if os.environ.get("WFS_STAGGER"):   # staggered scheduler (K sources per 2 ms tick) with the synchronous apply
+        sg = p.msg(100, 25, f"stagger {os.environ['WFS_STAGGER']}")
+        p.connect(lb, 0, sg, 0)
+        p.connect(sg, 0, sysm, 0)
     d = p.obj(300, 10, "del 5")
     p.connect(lb, 0, d, 0)
     m = p.msg(300, 40, ", ".join(x[1:] if x.startswith("!") else f"src 0 {x}" for x in msgs))
