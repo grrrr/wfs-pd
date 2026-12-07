@@ -6,7 +6,7 @@
 #X obj 16 773 lop~ 1e+06;
 #X obj 76 82 inlet;
 #X obj 126 83 r \$1_\$2_ctl;
-#X obj 500 173 route type damp update;
+#X obj 640 173 route type damp update;
 #X obj 233 81 r \$1_update;
 #X obj 839 542 r \$1_g_nhull;
 #X obj 301 640 s \$1_\$2_tap;
@@ -49,8 +49,8 @@
 #X obj 162 633 r \$1_g_xover;
 #X obj 16 805 wfs.xover~ \$1, f 21;
 #X obj 154 769 r \$1_g_hybrid;
-#X obj 500 204 t b a;
-#X obj 590 201 t b b b;
+#X obj 640 204 t b a;
+#X obj 730 201 t b b b;
 #X obj 893 463 t b b b;
 #X obj 976 456 f 1;
 #X obj 977 482 sel 1;
@@ -371,7 +371,7 @@
 #X connect 4 1 5 0;
 #X connect 6 0 7 0;
 #X connect 6 1 2 1;
-#X restore 130 148 pd route_focus;;
+#X restore 260 148 pd route_focus;;
 #N canvas 60 60 900 640 route_tc 0;
 #X obj 20 10 inlet;;
 #X obj 140 10 inlet;;
@@ -423,7 +423,7 @@
 #X connect 1 0 4 4;
 #X connect 2 0 4 4;
 #X connect 5 1 7 0;
-#X restore 215 148 pd route_tc;;
+#X restore 345 148 pd route_tc;;
 #N canvas 60 60 900 640 route_level 0;
 #X obj 20 10 inlet;;
 #X obj 140 10 inlet;;
@@ -463,7 +463,7 @@
 #X connect 1 0 4 1;
 #X connect 2 0 4 3;
 #X connect 4 0 7 0;
-#X restore 285 148 pd route_level;;
+#X restore 415 148 pd route_level;;
 #N canvas 60 60 900 640 route_dir 0;
 #X obj 20 10 inlet;;
 #X obj 20 50 route dirpat dirfacing;;
@@ -524,7 +524,7 @@
 #X connect 1 1 2 1;
 #X connect 1 2 3 0;
 #X connect 2 0 4 0;
-#X restore 360 148 pd route_dir;;
+#X restore 490 148 pd route_dir;;
 #N canvas 60 60 900 640 route_law 0;
 #X obj 20 10 inlet;;
 #X obj 20 50 route rolloff maxamp;;
@@ -542,7 +542,7 @@
 #X connect 3 1 5 0;
 #X connect 2 0 7 0;
 #X connect 3 0 7 0;
-#X restore 430 148 pd route_law;;
+#X restore 560 148 pd route_law;;
 #X connect 2 0 31 0;
 #X connect 3 0 4 0;
 #X connect 4 0 19 0;
