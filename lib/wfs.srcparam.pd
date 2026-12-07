@@ -1,7 +1,7 @@
-#N canvas 100 60 760 420 12;
-#X text 10 8 wfs.srcparam -- the per-update source parameters of wfs.src~. Input: the state list of wfs.src~ with its selector first (1 or 2\, then 30 floats). Selector 1: outlet 3 = sigma. Selector 2: outlet 2 = air damping cutoff [Hz]\, outlet 1 = tc list (ramp \, jump threshold \, xfade)\, outlet 0 = tap list (16 floats)\, in this order. Same interface as the C external [wfs.srcparam] (ext/wfs.srcparam\, tools/wfsmodel.py in float): this abstraction is its vanilla fallback and the reference of its tests., f 90;
+#N canvas 100 60 681 362 12;
+#X text 10 8 wfs.srcparam -- the per-update source parameters of wfs.src~. Input: the state list of wfs.src~ with its selector first (1 or 2\\\, then 30 floats). Selector 1: outlet 3 = sigma. Selector 2: outlet 2 = air damping cutoff [Hz]\\\, outlet 1 = tc list (ramp \, jump threshold \, xfade)\\\, outlet 0 = tap list (16 floats)\\\, in this order. Same interface as the C external [wfs.srcparam] (ext/wfs.srcparam\\\, tools/wfsmodel.py in float): this abstraction is its vanilla fallback and the reference of its tests., f 90;
 #X obj 20 110 inlet;
-#X obj 20 150 route 1 2;
+#X obj 20 138 route 1 2;
 #N canvas 100 100 840 495 sigma 0;
 #X obj 10 10 inlet;
 #X text 23 32 state list, f 11;
@@ -10,12 +10,12 @@
 #X text 30 172 inside the listening area (hull distance > hyst) \, normal as soon as it is outside (hull distance < 0) \, else unchanged - the band lies inside only: focused behind the array would be silent, f 100;
 #X text 30 211 (coming from a plane wave in auto mode: by the sign of the hull distance), f 100;
 #X text 30 244 source state list (from the state pack \, selector stripped): $f1 $f2 $f3 x y z \, $f4 type (0 auto \, 1 point \, 2 focused \, 3 plane) \, $f5 gain [dB] \, $f6 rolloff [dB/doubling] \, $f7 maxamp [m] \, $f8 damp \, $f9 ramp [ms] \, $f10 doppler \, $f11 maxdoppler \, $f12 xfade [ms] \, $f13 focusdir given? \, $f14 $f15 $f16 given focus direction \, $f17 focuswidth [deg] \, $f18 on \, $f19 $f20 $f21 reference point \, $f22 c [m/s] \, $f23 latency D0 [ms] \, $f24 dim (0 = 2.5D \, 1 = 3D) \, $f25 rmin [m] \, $f26 prefilter flo [Hz] \, $f27 hysteresis [m] \, $f28 focus softness \, $f29 sigma \, $f30 hull distance [m], f 100;
-#X obj 10 362 expr if($f4==3 \, 0 \, if($f4==1 \, 1 \, if($f4==2 \, -1 \, if($f30>$f27 \, -1 \, if($f30<0 \, 1 \, if($f29==0 \, if($f30>0 \, -1 \, 1) \, $f29)))))), f 42;
+#X obj 10 362 expr if($f4==3 \, 0 \, if($f4==1 \, 1 \, if($f4==2 \, -1 \, if($f30>$f27 \, -1 \, if($f30<0 \, 1 \, if($f29==0 \, if($f30>0 \, -1 \, 1) \, $f29)))))), f 93;
 #X obj 10 435 outlet;
 #X connect 0 0 7 0;
 #X connect 7 0 8 0;
-#X restore 330 200 pd sigma;
-#X obj 100 190 t a a a, f 22;
+#X restore 373 239 pd sigma;
+#X obj 48 200 t a a a, f 22;
 #N canvas -192 -1081 760 333 tap 0;
 #X obj 29 17 inlet;
 #X obj 25 264 outlet;
