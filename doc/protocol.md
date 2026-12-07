@@ -108,7 +108,7 @@ instance. The examples use `wfs`.
 | tables `<ns>-sx sy sz snx sny snz sw sr` | speaker positions, normals, weights, and distances to `ref` |
 | tables `<ns>-hnx hny hnz hd` | hull planes |
 | `<ns>-g-<param>` | global parameters, forwarded by `wfs.config` |
-| `<ns>-<i>-tap` | source → voice: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin` |
+| `<ns>-<i>-tap` | source → voice: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin A T`, geometry only: `G = C·max(R, 0.1)` (plane: `C`) and `A = 1`; the level (gain, rolloff, maxamp, on) is not in it, `wfs.src~` applies it to the signal |
 | `<ns>-<i>-dir` | source → voice: `b fx fy fz` (b = 1 − a, the facing vector); zeros = omni |
 | `<ns>-<i>-tc` | source → voice: `ramp jumpthreshold xfade` |
 

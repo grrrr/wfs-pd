@@ -115,12 +115,18 @@ by sources over 2 processes 63 % / 163 %, over 4 processes 74 % / 239 %. Speaker
 ```
 inlet~ -> wfs.xover~ -> high: wfs.prefilter~ -> lop~ (air damping) -> outlet~ (-> tapmatrix~ input i)
                      -> low (subwoofers; off without them) -> right outlet~ (-> the second tapmatrix~)
-control -> state [pack] (30 values) -> pass 1: hull distance, normal/focused decision (hysteresis)
-                                    -> pass 2: one list per update  [s <ns>-<i>-tap]
+control -> per-value cells, one stage per dependency (a message runs only the stages it touches):
+           position / type -> geometry (30-value [pack]: hull distance, normal/focused decision, tap list
+                              [s <ns>-<i>-tap]), R, level, damping
+           gain rolloff maxamp on -> level only:  [line~] -> [*~] right after inlet~ (ramp = line~ time)
+           damp -> damping only:  cutoff -> [lop~]
+           ramp doppler maxdoppler xfade -> tc only  [s <ns>-<i>-tc]
+           focusdir focuswidth focusauto -> geometry only when focused (sigma < 0)
 ```
 
-All source-level math (distance law, focus direction, plane-wave direction, normalisation constant)
-happens once per update in `[expr]`s fed by the state list. The voice receives a single 16-element list
+Everything after `inlet~` (crossover, prefilter, damping, all outputs) is linear, so the source's level
+`S = 10^(gain/20)·on·distance law` multiplies the signal; the tap list carries the geometry only
+(`G = C·max(R, 0.1)`, `A = 1`). The voice receives a single 16-element list when the geometry changes
 (14 for the array, A and T for the subwoofers).
 
 ### Per source × speaker (`[pd calc]` in `wfs.mcvoice~`)
