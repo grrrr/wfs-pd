@@ -434,7 +434,7 @@
 #X msg 868 599 0;
 #X obj 874 630 v \$1_\$2_spdirty;
 #X text 1230 330 position flag: a position message only sets [v <ns>_<i>_spdirty] with stagger > 0 and the hull loop runs in the scheduler slot just before wfs.srctap - several positions merge into one hull loop. Other messages (focus and rolloff and type ...) do not run the hull loop at all as the hull distance only depends on the position;
-#X obj 33 259 s \$0_rlimit;
+#X obj 33 259 s \$0_ratelimit;
 #X obj 995 257 r \$0_ratelimit;
 #X connect 2 0 49 0;
 #X connect 3 0 4 0;
