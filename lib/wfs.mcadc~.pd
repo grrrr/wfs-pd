@@ -2,7 +2,7 @@
 #X text 10 10 wfs.mcadc~ <namespace> <n> [offset] [first] -- audio inputs offset+1 .. offset+n -> the sources first .. first+n-1 of the system <namespace> \; the outlet~ passes the n channels on, f 72;
 #X obj 10 236 adc~ -m 1 1;
 #X obj 10 69 loadbang;
-#X obj 88 69 r \$1-built;
+#X obj 88 69 r \$1_built;
 #X text 172 69 (also when created by dynamic patching: no loadbang there);
 #X obj 10 114 f \$3;
 #X obj 10 140 + 1, f 4;

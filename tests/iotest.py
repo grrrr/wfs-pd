@@ -2,9 +2,9 @@
 """wfs.mcdac~ and wfs.mcadc~: channel offsets and the setup's 'out' mapping.
 
 A sub-process ([pd~], used here as the sound card) runs
-  * a fake speaker bus io-spk with 8 channels of the values 1..8 -> [wfs.mcdac~ io 2]
+  * a fake speaker bus io_spk with 8 channels of the values 1..8 -> [wfs.mcdac~ io 2]
     (offset 2; speakers 0 and 1 remapped by 'out 0 9' / 'out 1 10' -> channels 11, 12),
-  * [wfs.mcadc~ io 3 1 2]: audio inputs 2..4 -> sources 2..4 (read back from catch~ io-in-<i>).
+  * [wfs.mcadc~ io 3 1 2]: audio inputs 2..4 -> sources 2..4 (read back from catch~ io_in_<i>).
 The parent feeds 10, 20, 30, 40 into the inputs 1..4 and reads the 12 outputs.
 
 The steps are driven by the sub-process, not by fixed delays (it may need longer to start than a
@@ -35,12 +35,12 @@ def sub_patch(path):
     p.obj(0, 0, f"declare -path {os.path.join(ROOT, 'lib')}")
     p.obj(0, 0, "wfs.config io 8 1")
     sg = p.obj(0, 0, "sig~ 1 2 3 4 5 6 7 8")
-    sd = p.obj(0, 0, "send~ io-spk 8")
+    sd = p.obj(0, 0, "send~ io_spk 8")
     p.connect(sg, 0, sd, 0)
     p.obj(0, 0, "wfs.mcdac~ io 2")
     p.obj(0, 0, "wfs.mcadc~ io 3 1 2")
     r = p.obj(0, 0, "r go")
-    m = p.msg(0, 0, "; io-built bang; io-g-out 0 9; io-g-out 1 10; io-spk-load bang")
+    m = p.msg(0, 0, "; io_built bang; io_g_out 0 9; io_g_out 1 10; io_spk_load bang")
     p.connect(r, 0, m, 0)
     rr = p.obj(0, 0, "r report")
     so = p.obj(0, 0, "stdout")
@@ -50,7 +50,7 @@ def sub_patch(path):
     p.connect(lb, 0, rd, 0)
     p.connect(rd, 0, so, 0)
     for i in (2, 3, 4):  # (one line per value: no fan-out order to rely on)
-        c = p.obj(0, 0, f"catch~ io-in-{i}")
+        c = p.obj(0, 0, f"catch~ io_in_{i}")
         s = p.obj(0, 0, "snapshot~")
         p.connect(c, 0, s, 0)
         p.connect(rr, 0, s, 0)

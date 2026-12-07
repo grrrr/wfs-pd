@@ -83,12 +83,12 @@ def make_setup(rng):
 
 
 def cfg_vals(g, spks, ss, hy, pan):
-    """The system values of the setup under the names of the [v <ns>-...] of wfs.config (what the core and the patch read)."""
+    """The system values of the setup under the names of the [v <ns>_...] of wfs.config (what the core and the patch read)."""
     window = bool(hy and hy.mode == "window")
     sx, sy = (hy.spot.centre[0], hy.spot.centre[1]) if window else ((ss.centre[0], ss.centre[1]) if ss else (0.0, 0.0))
-    return {"sweet-x": sx, "sweet-y": sy, "sweet-r": ss.radius if ss else 0.0, "sweet-m": ss.margin if ss else 0.3,
-            "hyb-r": hy.spot.radius if window else 0.0, "hyb-act": 1.0 if hy else 0.0, "subpan": pan,
-            "hyb-m": 1.0 if (hy and hy.mode == "vbap") else 0.0, "refz": g.ref[2],
+    return {"sweet_x": sx, "sweet_y": sy, "sweet_r": ss.radius if ss else 0.0, "sweet_m": ss.margin if ss else 0.3,
+            "hyb_r": hy.spot.radius if window else 0.0, "hyb_act": 1.0 if hy else 0.0, "subpan": pan,
+            "hyb_m": 1.0 if (hy and hy.mode == "vbap") else 0.0, "refz": g.ref[2],
             "hpf": {1: math.sqrt(g.fhi / g.flo), 2: g.fhi / g.flo}.get(g.pf, 1.0) if g.flo > 0 else 1.0}
 
 
@@ -101,15 +101,15 @@ def run(g, spks, p, ss, hy, pan, grp, dirv, vb, dc=None, gc=None, thr=2.0):
     t = Tab(n, tabs["sx"], tabs["sy"], tabs["sz"], tabs["nx"], tabs["ny"], tabs["nz"], tabs["w"], tabs["r2"], sub, trim)
     c = Cfg()
     cv = cfg_vals(g, spks, ss, hy, pan)
-    c.sw_x, c.sw_y, c.sw_r, c.sw_m, c.hy_r = cv["sweet-x"], cv["sweet-y"], cv["sweet-r"], cv["sweet-m"], cv["hyb-r"]
-    c.hyb_on, c.subpan = int(cv["hyb-act"] != 0), cv["subpan"]
+    c.sw_x, c.sw_y, c.sw_r, c.sw_m, c.hy_r = cv["sweet_x"], cv["sweet_y"], cv["sweet_r"], cv["sweet_m"], cv["hyb_r"]
+    c.hyb_on, c.subpan = int(cv["hyb_act"] != 0), cv["subpan"]
     for i in range(3):
         c.ref[i] = g.ref[i]
     gv = arr([x for u in grp for x in u])
     c.ngrp, c.grp = len(grp), C.cast(gv, FP)
     for i in range(4):
         c.dir[i] = dirv[i]
-    c.hyb_vbap, c.refz, c.hpf = int(cv["hyb-m"] == 1), cv["refz"], cv["hpf"]
+    c.hyb_vbap, c.refz, c.hpf = int(cv["hyb_m"] == 1), cv["refz"], cv["hpf"]
     vp = arr([v for s_ in spks if not s_.sub for v in (s_.x, s_.y)])
     c.nvpos, c.vpos = sum(1 for s_ in spks if not s_.sub), C.cast(vp, FP)
     c.thr = thr

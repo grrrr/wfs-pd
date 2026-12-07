@@ -4,7 +4,7 @@ messages of the WFS system (the same lines tools/wfsgen.py writes into a .wfs.tx
 
   load <file.json>   relative to the patch that contains the object, or an absolute path
   with a text name:  [text define <text-name>] gets "clear" and one "addline" per message, then the outlet
-                     bangs (wfs.mcsystem~ uses this: [wfs.setup $0-cfg])
+                     bangs (wfs.mcsystem~ uses this: [wfs.setup $0_cfg])
   without:           every message goes out of the outlet (e.g. into [s <ns>-cfg]), then "done"
 
 A port of build_setup() and config_messages() of tools/wfsgen.py (the reference; tests/setuptest.py

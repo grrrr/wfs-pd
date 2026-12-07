@@ -53,7 +53,6 @@ mapping).
 | `lib/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`; multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; per source: `wfs.config` (configuration store), `wfs.src~` (source state, crossover, prefilter, air damping), `wfs.xover~` (subwoofer crossover), `wfs.prefilter~` + `wfs.pfsection`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
 | `ext/wfs.calc` | the `wfs.calc` external (C: all speakers' delay/gain for one source, `wfsmodel.py` in float) with its abstraction fallback `lib/wfs.calc.pd` and equivalence tests (C = abstraction = model) |
-| `ext/wfs.srcparam` | the `wfs.srcparam` external (C: the per-update source parameters of `wfs.src~` - sigma, air-damping cutoff, tc and tap lists, `wfsmodel.py` in float) with its abstraction fallback `lib/wfs.srcparam.pd` and equivalence tests |
 | `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`), the reference for `wfs.setup`; stdlib only |
 | `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js`; `wfsfield.js` ports the driving functions of `wfsmodel.py` (sound-field view), checked by `fieldtest.js`; `bridge.py`, `osc.js`, `link.js`: link to a running Pd patch over OSC ([doc/viewer-link.md](doc/viewer-link.md)) |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only), also the spatial-aliasing ray model and the sweet-spot selection (roadmap item 8) |
@@ -65,7 +64,7 @@ mapping).
 
 The patches `wfs~.pd`, `wfs~-help.pd` and those in `lib/` are maintained by hand. They are
 structurally static: all setup-dependent data arrives at run time, and the engines rebuild their DSP by
-dynamic patching. The messages that build `[pd $0-dsp]` refer to object numbers inside the created
+dynamic patching. The messages that build `[pd $0_dsp]` refer to object numbers inside the created
 subpatch: the outer layout is free, the created structure must stay consistent with them.
 
 The earlier prototype patches (`main_*.pd`, `wfs_*.pd`, …) are kept locally in `prototype/`; they are not

@@ -6,7 +6,7 @@ positive up.
 
 ## Source control
 
-You can send to `[s <ns>-<i>-ctl]` (`wfs.mcsystem~`; `<ns>` = namespace, see below) or as `src <i> <message>`
+You can send to `[s <ns>_<i>_ctl]` (`wfs.mcsystem~`; `<ns>` = namespace, see below) or as `src <i> <message>`
 to `wfs.mcsystem~` or `wfs.pdsystem~` (the only way for `wfs.pdsystem~`, whose sources live in
 sub-processes).
 
@@ -67,7 +67,7 @@ signal:
 | `[wfs.mcdac~ <ns> [offset]]` | all speakers to the audio outputs: speaker j → channel offset + ch_j, ch_j from the setup's `out j ch`, default j+1 |
 
 
-## Configuration (`[s <ns>-cfg]`)
+## Configuration (`[s <ns>_cfg]`)
 
 These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON setup, or
 `tools/wfsgen.py` writes them into a `.wfs.txt` file. Order matters:
@@ -87,36 +87,36 @@ These come from `load <file>`: `[wfs.setup]` (pdlua) computes them from a JSON s
 | `spk i x y z nx ny nz w` | speaker i: position, normal (into the listening area), weight = spacing (2.5D: m, 3D: m²) × taper × trim gain |
 | `out i ch` | output channel of speaker i (used by `wfs.mcdac~`) |
 | `xover f [pan]` | subwoofer crossover [Hz] (Linkwitz-Riley 4th order) and the direction-dependent sub weighting b (0..1, default 0); only in setups with subwoofers. Takes effect at `done`; a configuration without it has no subwoofers (crossover off) |
-| `sub i ms` | speaker i is a subwoofer, with a delay [ms] (aligning its latency to the slowest speaker); its `spk` weight is its share (1 / number of subs) × trim gain. Takes effect at `done` (`<ns>-ssub`, `<ns>-strim`); every sub plays every source below the crossover, aligned at ref |
-| `dly i ms` | array speaker i gets an extra delay [ms]: the setup's measured latencies, aligned to the slowest speaker (for subs the same value is in `sub`). Staged in `<ns>-strim-new`, applied at `done` (`<ns>-strim`); speakers without a line get 0 |
+| `sub i ms` | speaker i is a subwoofer, with a delay [ms] (aligning its latency to the slowest speaker); its `spk` weight is its share (1 / number of subs) × trim gain. Takes effect at `done` (`<ns>_ssub`, `<ns>_strim`); every sub plays every source below the crossover, aligned at ref |
+| `dly i ms` | array speaker i gets an extra delay [ms]: the setup's measured latencies, aligned to the slowest speaker (for subs the same value is in `sub`). Staged in `<ns>_strim_new`, applied at `done` (`<ns>_strim`); speakers without a line get 0 |
 | `hybridcfg f r m` | the setup's `hybrid` defaults (frequency, radius, mode, applied only while no `hybrid f r m` message set values) and the capability: the engine builds the matrix for the high band (takes effect at `done`) |
-| `vpos x y` | (hybrid, 2.5D) the horizontal position of an array speaker, one line per array speaker in order, not tied to an index (`spkrange` keeps them all): the VBAP pair is found among all of them → `[text <ns>-vpos]` (cleared by `hybridcfg`) |
-| `subdir ux uy uz` | (with pan > 0) the unit direction ref → sub of every sub, in order, not tied to a speaker index: `spkrange` keeps all of them, so the weights are normalised over all subs also in a sub-process. Takes effect at `done` (`[text <ns>-subdirs]`) |
+| `vpos x y` | (hybrid, 2.5D) the horizontal position of an array speaker, one line per array speaker in order, not tied to an index (`spkrange` keeps them all): the VBAP pair is found among all of them → `[text <ns>_vpos]` (cleared by `hybridcfg`) |
+| `subdir ux uy uz` | (with pan > 0) the unit direction ref → sub of every sub, in order, not tied to a speaker index: `spkrange` keeps all of them, so the weights are normalised over all subs also in a sub-process. Takes effect at `done` (`[text <ns>_subdirs]`) |
 | `nhull K`, `hull k nx ny nz d` | convex listening area: inside ⇔ n·x − d ≥ 0 for all k |
 | `done` | load the speaker data and recompute all sources |
-| `sweet …` | as the system message `sweet` (it is passed on to here); kept in `[v <ns>-sweet-x/y/r/r0/m/on]` |
+| `sweet …` | as the system message `sweet` (it is passed on to here); kept in `[v <ns>_sweet_x/y/r/r0/m/on]` |
 
 ## Internal names
 
 All names live in a **namespace** `<ns>`, the first argument of every abstraction (for abstractions
 created by `[clone]` the second, after the instance number): `[wfs.mcsystem~ roomA 4 64 400]` uses
-`roomA-cfg`, `roomA-0-ctl`, and so on. Systems with different namespaces run side by side in one Pd
+`roomA_cfg`, `roomA_0_ctl`, and so on. Systems with different namespaces run side by side in one Pd
 instance. The examples use `wfs`.
 
 | name | content |
 | --- | --- |
-| tables `<ns>-sx sy sz snx sny snz sw sr` | speaker positions, normals, weights, and distances to `ref` |
-| tables `<ns>-hnx hny hnz hd` | hull planes |
-| `<ns>-g-<param>` | global parameters, forwarded by `wfs.config` |
-| `<ns>-<i>-tap` | source → voice: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin A T`, geometry only: `G = C·max(R, 0.1)` (plane: `C`) and `A = 1`; the level (gain, rolloff, maxamp, on) is not in it, `wfs.src~` applies it to the signal |
-| `<ns>-<i>-dir` | source → voice: `b fx fy fz` (b = 1 − a, the facing vector); zeros = omni |
-| `<ns>-<i>-tc` | source → voice: `ramp jumpthreshold xfade` |
+| tables `<ns>_sx sy sz snx sny snz sw sr` | speaker positions, normals, weights, and distances to `ref` |
+| tables `<ns>_hnx hny hnz hd` | hull planes |
+| `<ns>_g_<param>` | global parameters, forwarded by `wfs.config` |
+| `<ns>_<i>_tap` | source → voice: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin A T`, geometry only: `G = C·max(R, 0.1)` (plane: `C`) and `A = 1`; the level (gain, rolloff, maxamp, on) is not in it, `wfs.src~` applies it to the signal |
+| `<ns>_<i>_dir` | source → voice: `b fx fy fz` (b = 1 − a, the facing vector); zeros = omni |
+| `<ns>_<i>_tc` | source → voice: `ramp jumpthreshold xfade` |
 
-| `<ns>-spk-load`, `<ns>-update` | broadcasts after a configuration |
-| `<ns>-built` | sent after every (re)build of the engine |
-| `<ns>-in-<i>` | source input (throw~/catch~) |
-| `<ns>-tm` | voices → `tapmatrix~` (`row`, `jump`, `get` with the voice's arrays) |
-| `<ns>-mcout` | speaker sum (throw~/catch~ with M channels) |
-| `<ns>-spk` | all speakers (send~ with M channels), read by `wfs.mcmon~` and `wfs.mcdac~` |
-| `<ns>-g-out` | `out i ch` pairs from the setup (for `wfs.mcdac~`) |
+| `<ns>_spk_load`, `<ns>_update` | broadcasts after a configuration |
+| `<ns>_built` | sent after every (re)build of the engine |
+| `<ns>_in_<i>` | source input (throw~/catch~) |
+| `<ns>_tm` | voices → `tapmatrix~` (`row`, `jump`, `get` with the voice's arrays) |
+| `<ns>_mcout` | speaker sum (throw~/catch~ with M channels) |
+| `<ns>_spk` | all speakers (send~ with M channels), read by `wfs.mcmon~` and `wfs.mcdac~` |
+| `<ns>_g_out` | `out i ch` pairs from the setup (for `wfs.mcdac~`) |
 | `wfssub …`, `<$0>-to-<k>`, `<$0>-all` | `wfs.pdsystem~`: messages to its sub-processes |

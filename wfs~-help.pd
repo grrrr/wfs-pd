@@ -49,7 +49,7 @@
 #X text 441 555 levels of all speakers (peak \, decaying \, up to 64 \, scale 0..3), f 66;
 #X obj 441 585 wfs.mcmon~ wfs;
 #N canvas 200 171 424 574 levels 0;
-#X text 24 24 levels: |x| of every speaker every 50 ms \, peak with decay (x 0.8) -> array \\\$0-lev (up to 64 speakers), f 42;
+#X text 24 24 levels: |x| of every speaker every 50 ms \, peak with decay (x 0.8) -> array \\\$0_lev (up to 64 speakers), f 42;
 #X obj 26 101 inlet~;
 #X obj 25 136 abs~;
 #X obj 94 99 loadbang;
@@ -58,11 +58,11 @@
 #X text 102 200 (multichannel: a list of all channels);
 #X obj 51 288 list length;
 #X obj 25 317 f, f 4;
-#X obj 143 285 array set \$0-now;
-#X obj 199 104 array define \$0-now 64;
-#X obj 24 520 tabwrite \$0-lev;
-#X obj 176 444 tabread \$0-lev;
-#X obj 23 443 tabread \$0-now;
+#X obj 143 285 array set \$0_now;
+#X obj 199 104 array define \$0_now 64;
+#X obj 24 520 tabwrite \$0_lev;
+#X obj 176 444 tabread \$0_lev;
+#X obj 23 443 tabread \$0_now;
 #X obj 24 481 expr max($f1 \, $f2*0.8);
 #X obj 25 245 t b a, f 8;
 #N canvas 442 399 175 225 loop 0;
@@ -102,7 +102,7 @@
 #X connect 17 1 11 1;
 #X restore 441 611 pd levels;
 #N canvas 0 50 450 250 (subpatch) 0;
-#X array \$0-lev 64 float 2;
+#X array \$0_lev 64 float 2;
 #A color 0;
 #A width 2;
 #X coords 0 3 64 0 384 100 1 0 0;

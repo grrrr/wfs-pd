@@ -1,9 +1,9 @@
 #N canvas 50 50 408 248 12;
 #X text 10 10 wfs.mcmon~ <namespace> -- all speaker signals of wfs.mcsystem~ as one multichannel signal, f 50;
-#X obj 10 53 r \$1-built;
-#X obj 10 98 symbol \$1-spk;
+#X obj 10 53 r \$1_built;
+#X obj 10 98 symbol \$1_spk;
 #X msg 10 130 set \$1;
-#X obj 10 156 receive~ \$1-spk;
+#X obj 10 156 receive~ \$1_spk;
 #X obj 10 199 outlet~;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;

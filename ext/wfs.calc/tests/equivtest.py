@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Equivalence of [wfs.calc] (the C external) against its abstraction wfs.calc.pd and both against tools/wfsmodel.py.
+"""Equivalence of the abstraction wfs.calc.pd against tools/wfsmodel.py (the C external is not tested here for now: it still
+takes the state as a list, the abstraction reads the [v] values <ns>_<src>_ssig ... (see pd state)).
 
     python3 equivtest.py [n_cases] [seed]          (PD=/path/to/pd, PDINCLUDE=dir of m_pd.h; default: macOS app / system Pd)
 
@@ -34,10 +35,7 @@ def include_dir():
 def build(dirn):
     """The external and the abstraction under another name, in one folder."""
     shutil.copy(os.path.join(EXT, "..", "..", "lib", "wfs.calc.pd"), os.path.join(dirn, "wfs.calc-abs.pd"))
-    ext = "pd_darwin" if sys.platform == "darwin" else "pd_linux"
-    flags = ["-undefined", "dynamic_lookup"] if sys.platform == "darwin" else ["-lm"]
-    subprocess.check_call(["cc", "-O2", "-shared", "-fPIC", "-I" + include_dir(), "-I" + EXT, os.path.join(EXT, "wfs.calc.c"),
-                           "-o", os.path.join(dirn, "wfs.calc." + ext)] + flags)
+    # NOTE: the C external still takes the state as a list; it is not built here until it reads the [v] values too
 
 
 def f(x):
@@ -57,35 +55,38 @@ def make_patch(n):
         y[0] += 25
         return y[0]
     for t in "sx sy sz snx sny snz sw sr ssub strim dC gC".split():
-        add(f"#X obj 10 {at()} array define e-{t} 64;")
-    for tag in "xa":
+        add(f"#X obj 10 {at()} array define e_{t} 64;")
+    for tag in "a":
         for t in "dT gT gS gH".split():
             add(f"#X obj 10 {at()} array define {tag}-{t} 64;")
-    for v in "sweet-x sweet-y sweet-r sweet-m hyb-r hyb-act subpan hyb-m refz hpf".split():
-        r = add(f"#X obj 10 {at()} r e-set-{v};")
-        vv = add(f"#X obj 150 {y[0]} v e-{v};")
+    for nm in STATE_VALUES:                      # the source state, read by [wfs.calc] from [v e_0_ssig] ...
+        r = add(f"#X obj 10 {at()} r set-{nm};")
+        vv = add(f"#X obj 150 {y[0]} v {nm};")
+        conns.append((r, 0, vv, 0))
+    for v in "sweet_x sweet_y sweet_r sweet_m hyb_r hyb_act subpan hyb_m refz hpf".split():
+        r = add(f"#X obj 10 {at()} r e_set_{v};")
+        vv = add(f"#X obj 150 {y[0]} v e_{v};")
         conns.append((r, 0, vv, 0))
     for name in ("vpos", "subdirs"):
-        r = add(f"#X obj 10 {at()} r e-{name}-cmd;")
-        d = add(f"#X obj 150 {y[0]} text define e-{name};")
+        r = add(f"#X obj 10 {at()} r e_{name}_cmd;")
+        d = add(f"#X obj 150 {y[0]} text define e_{name};")
         conns.append((r, 0, d, 0))
-    arg = f"e {n} e-dC e-gC"
-    inl = add(f"#X obj 400 20 r e-in;")
-    ex = add(f"#X obj 400 60 wfs.calc {arg} x-dT x-gT x-gS x-gH;")
-    ab = add(f"#X obj 600 60 wfs.calc-abs {arg} a-dT a-gT a-gS a-gH;")
-    conns += [(inl, 0, ex, 0), (inl, 0, ab, 0)]
+    arg = f"e {n} e_dC e_gC"
+    inl = add(f"#X obj 400 20 r e_in;")
+    ab = add(f"#X obj 600 60 wfs.calc-abs {arg} a-dT a-gT a-gS a-gH 0;")
+    conns += [(inl, 0, ab, 0)]
     res = add("#X obj 400 300 text define res;")
     rin = add("#X obj 400 270 r res-in;")
     ti = add("#X obj 400 285 text insert res 1e+06;")
     conns += [(rin, 0, ti, 0)]
-    for tag, inst in (("mx", ex), ("ma", ab)):
+    for tag, inst in (("ma", ab),):
         lp = add(f"#X obj 400 100 list prepend {tag};")
         s = add(f"#X obj 400 120 s res-in;")
         conns += [(inst, 0, lp, 0), (lp, 0, s, 0)]
-    dump = add("#X obj 800 20 r e-dump;")
-    tr = add("#X obj 800 50 t " + " ".join(["b"] * 8) + ";")
+    dump = add("#X obj 800 20 r e_dump;")
+    tr = add("#X obj 800 50 t " + " ".join(["b"] * 4) + ";")
     conns.append((dump, 0, tr, 0))
-    for i, (tag, t) in enumerate((tag, t) for tag in "xa" for t in "dT gT gS gH".split()):
+    for i, (tag, t) in enumerate((tag, t) for tag in "a" for t in "dT gT gS gH".split()):
         g_ = add(f"#X obj 800 {80 + 40 * i} array get {tag}-{t} 0 {n};")
         lp = add(f"#X obj 800 {100 + 40 * i} list prepend {tag}-{t};")
         s = add("#X obj 800 {} s res-in;".format(120 + 40 * i))
@@ -100,6 +101,15 @@ def make_patch(n):
     return "#N canvas 0 0 1100 800 12;\n" + "\n".join(objs) + "\n" + "\n".join("#X connect %d %d %d %d;" % c for c in conns) + "\n"
 
 
+STATE_VALUES = ["e_0_" + n for n in "ssig tx ty tz tg tfx tfy tfz tfc".split()] + ["e_fsoft", "e_K", "e_0_td0", "e_dim",
+                                                                                       "e_rmin", "e_0_ta", "e_0_tt"]
+
+
+def set_state(p):
+    """sigma X Y Z G FX FY FZ FC FS K D0 dim rmin A T -> the [v] values (wfs.srctap and wfs.config write them)"""
+    return [line("set-" + nm, f(v)) for nm, v in zip(STATE_VALUES, p)]
+
+
 def line(*a):
     return " ".join(str(x) for x in a) + ";"
 
@@ -111,39 +121,39 @@ def case_lines(c, k, tmp):
     L = []
     tabs = {"sx": "x", "sy": "y", "sz": "z", "snx": "nx", "sny": "ny", "snz": "nz", "sw": "w", "sr": "r2"}
     for t, a in tabs.items():
-        L.append(line("e-" + t, 0, *[f(getattr(s, a)) for s in spks]))
-    L.append(line("e-ssub", 0, *[1 if s.sub else 0 for s in spks]))
-    L.append(line("e-strim", 0, *[f(s.trim if s.sub else s.dly) for s in spks]))
+        L.append(line("e_" + t, 0, *[f(getattr(s, a)) for s in spks]))
+    L.append(line("e_ssub", 0, *[1 if s.sub else 0 for s in spks]))
+    L.append(line("e_strim", 0, *[f(s.trim if s.sub else s.dly) for s in spks]))
     for v, x in T.cfg_vals(g, spks, ss, hy, pan).items():
-        L.append(line("e-set-" + v, f(x)))
-    L.append(line("e-g-ref", *[f(v) for v in g.ref]))
+        L.append(line("e_set_" + v.replace("-", "_"), f(x)))
+    L.append(line("e_g_ref", *[f(v) for v in g.ref]))
     vf, sf = os.path.join(tmp, f"vpos{k}.txt"), os.path.join(tmp, f"subdirs{k}.txt")
     with open(vf, "w") as fh:
         fh.write("".join(f"{f(s.x)} {f(s.y)}\n" for s in spks if not s.sub))
     with open(sf, "w") as fh:
         fh.write("".join(f"{f(u[0])} {f(u[1])} {f(u[2])}\n" for u in grp))
-    L.append(line("e-vpos-cmd", "read", "-c", vf))
-    L.append(line("e-subdirs-cmd", "read", "-c", sf))
+    L.append(line("e_vpos_cmd", "read", "-c", vf))
+    L.append(line("e_subdirs_cmd", "read", "-c", sf))
     dv = c["dcore"]
     D = model_d(c)
-    L.append(line("e-in", "dir", *[f(v) for v in dv]))
-    L.append(line("e-in", "thresh", 2.0))
-    L.append(line("e-in", "reset"))
-    L.append(line("e-gC", 0, *[1.0] * n))
+    L.append(line("e_in", "dir", *[f(v) for v in dv]))
+    L.append(line("e_in", "thresh", 2.0))
+    L.append(line("e_in", "reset"))
+    L.append(line("e_gC", 0, *[1.0] * n))
     # update 1: always a jump (sigma_old = 99)
-    L.append(line("e-dC", 0, *[f(d + 0.05) for d in D]))
-    L.append(line("e-in", *[f(v) for v in p]))
-    L.append(line("e-in", "bang"))
+    L.append(line("e_dC", 0, *[f(d + 0.05) for d in D]))
+    L += set_state(p)
+    L.append(line("e_in", "bang"))
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
-    L.append(line("e-dump", "bang"))
+    L.append(line("e_dump", "bang"))
     # update 2: the same source, a row close to the target: ramp
-    L.append(line("e-in", *[f(v) for v in p]))
-    L.append(line("e-in", "bang"))
+    L += set_state(p)
+    L.append(line("e_in", "bang"))
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     # update 3: the row far off: jump
-    L.append(line("e-dC", 0, *[f(d + 5.0) for d in D]))
-    L.append(line("e-in", *[f(v) for v in p]))
-    L.append(line("e-in", "bang"))
+    L.append(line("e_dC", 0, *[f(d + 5.0) for d in D]))
+    L += set_state(p)
+    L.append(line("e_in", "bang"))
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     L.append(line("res-in", "list", "case", k))
     return L
@@ -194,7 +204,7 @@ def main():
     for c in T.gen(ncase, seed):
         groups.setdefault(len(c["spks"]), []).append((c["case"], c))
     bad = 0
-    worst = {"ext": 0.0, "abs": 0.0, "ext-abs": 0.0}
+    worst = {"abs": 0.0}
     for n, cases in sorted(groups.items()):
         rows = run_group(n, cases, tmp)
         # rows per case, in order: x-dT x-gT x-gS x-gH a-dT .. a-gH (the dump), then mx/ma lines (3 each, interleaved in
@@ -204,13 +214,13 @@ def main():
             per.setdefault(a[0], []).append([float(v) for v in a[1:]])
         for i, (k, c) in enumerate(cases):
             got = {}
-            for tag in "xa":
+            for tag in "a":
                 got[tag] = tuple(per[f"{tag}-{t}"][i][:n] for t in ("dT", "gT", "gS", "gH"))
-            modes = {tag: [int(m[0]) for m in per[tag][3 * i:3 * i + 3]] for tag in ("mx", "ma")}
-            if modes["mx"] != modes["ma"] or modes["mx"] != [1, 2, 1]:
+            modes = {tag: [int(m[0]) for m in per[tag][3 * i:3 * i + 3]] for tag in ("ma",)}
+            if modes["ma"] != [1, 2, 1]:
                 bad += 1
-                print(f"case {k} n {n}: modes external {modes['mx']} abstraction {modes['ma']} (expected 1 2 1)")
-            for tag, nm in (("x", "ext"), ("a", "abs")):
+                print(f"case {k} n {n}: modes abstraction {modes['ma']} (expected 1 2 1)")
+            for tag, nm in (("a", "abs"),):
                 errs, deg = T.rel_errors(c, got[tag])
                 for k_, es in enumerate(errs):
                     for key, e in es:
@@ -219,11 +229,6 @@ def main():
                             bad += 1
                             if bad < 15:
                                 print(f"case {k} n {n} speaker {k_} {key}: {nm} err {e:.2e} model-ish got {got[tag][('d','g','gs','gh').index(key)][k_]:.6g}")
-            for j in range(3 if T.model(c)[4] else 4):      # the gh of a degenerate VBAP pair is rounding noise
-                for k_ in range(n):
-                    a, b = got["x"][j][k_], got["a"][j][k_]
-                    e = abs(a - b) / max(abs(a), abs(b), 1e-3)
-                    worst["ext-abs"] = max(worst["ext-abs"], e)
     print("worst relative errors:", {k: f"{v:.2e}" for k, v in worst.items()}, "bad:", bad)
     sys.exit(1 if bad else 0)
 

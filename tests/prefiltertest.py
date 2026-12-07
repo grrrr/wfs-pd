@@ -34,7 +34,7 @@ def main():
         lb = p.obj(0, 0, "loadbang")
         d = p.obj(0, 0, "del 10")  # after the prefilter's own loadbang (sample rate)
         p.connect(lb, 0, d, 0)
-        m = p.msg(0, 0, f"; pft-g-pf {typ} {flo} {fhi}; pd dsp 1")
+        m = p.msg(0, 0, f"; pft_g_pf {typ} {flo} {fhi}; pd dsp 1")
         p.connect(d, 0, m, 0)
         di = p.obj(0, 0, "del 50")
         p.connect(lb, 0, di, 0)

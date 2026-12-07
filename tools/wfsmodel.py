@@ -191,7 +191,8 @@ def wfs_constant(g: Globals) -> float:
 
 
 def source_params(g: Globals, s: Source) -> list:
-    """The 16-element list wfs.src~ sends to the voice ([s <ns>-<i>-tap]).
+    """The 16 tap values of a source (wfs.srctap writes them as [v <ns>_<i>_ssig tx ty tz tg tfx tfy tfz tfc td0 ta tt]
+    and bangs [s <ns>_<i>_tap]; K dim rmin fsoft are the global [v <ns>_K dim rmin fsoft]; wfs.calc reads them).
 
     Elements 0..13 drive the array; 14 and 15 the subwoofers: A, the virtual source's amplitude at ref
     (what the WFS field there approximates: level times the distance law, / R for point and focused

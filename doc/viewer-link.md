@@ -83,7 +83,7 @@ the bridge's defaults. Vanilla objects only (`netsend -u -b`, `netreceive -u -b`
 | right outlet | `held <i> 1` on grab, `held <i> 0` on release: pause your own automation of source `i` while it is 1 |
 
 On `/wfs/hello` it sends the setup path again and the state of every source `0 … <nsrc>-1`, which it reads from
-the variables `[v <ns>-<i>-sx]`, `sy`, `sz`, `stype`, `son` that `wfs.src~` keeps (the helper reads them: they have to
+the variables `[v <ns>_<i>_sx]`, `sy`, `sz`, `stype`, `son` that `wfs.src~` keeps (the helper reads them: they have to
 be set there). Notes: the address parts come out of `[oscparse]` as symbols, the abstraction turns the source number
 back into a number (up to 3 digits); Pd has to run without `-batch` (in batch mode it does not poll its sockets).
 Test: `venv/bin/python tests/viewerlinktest.py` (a fake bridge on UDP sockets).

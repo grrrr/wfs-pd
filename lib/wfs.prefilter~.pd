@@ -6,7 +6,7 @@
 #X obj 23 362 biquad~ 0 0 1 0 0;
 #X obj 23 418 biquad~ 0 0 1 0 0;
 #X obj 23 447 outlet~;
-#X obj 137 64 r \$1-g-pf;
+#X obj 137 64 r \$1_g_pf;
 #X obj 137 122 unpack f f f;
 #X obj 253 61 loadbang;
 #X obj 261 121 samplerate~;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test of [wfs.viewerlink] (the Pd side of the viewer link, doc/viewer-link.md): a fake bridge (UDP sockets)
 talks OSC to a patch containing it.  Pd -> bridge: 'src' messages and the setup path become OSC messages, and
-/wfs/hello is answered with the state of every source (read from the [v <ns>-<i>-sx ...] variables of wfs.src~);
+/wfs/hello is answered with the state of every source (read from the [v <ns>_<i>_sx ...] variables of wfs.src~);
 bridge -> Pd: /wfs/src/<i>/<message> comes out as 'src <i> <message>', grab / release as 'held <i> 1/0'.
 
     venv/bin/python tests/viewerlinktest.py
@@ -62,11 +62,11 @@ def main() -> int:
     lb = p.obj(0, 0, "loadbang")
     # the state variables of wfs.src~: source 0 at (-1 4 0) type 0 on; source 1 at (1.5 2.5 0.5) type 3 off; 2 at the origin
     state = {0: (-1, 4, 0, 0, 1), 1: (1.5, 2.5, 0.5, 3, 0), 2: (0, 0, 0, 1, 1)}
-    sv = "; " + "; ".join(f"wfs-{i}-{k} {v}" for i, vals in state.items() for k, v in zip(("sx", "sy", "sz", "stype", "son"), vals))
+    sv = "; " + "; ".join(f"wfs_{i}_{k} {v}" for i, vals in state.items() for k, v in zip(("sx", "sy", "sz", "stype", "son"), vals))
     p.connect(lb, 0, p.msg(0, 0, sv), 0)
     for i in state:
         for k in ("sx", "sy", "sz", "stype", "son"):
-            p.obj(0, 0, f"v wfs-{i}-{k}")
+            p.obj(0, 0, f"v wfs_{i}_{k}")
     d = p.obj(0, 0, "del 300")
     p.connect(lb, 0, d, 0)
     m = p.msg(0, 0, "setup setups/ring16.json, src 0 pos 1 2 3, src 2 on 0")

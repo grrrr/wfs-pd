@@ -11,7 +11,7 @@
      wfs.config                       configuration store (speakers, hull, globals)
      [clone wfs.mcvoice~]             per source: wfs.src~ (state, prefilter, air damping) + [pd calc]
      [tapmatrix~ N M maxdel ramp]     all delays, gains and sums (external or abstraction fallback)
-     -> send~ <ns>-spk                M-channel speaker bus -> wfs.mcdac~ / wfs.mcmon~
+     -> send~ <ns>_spk                M-channel speaker bus -> wfs.mcdac~ / wfs.mcmon~
 ```
 
 * **`wfs~`** (top folder) is the object to use: at load it creates `wfs.mcsystem~` (argument `processes`
@@ -24,7 +24,7 @@
   the speaker count (see below). Speaker outputs go to one multichannel bus. The engine builds its
   `[clone]` by dynamic patching and rebuilds when a loaded setup has a different speaker count. A voice
   switched off with `on 0` stops its DSP (`[switch~]`). Loadbang doesn't reach dynamically created clones,
-  so the engine broadcasts `wfs-built` after every build: voices switch on, and the I/O objects re-bind.
+  so the engine broadcasts `wfs_built` after every build: voices switch on, and the I/O objects re-bind.
 * Until 2026-11 there were also a fixed-size core for hvcc (generated N × M patches) and a classic engine
   with one tap abstraction per source and speaker (`wfs.system~`, for Pd < 0.56). Both were removed:
   hvcc was not faster than Pd (see [performance.md](performance.md#findings)), its code grows with N · M,
@@ -37,11 +37,11 @@ The DSP of the multichannel engine is one **`[tapmatrix~ N M maxdelay ramp]`** i
 delay lines (one per source), N × M taps (delay + gain, 4-point interpolation as `delread4~`), M summed
 outputs. The source signals come as one N-channel signal from the voices (`wfs.mcvoice~` passes the
 prefiltered, air-damped signal of `wfs.src~` to its `outlet~`; `[clone -do]` stacks them), the outputs go
-to `throw~ <ns>-mcout`.
+to `throw~ <ns>_mcout`.
 
 The voice does only the control part. On every source update, a loop over the speakers (`[pd calc]`, the
-formulas of `tap()` in `tools/wfsmodel.py`) evaluates the delay and gain of every speaker, stores the targets in the arrays `$0-dT`/`$0-gT` and sends one message to
-`<ns>-tm`:
+formulas of `tap()` in `tools/wfsmodel.py`) evaluates the delay and gain of every speaker, stores the targets in the arrays `$0_dT`/`$0_gT` and sends one message to
+`<ns>_tm`:
 
 * `row <src> <ramp> <delay-array> <gain-array>`: all M taps of the source ramp linearly to the targets
   (Doppler);
@@ -78,16 +78,16 @@ with two systems side by side, and always in `wfs.pdsystem~`). Fix: grrrr/pure-d
 [pure-data/pure-data#3062](https://github.com/pure-data/pure-data/pull/3062)); it is not in 0.57-0 yet.
 Mono `catch~` is not affected.
 
-`wfs.mcsystem~` works around it, so a stock Pd is fine: `[pd generate]` creates `catch~ <ns>-mcout` and
-`send~ <ns>-spk` without the cord between them, and `[pd catchfix]` connects them after two DSP blocks
+`wfs.mcsystem~` works around it, so a stock Pd is fine: `[pd generate]` creates `catch~ <ns>_mcout` and
+`send~ <ns>_spk` without the cord between them, and `[pd catchfix]` connects them after two DSP blocks
 (`[bang~]`), when `catch~` has output and cleared its first buffer. The speaker bus is silent for these
 two blocks after a rebuild. The CI still builds Pd with the fix (`tests/docker/build_pd.sh`) and passes
 without it as well (`PDPATCH=none`).
 
 ### Audio in and out
 
-The scalable engines contain no `adc~`/`dac~`. Sources are fed through `throw~ <ns>-in-<i>` (`wfs.in~`,
-`wfs.mcin~`), and the engine sends the M speaker signals as one multichannel signal `send~ <ns>-spk`. `wfs.mcadc~ <ns> <n> [offset] [first]` and
+The scalable engines contain no `adc~`/`dac~`. Sources are fed through `throw~ <ns>_in_<i>` (`wfs.in~`,
+`wfs.mcin~`), and the engine sends the M speaker signals as one multichannel signal `send~ <ns>_spk`. `wfs.mcadc~ <ns> <n> [offset] [first]` and
 `wfs.mcdac~ <ns> [offset]` connect these buses to the sound card; `wfs.mcdac~` applies the setup's
 `out j ch` mapping plus the offset (it rebuilds its `dac~` after every engine build and setup load). The
 same engine can therefore run inside a `[pd~]` sub-process, on another machine behind a network bridge,
@@ -116,16 +116,17 @@ by sources over 2 processes 63 % / 163 %, over 4 processes 74 % / 239 %. Speaker
 inlet~ -> wfs.xover~ -> high: wfs.prefilter~ -> lop~ (air damping) -> outlet~ (-> tapmatrix~ input i)
                      -> low (subwoofers; off without them) -> right outlet~ (-> the second tapmatrix~)
 control -> per-value cells, one stage per dependency (a message runs only the stages it touches):
-           position / type -> geometry (30-value [pack]: hull distance, normal/focused decision, tap list
-                              [s <ns>-<i>-tap]), R, level, damping
+           position / type -> geometry (wfs.srctap: hull distance, normal/focused decision, then the tap
+                              values as [v <ns>_<i>_ssig tx ty tz tg tfx tfy tfz tfc td0 ta tt] and a bang
+                              [s <ns>_<i>_tap]; wfs.calc reads the values), R, level, damping
            gain rolloff maxamp on -> level only:  [line~] -> [*~] right after inlet~ (ramp = line~ time)
            damp -> damping only:  cutoff -> [lop~]
-           ramp doppler maxdoppler xfade -> tc only  [s <ns>-<i>-tc]
+           ramp doppler maxdoppler xfade -> tc only  [s <ns>_<i>_tc]
            focusdir focuswidth focusauto -> geometry only when focused (sigma < 0)
 ```
 
 Everything after `inlet~` (crossover, prefilter, damping, all outputs) is linear, so the source's level
-`S = 10^(gain/20)·on·distance law` multiplies the signal; the tap list carries the geometry only
+`S = 10^(gain/20)·on·distance law` multiplies the signal; the tap values carry the geometry only
 (`G = C·max(R, 0.1)`, `A = 1`). The voice receives a single 16-element list when the geometry changes
 (14 for the array, A and T for the subwoofers).
 
@@ -275,16 +276,16 @@ trixie's arm64 build.
    - *Direction-dependent weights* (`crossover.pan` = b): per source v_s = max(0, 1 − b + b cos φ_s), φ_s the
      angle between source and sub seen from ref, normalised to N v_s / Σv, so the sum at ref stays A; faded out
      within 0.5 m of ref. In Pd: `[pd pan]` in `[pd sub]` of `wfs.mcvoice~` (the source direction once per
-     update, Σv over `[text <ns>-subdirs]`, which holds all subs also when `spkrange` / `wfs.pdsystem~` give a
+     update, Σv over `[text <ns>_subdirs]`, which holds all subs also when `spkrange` / `wfs.pdsystem~` give a
      process only some of them; per speaker the factor for its own position). Tested with b = 0.5
      (modules8sub) in `subpdtest.py`, also with a range holding two of the four subs.
    - *Step 2, done*: Pd. `wfs.xover~` (in `wfs.src~`, before the prefilter) splits every source; `wfs.src~`
      gets a second `outlet~` (the low band) and its tap list two more elements (A, T). `wfs.config` stages
-     `xover` and `sub` and takes them over at `done` (`<ns>-ssub`, `<ns>-strim`, `[v <ns>-xover]`), so a
+     `xover` and `sub` and takes them over at `done` (`<ns>_ssub`, `<ns>_strim`, `[v <ns>_xover]`), so a
      configuration without them has no subs. In `[pd calc]` of `wfs.mcvoice~`, `[pd sub]` replaces delay and
-     gain of the subs (gain into `$0-gS`, 0 in the array row); `[pd subrow]` sends the same `row`/`jump` with
-     `$0-gS` to `<ns>-tms`. `wfs.mcsystem~` creates a **second `tapmatrix~`** for the low bands (the voices'
-     right outlets, rows from `<ns>-tms`, summed into the same bus) only when the setup has `xover`: the
+     gain of the subs (gain into `$0_gS`, 0 in the array row); `[pd subrow]` sends the same `row`/`jump` with
+     `$0_gS` to `<ns>_tms`. `wfs.mcsystem~` creates a **second `tapmatrix~`** for the low bands (the voices'
+     right outlets, rows from `<ns>_tms`, summed into the same bus) only when the setup has `xover`: the
      rebuild check after a load compares the number of speakers and the presence of subs. Setups without subs
      cost nothing extra. The subs stay speakers in the same index space (outputs, `spkrange` with the `sub`
      lines, the split of `wfs.pdsystem~`). Tests: `tests/subpdtest.py` (every speaker against the model in its
@@ -332,9 +333,9 @@ trixie's arm64 build.
      `tools/wfsmodel.py` (`aliasing_frequency`, `sweet_window`).
    - *Status*: implemented. Model `tools/wfsmodel.py` (`sweet_window`), map and numbers in step 1 above.
      Pd: the system message `sweet <cx> <cy> <r> [margin]` / `sweet on 0/1` (A/B, default off) →
-     `wfs.config` keeps it in `[v <ns>-sweet-*]` → `[pd sweet]` in `[pd calc]` of `wfs.mcvoice~` multiplies
+     `wfs.config` keeps it in `[v <ns>_sweet_*]` → `[pd sweet]` in `[pd calc]` of `wfs.mcvoice~` multiplies
      the window into every tap's gain; `wfs.pdsystem~` forwards it to its sub-processes and sends it again
-     after a rebuild. Tested against the model (`tests/pdtest.py` `sweet-*`, `scalabletest.py` with
+     after a rebuild. Tested against the model (`tests/pdtest.py` `sweet_*`, `scalabletest.py` with
      `WFS_SWEET`). Open: the prefilter corner, per-source areas.
    - *CPU, measured* (2026-11-27, Docker on aarch64, `tapmatrix~` external with NEON, `wfs.mcsystem~`,
      modules8 with 64 speakers, 16 point sources around at 4 m, centre at ref, margin 0.3 m):
@@ -448,23 +449,23 @@ trixie's arm64 build.
    - *Pd, window mode, done*: `wfs.hybrid~` (in `wfs.src~`, after the air damping) splits the array band at the hybrid frequency
      (LP: the array's band as before, HP: a third `outlet~`, silent while the hybrid is off); the voice's second `outlet~` has two
      channels (`snake~`: the subwoofers' low band, the high band), so the second `tapmatrix~` (now 2N inputs, built for a
-     `sub` or `hybridcfg` setup) has two rows per source: `2i` (subs, `$0-gS`) and `2i + 1` (the high band, `$0-gH`), both with
+     `sub` or `hybridcfg` setup) has two rows per source: `2i` (subs, `$0_gS`) and `2i + 1` (the high band, `$0_gH`), both with
      the delays of the array row. `[pd hsweet]` in `[pd calc]` is a second sweet-spot window with the hybrid's radius,
      `[pd hy]` writes `gH[k]` = the array gain times min(1, wh / wl) (0 off, 0 for subs). `wfs.config` keeps the state (`[pd hybrid]`:
      `hybrid <Hz> <r> <mode>`, `hybrid on 0/1`, the capability from `hybridcfg` taking effect at `done`). `tests/hybpdtest.py`: every speaker
      against the model in the window mode (within 3.4e-3 of the band's largest gain; point, plane, focused; off; on and off).
    - *Pd, VBAP mode, done*: the abstraction `wfs.vbap` (one per voice, in `[pd calc]`) finds the pair once per source update:
-     a loop over all array speakers (`[text <ns>-vpos]`, the `vpos <x> <y>` lines of the setup - not tied to an index, so `spkrange` and
-     the sub-processes of `wfs.pdsystem~` find the same pair as the single engine) around the centre ([v <ns>-sweet-x/y]; the
+     a loop over all array speakers (`[text <ns>_vpos]`, the `vpos <x> <y>` lines of the setup - not tied to an index, so `spkrange` and
+     the sub-processes of `wfs.pdsystem~` find the same pair as the single engine) around the centre ([v <ns>_sweet_x/y]; the
      setup's `ref` is the default centre and the default margin 0.3 m until a `sweet` message sets them) keeps the best
      counter-clockwise and clockwise candidate and counts the speakers at their angles (stacked rows); `[pd hy]` turns that
      into the speaker's gain: `b kl d Kc` at the angle aL, `b kr d Kc` at aR (d: its distance from the centre, Kc = A 4π / hpf,
-     hpf = `[v <ns>-hpf]`), plus `(1 − b)` times the plain gain. Tests: `tests/hybpdtest.py` (VBAP point, plane, focused, near the
+     hpf = `[v <ns>_hpf]`), plus `(1 − b)` times the plain gain. Tests: `tests/hybpdtest.py` (VBAP point, plane, focused, near the
      centre, centre moved, centre = ref), `scalabletest.py` with `WFS_HYBRID="freq radius mode"` (single engine, `wfs.pdsystem~`
      on 2 and 3 processes, `wfs~`, `spkrange`, with and without a sweet spot, early messages), `dyntest.py` with a moving source
      (no clicks).
    - *State*: `hybrid <Hz> <r> <mode>` (the user's values) and `hybrid on 0/1`; the setup's `hybridcfg` values apply only while the
-     user set none (`[v <ns>-hyb-set]`), and `wfs.pdsystem~` forwards to its sub-processes only what the user set (`sweet-set`, `hyb-set`),
+     user set none (`[v <ns>_hyb_set]`), and `wfs.pdsystem~` forwards to its sub-processes only what the user set (`sweet_set`, `hyb_set`),
      so the setups' defaults are not frozen by a resend. The crossover's group delay (0.3 ms at 1.5 kHz) is not compensated for
      the subs: 0.04 dB at 100 Hz. Possible refinement: in window mode the prefilter's upper corner could follow the high band's
      higher aliasing frequency.

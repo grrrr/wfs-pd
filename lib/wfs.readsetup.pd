@@ -23,13 +23,13 @@
 #X obj 119 436 sel 0;
 #X obj 119 464 t b b, f 6;
 #X msg 163 391 1, f 2;
-#X obj 119 562 s pd-\$0-json;
-#N canvas 440 475 450 300 \$0-json 0;
-#X restore 328 567 pd \$0-json;
-#X obj 119 496 list append \$0-in \$1;
+#X obj 119 562 s pd-\$0_json;
+#N canvas 440 475 450 300 \$0_json 0;
+#X restore 328 567 pd \$0_json;
+#X obj 119 496 list append \$0_in \$1;
 #X msg 118 525 obj 10 10 r \$1 \, obj 10 40 wfs.setup \$2 \, connect 0 0 1 0, f 39;
 #X msg 14 464 load \$1;
-#X obj 16 492 s \$0-in;
+#X obj 16 492 s \$0_in;
 #X text 116 590 JSON setups need pdlua (deken: pdlua \; for Pd >= 0.56 github.com/ben-wes/pd-lua), f 38;
 #X text 129 350 json reader is created ad hoc;
 #X connect 2 0 3 0;

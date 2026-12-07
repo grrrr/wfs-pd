@@ -34,8 +34,8 @@ def main():
     pdm = "pd" in sys.argv[2:]
     tag = " pd" if pdm else " mc"
     act = 2 if pdm else 0
-    # control: wfs.pdsystem~ only takes "src <i> ..." on its inlet ([r dyn-sys]); the others listen to <ns>-<i>-ctl
-    ctl = f"dyn-sys src {act}" if pdm else "wfs-0-ctl"
+    # control: wfs.pdsystem~ only takes "src <i> ..." on its inlet ([r dyn_sys]); the others listen to <ns>_<i>_ctl
+    ctl = f"dyn_sys src {act}" if pdm else "wfs_0_ctl"
     with open(os.path.join(ROOT, "setups", f"{setup}.json")) as f:
         S = wfsgen.build_setup(json.load(f))
     out = os.path.join(ROOT, "build", "test", f"dyn{tag.strip() and '-' + tag.strip()}-{setup}")
@@ -54,7 +54,7 @@ def main():
     wfsgen.write_txt(S, os.path.join(out, "setup.wfs.txt"))
     if pdm:
         sysm = p.obj(10, 10, f"wfs.pdsystem~ wfs 3 {len(S['spk'])} {S['maxdelay']}")
-        rs = p.obj(150, 0, "r dyn-sys")
+        rs = p.obj(150, 0, "r dyn_sys")
         p.connect(rs, 0, sysm, 0)
         off = p.msg(150, 20, "src 0 on 0, src 1 on 0")
         p.connect(lb, 0, off, 0)

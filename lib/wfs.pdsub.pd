@@ -15,10 +15,10 @@
 #X obj 231 255 list prepend build;
 #X obj 231 284 list trim;
 #X obj 231 321 wfs.mcsystem~ wfs 1 8 50;
-#X obj 35 123 r wfs-built;
-#X obj 35 162 symbol wfs-spk;
+#X obj 35 123 r wfs_built;
+#X obj 35 162 symbol wfs_spk;
 #X msg 34 294 set \$1;
-#X obj 34 325 receive~ wfs-spk;
+#X obj 34 325 receive~ wfs_spk;
 #X obj 34 356 dac~ 1;
 #X text 31 387 all M speakers (multichannel) to the outputs 1..M = the signal outlets of [pd~], f 29;
 #X connect 2 0 3 0;

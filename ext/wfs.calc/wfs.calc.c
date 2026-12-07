@@ -45,7 +45,7 @@ typedef struct _wfs_calc {
 } t_wfs_calc;
 
 static const char *tabname[10] = { "sx", "sy", "sz", "snx", "sny", "snz", "sw", "sr", "ssub", "strim" };
-static const char *valname[10] = { "sweet-x", "sweet-y", "sweet-r", "sweet-m", "hyb-r", "hyb-act", "subpan", "hyb-m", "refz", "hpf" };
+static const char *valname[10] = { "sweet_x", "sweet_y", "sweet_r", "sweet_m", "hyb_r", "hyb_act", "subpan", "hyb_m", "refz", "hpf" };
 
 static int wc_getarray(t_symbol *s, int n, t_word **w)
 {
@@ -153,21 +153,21 @@ static void *wfs_calc_new(t_symbol *s, int argc, t_atom *argv)
     x->x_sigold = 99.f;
     for (int i = 0; i < 10; i++) {
         char nm[64];
-        snprintf(nm, sizeof nm, "%s-%s", x->x_ns->s_name, valname[i]);
+        snprintf(nm, sizeof nm, "%s_%s", x->x_ns->s_name, valname[i]);
         x->x_vs[i] = gensym(nm);
         x->x_v[i] = value_get(x->x_vs[i]);
     }
     for (int i = 0; i < 10; i++) {
         char nm[64];
-        snprintf(nm, sizeof nm, "%s-%s", x->x_ns->s_name, tabname[i]);
+        snprintf(nm, sizeof nm, "%s_%s", x->x_ns->s_name, tabname[i]);
         x->x_ts[i] = gensym(nm);
     }
-    { char nm[64]; snprintf(nm, sizeof nm, "%s-subdirs", x->x_ns->s_name); x->x_subdirs = gensym(nm); }
-    { char nm[64]; snprintf(nm, sizeof nm, "%s-vpos", x->x_ns->s_name); x->x_vpos = gensym(nm); }
+    { char nm[64]; snprintf(nm, sizeof nm, "%s_subdirs", x->x_ns->s_name); x->x_subdirs = gensym(nm); }
+    { char nm[64]; snprintf(nm, sizeof nm, "%s_vpos", x->x_ns->s_name); x->x_vpos = gensym(nm); }
     x->x_vp = 0; x->x_vpcap = 0;
     x->x_ref = (t_wfs_calc_ref *)pd_new(wfs_calc_ref_class);
     x->x_ref->owner = x;
-    { char nm[64]; snprintf(nm, sizeof nm, "%s-g-ref", x->x_ns->s_name); x->x_refsym = gensym(nm); }
+    { char nm[64]; snprintf(nm, sizeof nm, "%s_g_ref", x->x_ns->s_name); x->x_refsym = gensym(nm); }
     pd_bind(&x->x_ref->pd, x->x_refsym);
     x->x_out = outlet_new(&x->x_obj, &s_float);
     return x;
