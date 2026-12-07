@@ -110,7 +110,7 @@ instance. The examples use `wfs`.
 | `<ns>_g_<param>` | global parameters, forwarded by `wfs.config` |
 | `<ns>_<i>_tap` | source → voice: `sigma X Y Z G FX FY FZ FC FS K D0 dim rmin A T`, geometry only: `G = C·max(R, 0.1)` (plane: `C`) and `A = 1`; the level (gain, rolloff, maxamp, on) is not in it, `wfs.src~` applies it to the signal |
 | `<ns>_<i>_dir` | source → voice: `b fx fy fz` (b = 1 − a, the facing vector); zeros = omni |
-| `<ns>_<i>_tc` | source → voice: `ramp jumpthreshold xfade` |
+| `[v <ns>_<i>_tramp tthr txfade]` | source → voice and `wfs.calc`: ramp [ms], jump threshold [ms], crossfade [ms] (values, read where used) |
 
 | `<ns>_spk_load`, `<ns>_update` | broadcasts after a configuration |
 | `<ns>_built` | sent after every (re)build of the engine |

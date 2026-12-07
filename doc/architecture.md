@@ -121,14 +121,49 @@ control -> per-value cells, one stage per dependency (a message runs only the st
                               [s <ns>_<i>_tap]; wfs.calc reads the values), R, level, damping
            gain rolloff maxamp on -> level only:  [line~] -> [*~] right after inlet~ (ramp = line~ time)
            damp -> damping only:  cutoff -> [lop~]
-           ramp doppler maxdoppler xfade -> tc only  [s <ns>_<i>_tc]
+           ramp doppler maxdoppler xfade -> time constants only  [v <ns>_<i>_tramp tthr txfade]
            focusdir focuswidth focusauto -> geometry only when focused (sigma < 0)
 ```
 
 Everything after `inlet~` (crossover, prefilter, damping, all outputs) is linear, so the source's level
 `S = 10^(gain/20)·on·distance law` multiplies the signal; the tap values carry the geometry only
-(`G = C·max(R, 0.1)`, `A = 1`). The voice receives a single 16-element list when the geometry changes
-(14 for the array, A and T for the subwoofers).
+(`G = C·max(R, 0.1)`, `A = 1`). The voice does not receive a list when the geometry changes: it gets a bang
+(`<ns>_<i>_tap`) and `wfs.calc` reads the tap values (see the value groups below).
+
+### Value groups and update phases (design, not built yet)
+
+Parameters are `[v]` values and tables read where they are used (in `[expr]` and in `wfs.calc`), not lists that travel
+from object to object. Values that belong together form a **group**; whoever changes a group sets its **group flag**
+(a value, 1 = changed), and the downstream stage that depends on the group recomputes and clears the flag.
+
+| group | values (`<i>` = source) | writer | flag | stage that reads it |
+|---|---|---|---|---|
+| position / type | `<ns>_<i>_sx sy sz stype shull` | `wfs.src~` (control) | `dpos` | geometry: hull distance, sigma, tap values |
+| focus | `<ns>_<i>_sfg sfgx sfgy sfgz sfw` | `wfs.src~` | `dfoc` | geometry (only while focused) |
+| level | `<ns>_<i>_sro smx son` | `wfs.src~` | `dlev` | level and the gain tap |
+| tap values | `<ns>_<i>_ssig tx ty tz tg tfx tfy tfz tfc td0 ta tt` | `wfs.srctap` | `dtap` | `wfs.calc` (all speakers) |
+| time constants | `<ns>_<i>_tramp tthr txfade` | `wfs.src~` (`pd tc`) | none (read where used) | voice (`row` / `jump`), `wfs.calc` (`tthr`) |
+| hull | tables `<ns>_hnx hny hnz hd`, `<ns>_g_nhull` | `wfs.config` | `dhull` | hull distance of every source |
+| setup constants | `<ns>_c d0 dim rmin hyst fsoft rx ry rz pf K C` | `wfs.config` | `dcfg` | all sources: everything that depends on them is dirty |
+| sweet spot / hybrid | `<ns>_sweet_*`, `hyb_*`, `hpf`, `subpan` | `wfs.config` | `dsw` | `wfs.calc` (window, VBAP, subs) |
+
+A message only sets values and flags (cheap, no computing). Computing runs in three phases, so that many sources
+moving at once do not pile up in one DSP block:
+
+1. **Write.** The control message sets its values and the flag of its group. Several messages for one source before the
+   next phase merge: the flag is set once, the stage runs once.
+2. **Compute, staggered.** A scheduler (one counter per block, or a `[metro]`) walks round-robin over the sources and
+   handles at most K flagged sources per tick: hull distance and sigma, then the tap values, then `wfs.calc`, which
+   writes the target rows `dT gT gS gH`. K is the load limit: with N sources an update takes up to N/K ticks longer.
+   Flags that a stage depends on (a setup constant changed) mark all sources dirty; they are then worked off over
+   several ticks.
+3. **Apply, synchronously.** When a cycle has finished, one trigger sends every finished row to `tapmatrix~` (`row` /
+   `jump`), so the speaker DSPs get all new values at the same time and never a mix of old and new rows.
+
+Points to settle: the jump test compares the target with the current row (`dC gC`, read from `tapmatrix~`): these must be
+read in phase 3 or right before it, otherwise the test works on stale values. The flags are written by one object and
+cleared by one other, so there is no race inside one Pd scheduler tick. The gain of the staggering has to be measured
+on the board (how big the clumps of the current immediate scheme really are) before it is built.
 
 ### Per source × speaker (`[pd calc]` in `wfs.mcvoice~`)
 

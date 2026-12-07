@@ -460,7 +460,7 @@
 #X obj 44 618 outlet;
 #X text 636 164 messages: bang = read the source state from the [v] values (pd state)\\\, compute all speakers and write dT gT gS gH (output 1 = dip-and-jump\\\, 2 = ramp)\\\, dir b fx fy fz = directivity\\\, thresh ms = jump threshold\\\, reset = forget the last sigma (the next update jumps). 99 is the sigma before the first update (never equal to a real sigma)., f 50;
 #X text 636 344 (B) DECISION: 1 = dip-and-jump if a speaker jumps (|d_new - dC| > thresh and not silent before and after) or normal <-> focused (|sigma - sigma_old| > 0.5)\\\, else 2 = ramp. Same as wfs.mcvoice~ (pd calc + this)\\\, see tools/wfsmodel.py for the formulas of pd calc., f 50;
-#X obj 33 66 t b b, f 8;
+#X obj 33 66 t b b b, f 12;
 #N canvas 40 60 1900 520 state 0;
 #X obj 20 20 inlet;
 #X obj 20 60 t b b b b b b b b b b b b b b b b, f 237;
@@ -522,6 +522,7 @@
 #X connect 17 0 20 15;
 #X connect 20 0 21 0;
 #X restore 282 92 pd state;
+#X obj 120 92 expr \$1_\$9_tthr;
 #X connect 0 0 11 1;
 #X connect 1 0 5 0;
 #X connect 2 0 6 0;
@@ -566,3 +567,5 @@
 #X connect 28 0 14 0;
 #X connect 28 1 29 0;
 #X connect 29 0 21 0;
+#X connect 28 2 30 0;
+#X connect 30 0 3 4;
