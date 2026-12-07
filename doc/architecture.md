@@ -149,11 +149,13 @@ from object to object. Values that belong together form a **group**; whoever cha
 
 **Built so far** (switch: `stagger K` to the system, value `<ns>_g_stagger`, default 0 = off, everything immediate as
 before): one flag, `<ns>_<i>_sdirty`, for the whole tap update of a source; the scheduler `wfs.sched` and the hold stage
-`wfs.hold` in front of `tapmatrix~`. The other flags of the table are not separate yet. The two lists below describe
+`wfs.hold` in front of `tapmatrix~`. `dpos` is built (`spdirty`); `dfoc` is not needed (a focus change only needs the tap update = `sdirty`). The other flags of the table are not separate yet. The two lists below describe
 what runs with `stagger K > 0`:
 
 1. **Write.** The control message sets its values and the flag (`wfs.src~`: the bang that would run `wfs.srctap` and
-   send `<ns>_<i>_tap` only sets `<ns>_<i>_sdirty`; the hull distance is still computed at once). Several messages for
+   send `<ns>_<i>_tap` only sets `<ns>_<i>_sdirty`). A position message also sets `<ns>_<i>_spdirty` (`dpos`): the hull
+   loop runs in the slot, just before `wfs.srctap`. Only position messages need the hull loop (focus, rolloff, type
+   do not change the hull distance). Several messages for
    one source before the next phase merge: the flag is set once, the stage runs once.
 2. **Compute, staggered.** `wfs.sched` (a `[metro 2]`, value `<ns>_g_nsrc` = number of sources) walks round-robin
    over the sources and bangs `<ns>_<i>_sch` for K of them per tick; a source with its flag set clears it and runs
