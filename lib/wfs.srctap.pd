@@ -66,7 +66,7 @@
 #X obj 24 126 expr max(\$1_\$2_smx \, 0.01);
 #X obj 24 163 expr pow(max(\$1_\$2_sR \, $f1)/$f1 \, \$1_\$2_sro/6.0206);
 #X obj 24 198 expr if(\$1_\$2_ssig==0 \, 1 \, $f1), f 31;
-#X obj 143 241 expr $f1*\$1_C;
+#X obj 143 241 expr $f1*\$1_C*if(\$1_\$2_ssig==0 \, 1 \, max(\$1_\$2_sR \, 0.1)), f 40;
 #X connect 1 0 4 0;
 #X connect 4 0 5 0;
 #X connect 5 0 6 0;
