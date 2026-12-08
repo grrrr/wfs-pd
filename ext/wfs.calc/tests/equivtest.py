@@ -54,16 +54,16 @@ def make_patch(n):
     def at():
         y[0] += 25
         return y[0]
-    for t in "sx sy sz snx sny snz sw sr ssub strim dC gC".split():
+    for t in "sx sy sz snx sny snz sw sr ssub strim".split():
         add(f"#X obj 10 {at()} array define e_{t} 64;")
     for tag in "a":
-        for t in "dT gT gS gH".split():
-            add(f"#X obj 10 {at()} array define {tag}-{t} 64;")
-    for nm in STATE_VALUES:                      # the source state, read by [wfs.calc] from [v e_0_ssig] ...
+        for t in "dC gC dT gT gS gH".split():
+            add(f"#X obj 10 {at()} array define {tag}_{t} 64;")
+    for nm in STATE_VALUES + DIR_VALUES:         # the source state, read by [wfs.calc] from [v e_0_ssig] ...
         r = add(f"#X obj 10 {at()} r set-{nm};")
         vv = add(f"#X obj 150 {y[0]} v {nm};")
         conns.append((r, 0, vv, 0))
-    for v in "sweet_x sweet_y sweet_r sweet_m hyb_r hyb_act subpan hyb_m refz hpf".split():
+    for v in "sweet_x sweet_y sweet_r sweet_m hyb_r hyb_act subpan hyb_m refx refy refz hpf budget".split():
         r = add(f"#X obj 10 {at()} r e_set_{v};")
         vv = add(f"#X obj 150 {y[0]} v e_{v};")
         conns.append((r, 0, vv, 0))
@@ -71,9 +71,9 @@ def make_patch(n):
         r = add(f"#X obj 10 {at()} r e_{name}_cmd;")
         d = add(f"#X obj 150 {y[0]} text define e_{name};")
         conns.append((r, 0, d, 0))
-    arg = f"e {n} e_dC e_gC"
+    arg = f"e {n} a"
     inl = add(f"#X obj 400 20 r e_in;")
-    ab = add(f"#X obj 600 60 wfs.calc-abs {arg} a-dT a-gT a-gS a-gH 0;")
+    ab = add(f"#X obj 600 60 wfs.calc-abs {arg} 0;")
     conns += [(inl, 0, ab, 0)]
     res = add("#X obj 400 300 text define res;")
     rin = add("#X obj 400 270 r res-in;")
@@ -87,7 +87,7 @@ def make_patch(n):
     tr = add("#X obj 800 50 t " + " ".join(["b"] * 4) + ";")
     conns.append((dump, 0, tr, 0))
     for i, (tag, t) in enumerate((tag, t) for tag in "a" for t in "dT gT gS gH".split()):
-        g_ = add(f"#X obj 800 {80 + 40 * i} array get {tag}-{t} 0 {n};")
+        g_ = add(f"#X obj 800 {80 + 40 * i} array get {tag}_{t} 0 {n};")
         lp = add(f"#X obj 800 {100 + 40 * i} list prepend {tag}-{t};")
         s = add("#X obj 800 {} s res-in;".format(120 + 40 * i))
         conns += [(tr, i, g_, 0), (g_, 0, lp, 0), (lp, 0, s, 0)]
@@ -106,6 +106,9 @@ def make_patch(n):
 
 STATE_VALUES = ["e_0_" + n for n in "ssig tx ty tz tg tfx tfy tfz tfc".split()] + ["e_fsoft", "e_K", "e_0_td0", "e_dim",
                                                                                        "e_rmin", "e_0_ta", "e_0_tt"]
+
+
+DIR_VALUES = ["e_0_dir" + n for n in "bxyz"]   # directivity: wfs.src~ writes these values directly
 
 
 def set_state(p):
@@ -129,7 +132,7 @@ def case_lines(c, k, tmp):
     L.append(line("e_strim", 0, *[f(s.trim if s.sub else s.dly) for s in spks]))
     for v, x in T.cfg_vals(g, spks, ss, hy, pan).items():
         L.append(line("e_set_" + v.replace("-", "_"), f(x)))
-    L.append(line("e_g_ref", *[f(v) for v in g.ref]))
+    L += [line("e_set_ref" + n, f(v)) for n, v in zip("xyz", g.ref)]
     vf, sf = os.path.join(tmp, f"vpos{k}.txt"), os.path.join(tmp, f"subdirs{k}.txt")
     with open(vf, "w") as fh:
         fh.write("".join(f"{f(s.x)} {f(s.y)}\n" for s in spks if not s.sub))
@@ -139,12 +142,12 @@ def case_lines(c, k, tmp):
     L.append(line("e_subdirs_cmd", "read", "-c", sf))
     dv = c["dcore"]
     D = model_d(c)
-    L.append(line("e_in", "dir", *[f(v) for v in dv]))
+    L += [line("set-" + nm, f(v)) for nm, v in zip(DIR_VALUES, dv)]
     L.append(line("e_in", "thresh", 2.0))
     L.append(line("e_in", "reset"))
-    L.append(line("e_gC", 0, *[1.0] * n))
+    L.append(line("a_gC", 0, *[1.0] * n))
     # update 1: always a jump (sigma_old = 99)
-    L.append(line("e_dC", 0, *[f(d + 0.05) for d in D]))
+    L.append(line("a_dC", 0, *[f(d + 0.05) for d in D]))
     L += set_state(p)
     L.append(line("e_in", "bang"))
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
@@ -154,7 +157,7 @@ def case_lines(c, k, tmp):
     L.append(line("e_in", "bang"))
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     # update 3: the row far off: jump
-    L.append(line("e_dC", 0, *[f(d + 5.0) for d in D]))
+    L.append(line("a_dC", 0, *[f(d + 5.0) for d in D]))
     L += set_state(p)
     L.append(line("e_in", "bang"))
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
