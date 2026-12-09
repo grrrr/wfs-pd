@@ -75,6 +75,9 @@ def make_patch(n):
     inl = add(f"#X obj 400 20 r e_in;")
     ab = add(f"#X obj 600 60 wfs.calc-abs {arg} 0;")
     conns += [(inl, 0, ab, 0)]
+    pre = add("#X obj 400 40 r e_pre;")             # wfs.mcvoice~ runs [wfs.vbap] before [wfs.calc] on every update
+    vb = add("#X obj 400 60 wfs.vbap e 0;")
+    conns += [(pre, 0, vb, 0)]
     res = add("#X obj 400 300 text define res;")
     rin = add("#X obj 400 270 r res-in;")
     ti = add("#X obj 400 285 text insert res 1e+06;")
@@ -149,17 +152,17 @@ def case_lines(c, k, tmp):
     # update 1: always a jump (sigma_old = 99)
     L.append(line("a_dC", 0, *[f(d + 0.05) for d in D]))
     L += set_state(p)
-    L.append(line("e_in", "bang"))
+    L += [line("e_pre", "bang"), line("e_in", "bang")]
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     L.append(line("e_dump", "bang"))
     # update 2: the same source, a row close to the target: ramp
     L += set_state(p)
-    L.append(line("e_in", "bang"))
+    L += [line("e_pre", "bang"), line("e_in", "bang")]
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     # update 3: the row far off: jump
     L.append(line("a_dC", 0, *[f(d + 5.0) for d in D]))
     L += set_state(p)
-    L.append(line("e_in", "bang"))
+    L += [line("e_pre", "bang"), line("e_in", "bang")]
     L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     L.append(line("res-in", "list", "case", k))
     return L
