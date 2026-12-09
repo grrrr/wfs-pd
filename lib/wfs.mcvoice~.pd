@@ -1,5 +1,5 @@
 #N canvas 0 35 1248 746 12;
-#X text 38 10 wfs.mcvoice~ <source> <namespace> <nspk> <maxdelay-ms> (clone instance\\\, speaker calculation in [wfs.calc] (C external or same-named abstraction)) -- source with all taps as multichannel signals (Pd >= 0.54). taps share one ramp: v = A + D * r. audio from [throw~ <namespace>_in_<source>], f 72;
+#X text 38 10 wfs.mcvoice~ <source> <namespace> <nspk> <maxdelay-ms> (clone instance\\\, speaker calculation in [wfs.calc] / [wfs.spkcalc]) -- source with all taps as multichannel signals (Pd >= 0.54). taps share one ramp: v = A + D * r. audio from [throw~ <namespace>_in_<source>], f 72;
 #X obj 551 205 array define \$0_dC \$3;
 #X obj 551 229 array define \$0_gC \$3;
 #X obj 549 288 array define \$0_dT \$3;
@@ -24,7 +24,7 @@
 #X obj 113 409 r \$2_\$1_tap;
 #X msg 37 440 reset;
 #X obj 32 528 sel 1 2, f 57;
-#X text 765 13 HOW IT WORKS: one source. On every update [wfs.calc] (C\\\, float\\\, ext/wfs.calc) computes the delay and gain of every speaker into \$0_dT and \$0_gT (the targets). The DSP is tapmatrix~ in wfs.mcsystem~ (delay lines \, ramps \, dips): per update this voice sends it one message (row or jump) via s <ns>_tm. The outlet~ is the source signal for it., f 62;
+#X text 765 13 HOW IT WORKS: one source. On every update [wfs.calc] computes the delay and gain of every speaker into \$0_dT and \$0_gT (the targets). The DSP is tapmatrix~ in wfs.mcsystem~ (delay lines \, ramps \, dips): per update this voice sends it one message (row or jump) via s <ns>_tm. The outlet~ is the source signal for it., f 62;
 #X text 765 128 (0) SIGNAL: catch~ <ns>_in_<i> -> wfs.src~ (prefilter \, air damping) -> outlet~ 0 (the array's band) -> clone -do in wfs.mcsystem~ -> tapmatrix~ input i., f 62;
 #X text 765 195 (1) UPDATE: r <ns>_<i>_tap delivers a bang: the tap values are already in [v <ns>_<i>_ssig tx ty tz tg tfx tfy tfz tfc td0 ta tt] (wfs.srctap) and [v <ns>_K dim rmin fsoft] (wfs.config). t b b fires right to left: get the current delays and gains of the row from tapmatrix~ into \$0_dC \$0_gC - the bang goes to [wfs.calc] (its last argument is the source index: it reads the values itself): one call computes all speakers (delay \, gain \, sweet spot \, subs \, pan \, hybrid) and writes \$0_dT \$0_gT \$0_gS \$0_gH - its output is the decision (B)., f 62;
 #X text 765 425 (B) DECISION in [wfs.calc] (it also has the jump flag: |d_new - dC| > threshold and not silent before and after\\\, and sigma_old): 1 = dip-and-jump (jump flag or normal <-> focused: |sigma - sigma_old| > 0.5) - 2 = ramp. Then sigma_old = sigma. The 99 at load and rebuild forces a dip-and-jump for the first position. (An update during a dip is fine: tapmatrix~ only changes the targets after it.), f 62;
