@@ -4,6 +4,7 @@
 # version: a pure-data release tag (default 0.56-5)
 # opt (default): + catch~ buffer fix + single-precision 4-point interpolation (grrrr/pure-data);
 # fix: catch~ buffer fix only; none: the plain release.
+# PD_AUDIO=1: with ALSA (audio + MIDI) and JACK (needs libasound2-dev, libjack-jackd2-dev); default: no audio backends (tests).
 # Needs: curl, patch, build-essential, autoconf, automake, libtool, gettext.
 set -e
 VER=${1:-0.56-5}
@@ -20,7 +21,8 @@ curl -sfL "https://github.com/pure-data/pure-data/archive/refs/tags/$VER.tar.gz"
 cd "$SRC"
 for u in $PATCHES; do curl -sfL "$u" | patch -s -p1; done
 ./autogen.sh >/dev/null
-./configure -q --disable-alsa --disable-jack --disable-portaudio --disable-portmidi --without-local-portaudio >/dev/null
+if [ -n "$PD_AUDIO" ]; then AUDIO="--enable-alsa --enable-jack"; else AUDIO="--disable-alsa --disable-jack"; fi
+./configure -q $AUDIO --disable-portaudio --disable-portmidi --without-local-portaudio >/dev/null
 make -j"$(nproc)" >/dev/null 2>&1
 make install >/dev/null
 cd / && rm -rf "$SRC"

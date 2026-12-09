@@ -1,0 +1,14 @@
+.git
+.gitlab-ci.yml
+venv
+build
+prototype
+doc
+tests/*
+!tests/docker
+**/*.o
+**/*.pd_darwin
+**/*.pd_linux
+**/*.dll
+**/__pycache__
+.DS_Store
