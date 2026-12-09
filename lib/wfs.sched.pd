@@ -6,20 +6,20 @@
 #X obj 10 284 t b b b, f 8;
 #X obj 10 329 s \$1_apply;
 #X obj 102 329 expr \$1_g_stagger;
-#X obj 37 374 untilloop;
+#X obj 37 360 untilloop;
 #X obj 37 419 f, f 4;
 #X obj 37 464 + 1, f 4;
 #X obj 37 509 expr $f1%max(\$1_g_nsrc \, 1);
 #X obj 87 464 t b a, f 6;
 #X obj 241 509 makefilename \$1_%d_sch;
 #X obj 155 554 s, f 4;
+#X obj 37 389 t b;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;
 #X connect 3 0 4 0;
 #X connect 4 2 6 0;
 #X connect 6 0 7 1;
 #X connect 4 1 7 0;
-#X connect 7 0 8 0;
 #X connect 8 0 11 0;
 #X connect 8 0 9 0;
 #X connect 9 0 10 0;
@@ -28,3 +28,5 @@
 #X connect 12 0 13 1;
 #X connect 11 0 13 0;
 #X connect 4 0 5 0;
+#X connect 7 0 14 0;
+#X connect 14 0 8 0;

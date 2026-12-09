@@ -12,6 +12,7 @@ $PY tests/prefiltertest.py
 $PY tests/subpdtest.py
 $PY tests/damptest.py
 WFS_STAGGER=2 $PY tests/damptest.py  # staggered: damping follows the tap update (not the message)
+$PY tests/proftest.py 4 1 3  # staggered scheduler serves all sources (multi-source) + stage profile
 $PY tests/latencytest.py
 $PY tests/dirsrctest.py
 # the rampx events (xfademode 1) run with the compiled tapmatrix~ or the abstraction fallback
