@@ -16,7 +16,13 @@ RUN PD_AUDIO=1 sh /tmp/build_pd.sh $PD_VERSION $PD_PATCHES && sh /tmp/build_pdlu
 # the external tapmatrix~
 COPY ext /src/ext
 RUN make -C /src/ext/tapmatrix PDINCLUDEDIR=/usr/local/include/pd \
- && make -C /src/ext/tapmatrix install PDLIBDIR=/opt/wfs/externals
+ && make -C /src/ext/tapmatrix install PDLIBDIR=/opt/wfs/externals \
+ && make -C /src/ext/untilloop PDINCLUDEDIR=/usr/local/include/pd \
+ && make -C /src/ext/untilloop install PDLIBDIR=/opt/wfs/externals \
+ && make -C /src/ext/wfs.vbap PDINCLUDEDIR=/usr/local/include/pd \
+ && make -C /src/ext/wfs.vbap install PDLIBDIR=/opt/wfs/externals \
+ && make -C /src/ext/wfs.spkcalc PDINCLUDEDIR=/usr/local/include/pd \
+ && make -C /src/ext/wfs.spkcalc install PDLIBDIR=/opt/wfs/externals
 
 FROM debian:trixie-slim
 ENV DEBIAN_FRONTEND=noninteractive

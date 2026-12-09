@@ -193,7 +193,7 @@ def make_patch(n):
         r = add(f"#X obj 10 {at()} r set-{nm};")
         vv = add(f"#X obj 150 {y[0]} v {nm};")
         conns.append((r, 0, vv, 0))
-    for v in "sweet_x sweet_y sweet_r sweet_m hyb_r hyb_act subpan hyb_m refx refy refz hpf budget".split():
+    for v in "sweet_x sweet_y sweet_r sweet_m hyb_r hyb_act subpan hyb_m refx refy refz hpf budget hassub".split():
         r = add(f"#X obj 10 {at()} r e_set_{v};")
         vv = add(f"#X obj 150 {y[0]} v e_{v};")
         conns.append((r, 0, vv, 0))
@@ -265,6 +265,7 @@ def case_lines(c, k, tmp):
     L.append(line("e_strim", 0, *[f(s.trim if s.sub else s.dly) for s in spks]))
     for v, x in cfg_vals(g, spks, ss, hy, pan).items():
         L.append(line("e_set_" + v.replace("-", "_"), f(x)))
+    L.append(line("e_set_hassub", 1 if any(s.sub for s in spks) else 0))   # wfs.config: any subwoofer in the setup?
     L += [line("e_set_ref" + n, f(v)) for n, v in zip("xyz", g.ref)]
     vf, sf = os.path.join(tmp, f"vpos{k}.txt"), os.path.join(tmp, f"subdirs{k}.txt")
     with open(vf, "w") as fh:
@@ -312,6 +313,19 @@ def model_cache(c):
     return _mc[key]
 
 
+def build_ext(tmp):
+    """compile ext/wfs.spkcalc into tmp: Pd loads a binary before an abstraction of the same name"""
+    import platform
+    inc = next((d for d in (os.environ.get("PDINCLUDE"), os.path.join(os.path.dirname(PD), "..", "src"),
+                            os.path.join(os.path.dirname(PD), "..", "include", "pd"), "/usr/local/include/pd", "/usr/include/pd")
+                if d and os.path.exists(os.path.join(d, "m_pd.h"))), None) or sys.exit("m_pd.h not found (set PDINCLUDE)")
+    if platform.system() == "Darwin":
+        cmd = ["cc", "-O2", "-bundle", "-undefined", "dynamic_lookup", "-o", os.path.join(tmp, "wfs.spkcalc.pd_darwin")]
+    else:
+        cmd = ["cc", "-O2", "-shared", "-fPIC", "-o", os.path.join(tmp, "wfs.spkcalc.pd_linux")]
+    subprocess.run(cmd + ["-Wall", "-Wextra", "-I", inc, os.path.join(here, "..", "ext", "wfs.spkcalc", "wfs.spkcalc.c"), "-lm"], check=True)
+
+
 def run_group(n, cases, tmp):
     d = os.path.join(tmp, f"n{n}")
     os.makedirs(d)
@@ -338,6 +352,8 @@ def main():
     ncase = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     tmp = tempfile.mkdtemp()
+    if os.environ.get("SPKCALC_EXT"):          # the C external [wfs.spkcalc] in front of the abstraction (ext/wfs.spkcalc/tests)
+        build_ext(tmp)
     groups = {}
     for c in gen(ncase, seed):
         groups.setdefault(len(c["spks"]), []).append((c["case"], c))
