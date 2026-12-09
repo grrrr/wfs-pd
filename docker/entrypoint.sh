@@ -1,9 +1,10 @@
-#!/bin/sh
+#!/bin/bash
 # Container entry point: audio/MIDI/OSC/web control for the WFS system (docker/README.md).
 # All settings are environment variables (defaults in brackets):
 #   WFS_SETUP      setup: a name in /opt/wfs/setups (ring16) or a path to a .json/.wfs.txt, e.g. a mounted /setups/x.json
 #   WFS_NSRC [8]   number of sources (audio inputs 1..N feed the sources 0..N-1)
 #   WFS_MAXDELAY [400] ms        WFS_SR [48000]        WFS_AUDIOBUF [20] ms
+#   WFS_VERBOSE [0]: 1 shows Pd's realloc messages
 #   WFS_AUDIO      alsa | jack | none (auto: alsa if /dev/snd exists, else none)
 #   WFS_ALSADEV    ALSA device, e.g. hw:1 (default: the first card)
 #   WFS_INCH, WFS_OUTCH   audio channels (default: nsrc; highest output channel of the setup)
@@ -56,7 +57,15 @@ if [ "${WFS_WEB:-1}" != 0 ]; then
 fi
 
 echo "wfs: setup $FILE, $NSRC sources, $OUTCH outputs, audio $AUDIO, midi $MIDI, osc udp/$OSC, web ${WFS_WEB_PORT:-8080}"
+# Pd prints "realloc called with N bytes" (stdout) on every engine rebuild; hidden unless WFS_VERBOSE=1.
+# Pd runs as a child so that SIGTERM (docker stop) can be passed on: as PID 1 it would be ignored.
 # shellcheck disable=SC2086
-exec pd -stderr -nogui $A $M \
-  -path $W/docker:$W/lib:$W:$W/externals/tapmatrix~:$W/externals/wfs.calc -lib pdlua \
-  $WFS_PD_ARGS -open $RUN/main.pd ${WFS_SEND:+-send "$WFS_SEND"}
+if [ "${WFS_VERBOSE:-0}" = 1 ]; then F=cat; else F="grep --line-buffered -v realloc"; fi
+pd -stderr -nogui $A $M \
+  -path $W/docker:$W/lib:$W:$W/externals/tapmatrix~ -lib pdlua \
+  $WFS_PD_ARGS -open $RUN/main.pd ${WFS_SEND:+-send "$WFS_SEND"} > >($F) 2> >($F >&2) &
+PD=$!
+trap 'kill $PD 2>/dev/null' TERM INT
+wait $PD
+trap - TERM INT
+wait $PD

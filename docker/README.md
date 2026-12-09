@@ -1,8 +1,8 @@
 # WFS Docker image
 
 One image for `linux/amd64` and `linux/arm64` (Raspberry Pi 4/5, Apple silicon, servers): Pd 0.56 (with the patches
-of `tests/docker/build_pd.sh`) with ALSA, JACK and ALSA-MIDI, pdlua, the compiled `tapmatrix~` and `wfs.calc`
-externals, the engine (`wfs~`), the setups, and a web control (the viewer with its WebSocket bridge).
+of `tests/docker/build_pd.sh`) with ALSA, JACK and ALSA-MIDI, pdlua, the compiled `tapmatrix~`
+external, the engine (`wfs~`), the setups, and a web control (the viewer with its WebSocket bridge).
 
 ```bash
 docker build -f docker/Dockerfile -t wfs .          # from the repository root, submodules checked out
@@ -16,7 +16,7 @@ docker run --rm --device /dev/snd -p 8080:8080 -p 9000:9000/udp \
     -e WFS_SETUP=ring16 -e WFS_NSRC=8 wfs
 ```
 
-Open `http://localhost:8080/?link`: the viewer shows the setup and the live source positions and moves sources.
+Open `http://localhost:8080/?link` (needs `-p 8080:8080`; the container's own port is not reachable from the host otherwise): the viewer shows the setup and the live source positions and moves sources.
 Without sound hardware (`WFS_AUDIO=none`) the engine runs without audio I/O, e.g. for control tests.
 
 | interface | how |
@@ -40,6 +40,7 @@ Environment variables (defaults in brackets):
 | `WFS_INCH`, `WFS_OUTCH` | audio channels; default: `WFS_NSRC`, and the highest output channel of the setup |
 | `WFS_MIDI` [auto], `WFS_MIDI_RANGE` [10] | `alsa` or `none`; span of the position controllers in m |
 | `WFS_OSC_PORT` [9000], `WFS_WEB_PORT` [8080], `WFS_WEB` [1] | ports, web control on or off |
+| `WFS_VERBOSE` [0] | 1 shows Pd's `realloc called …` messages (hidden by default) |
 | `WFS_PD_ARGS`, `WFS_SEND` | extra Pd flags; extra Pd messages at start, e.g. `"; pd dsp 1"` |
 
 Any other command replaces the system: `docker run --rm -it wfs sh`.

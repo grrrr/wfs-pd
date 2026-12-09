@@ -45,6 +45,18 @@ The engines have no `adc~`/`dac~`: audio goes in and out through the namespace's
 `wfs.mcadc~`/`wfs.mcdac~` connect them to the sound card with a channel offset (and the setup's `out`
 mapping).
 
+## Docker
+
+A ready-made image (`linux/amd64`, `linux/arm64`) with Pd, the engine, ALSA/JACK audio, MIDI, OSC and the web
+control is built by the CI into the project's container registry; see [docker/README.md](docker/README.md).
+
+```bash
+docker run --rm --device /dev/snd -p 8080:8080 -p 9000:9000/udp registry.grrrr.org/pd_max/wfs-pd:latest
+```
+
+The web control (viewer linked to the running system) is then at <http://localhost:8080/?link>; it is only
+reachable when the port is published with `-p`.
+
 ## Layout
 
 | path | content |
