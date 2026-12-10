@@ -22,7 +22,11 @@ RUN make -C /src/ext/tapmatrix PDINCLUDEDIR=/usr/local/include/pd \
  && make -C /src/ext/wfs.vbap PDINCLUDEDIR=/usr/local/include/pd \
  && make -C /src/ext/wfs.vbap install PDLIBDIR=/opt/wfs/externals \
  && make -C /src/ext/wfs.spkcalc PDINCLUDEDIR=/usr/local/include/pd \
- && make -C /src/ext/wfs.spkcalc install PDLIBDIR=/opt/wfs/externals
+ && make -C /src/ext/wfs.spkcalc install PDLIBDIR=/opt/wfs/externals \
+ && make -C /src/ext/wfs.hull PDINCLUDEDIR=/usr/local/include/pd \
+ && make -C /src/ext/wfs.hull install PDLIBDIR=/opt/wfs/externals \
+ && make -C /src/ext/wfs.srctap PDINCLUDEDIR=/usr/local/include/pd \
+ && make -C /src/ext/wfs.srctap install PDLIBDIR=/opt/wfs/externals
 
 FROM debian:trixie-slim
 ENV DEBIAN_FRONTEND=noninteractive

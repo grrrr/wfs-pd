@@ -34,7 +34,7 @@ OUT = os.path.join(ROOT, "build", "prof")
 N, M, MAXDEL = 8, 16, 50
 CAP = 100000  # events
 FAIL = []
-KIND = {"srctap": 1, "chain": 2, "sch": 3, "tick": 4, "apply": 5, "null": 6}
+KIND = {"srctap": 1, "chain": 2, "sch": 3, "tick": 4, "apply": 5, "null": 6, "hull": 9}
 
 
 # EXTPATH (environment): folders with built externals ([wfs.vbap], [wfs.spkcalc] ...), copied next to the abstractions they shadow
@@ -76,12 +76,29 @@ def make_lib():
         for f in (os.listdir(d) if d and os.path.isdir(d) else []):
             if f.endswith((".pd_linux", ".pd_darwin", ".l_arm64", ".d_arm64")):
                 shutil.copy(os.path.join(d, f), lib)
-    # ---- srctap wrapper: srctap and chain
-    os.rename(os.path.join(lib, "wfs.srctap.pd"), os.path.join(lib, "wfs.srctap0.pd"))
+    # ---- srctap wrapper [wfs.srctapprof] (used by wfs.src~ instead of [wfs.srctap]; the external or the abstraction inside): srctap and chain
+    # ---- hull wrapper [wfs.hullprof]: the hull distance of one source
+    sp = os.path.join(lib, "wfs.src~.pd")
+    src = open(sp).read()
+    assert src.count("wfs.srctap \\$1 \\$2;") == 1 and src.count("wfs.hull \\$1 \\$2;") == 1
+    open(sp, "w").write(src.replace("wfs.srctap \\$1 \\$2;", "wfs.srctapprof \\$1 \\$2;").replace("wfs.hull \\$1 \\$2;", "wfs.hullprof \\$1 \\$2;"))
+    h = Patch()
+    hb = h.obj(0, 0, "inlet")
+    hn = h.obj(0, 0, "inlet")
+    ht = h.obj(0, 0, "t b b b")               # right to left: start, the hull, elapsed
+    hh = h.obj(0, 0, "wfs.hull $1 $2")
+    hr = h.obj(0, 0, "realtime")
+    h.connect(hb, 0, ht, 0)
+    h.connect(hn, 0, hh, 1)
+    h.connect(ht, 2, hr, 0)
+    h.connect(ht, 1, hh, 0)
+    h.connect(ht, 0, hr, 1)
+    bracket_log(h, hr, "hull", "$2")
+    h.save(os.path.join(lib, "wfs.hullprof.pd"))
     w = Patch()
     i0 = w.obj(0, 0, "inlet")
     o0 = w.obj(0, 0, "outlet")
-    tp = w.obj(0, 0, "wfs.srctap0 $1 $2")
+    tp = w.obj(0, 0, "wfs.srctap $1 $2")
     ra, rb = w.obj(0, 0, "realtime"), w.obj(0, 0, "realtime")
     tb = w.obj(0, 0, "t b b")                 # right: start A, left: the tap bang
     w.connect(i0, 0, tb, 0)
@@ -100,7 +117,7 @@ def make_lib():
     w.connect(rb, 0, lb, 0)
     w.connect(la, 0, s, 0)
     w.connect(lb, 0, s, 0)
-    w.save(os.path.join(lib, "wfs.srctap.pd"))
+    w.save(os.path.join(lib, "wfs.srctapprof.pd"))
     # ---- apply wrapper
     a = Patch()
     ai = a.obj(0, 0, "inlet")
