@@ -409,6 +409,9 @@ uniform sampler2D uSpk;      // row 0: positions, row 1: complex coefficients (s
                              // rows 4 ...: the coefficients of the sources 1 ... (row 3 + s)
 uniform int uN;
 uniform vec4 uRect;          // u at left/right, v at bottom/top of the view
+uniform int uCam;            // 1: the view is the orbit camera (see cam in set()): the pixels show the plane z = uOrg.z in perspective-free 3D
+uniform vec4 uCamA;          // cos, sin of the azimuth, cos, sin of the elevation (orbitMap of the viewer)
+uniform vec4 uFloor;         // the part of the plane that is drawn: x0, x1, y0, y1 (camera mode)
 uniform vec3 uOrg, uU, uV;   // the slice: point = uOrg + u uU + v uV
 uniform float uK;
 uniform int uDir;            // 0 monopole, 1 piston, 2 cardioid (see directivity() in JS)
@@ -450,6 +453,13 @@ vec3 seq(float t) {          // perceptual sequential map (viridis-like)
 }
 void main() {
   vec3 x = uOrg + mix(uRect.x, uRect.y, vUV.x) * uU + mix(uRect.z, uRect.w, vUV.y) * uV;
+  if (uCam == 1) {
+    // screen (u, v) = (x cos a + y sin a, z cos e + (-x sin a + y cos a) sin e): solve for x, y on the plane z = uOrg.z
+    float u = mix(uRect.x, uRect.y, vUV.x), v = mix(uRect.z, uRect.w, vUV.y);
+    float yp = (v - uOrg.z * uCamA.z) / uCamA.w;
+    x = vec3(u * uCamA.x - yp * uCamA.y, u * uCamA.y + yp * uCamA.x, uOrg.z);
+    if (x.x < uFloor.x || x.x > uFloor.y || x.y < uFloor.z || x.y > uFloor.w) discard;
+  }
   if (uMode == 3) {
     // aliasing frequency, the same formula as aliasingFrequency() (wfsmodel.aliasing_frequency): per pixel
     // the minimum of c / (dx |<kS - kG, t>|) over the active speakers; row 3 of the texture holds kS (xy)
@@ -646,7 +656,7 @@ void main() {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     const U = {};
-    for (const n of ["uSpk", "uN", "uRect", "uOrg", "uU", "uV", "uDir", "uA", "uK", "uNorm", "uS", "uSum", "uPhase", "uMode", "uMid", "uC", "uF"])
+    for (const n of ["uSpk", "uN", "uRect", "uCam", "uCamA", "uFloor", "uOrg", "uU", "uV", "uDir", "uA", "uK", "uNorm", "uS", "uSum", "uPhase", "uMode", "uMid", "uC", "uF"])
       U[n] = gl.getUniformLocation(prog, n);
     for (const n of ["uAlpha", "uIdealS"]) U[n] = gl.getUniformLocation(prog, n + "[0]");
     gl.uniform1i(U.uSpk, 0);
@@ -680,6 +690,12 @@ void main() {
       gl.uniform2fv(U.uAlpha, al);
       gl.uniform1i(U.uN, n);
       gl.uniform4f(U.uRect, ...o.rect);
+      // o.cam: {az, el [degrees], floor: [x0, x1, y0, y1]}: draw the plane of the slice seen by the orbit camera
+      // (only the xy slice; orthographic, the same projection as the viewer's orbitMap)
+      const cm = o.cam, ra = cm ? (cm.az * Math.PI) / 180 : 0, re = cm ? (cm.el * Math.PI) / 180 : 0;
+      gl.uniform1i(U.uCam, cm ? 1 : 0);
+      gl.uniform4f(U.uCamA, Math.cos(ra), Math.sin(ra), Math.cos(re), Math.sin(re));
+      gl.uniform4f(U.uFloor, ...(cm ? cm.floor : [0, 0, 0, 0]));
       gl.uniform3f(U.uOrg, ...o.slice.origin);
       gl.uniform3f(U.uU, ...o.slice.U);
       gl.uniform3f(U.uV, ...o.slice.V);
@@ -697,6 +713,8 @@ void main() {
       if (!ctx) return;
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(U.uPhase, Math.cos(phase), -Math.sin(phase));
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     // level re the area RMS [dB] and error re the fitted wanted field [dB] at x (CPU, for the readout)

@@ -127,6 +127,8 @@
     flush(); // the final position first
     ids.forEach((i) => { link.grabbed.delete(i); send(`/wfs/src/${i}/release`); });
   };
+  // a setup the user loads (file or drop) while connected goes to Pd as a whole; Pd's answer (/wfs/setup) shows it again
+  V.hooks.setup = (spec, name) => { if (mine()) link.ws.send(JSON.stringify({ type: "load", name, spec })); };
   V.hooks.prop = (f, i, what, value) => { if (mine(f)) send(`/wfs/src/${i}/${what}`, [value]); };
 
   // ---------------------------------------------------------------- the header

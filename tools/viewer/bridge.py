@@ -21,6 +21,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import struct
 import sys
 from urllib.parse import urlparse
@@ -96,8 +97,9 @@ async def read_frame(r: asyncio.StreamReader) -> tuple[int, bool, bytes]:
 # ---------------------------------------------------------------- the bridge
 
 class Bridge:
-    def __init__(self, pd_addr: tuple[str, int], origins: set[str], base: str):
+    def __init__(self, pd_addr: tuple[str, int], origins: set[str], base: str, upload: str | None = None):
         self.pd = pd_addr
+        self.upload = upload  # directory for setups sent by viewers (None: viewers may not load setups)
         self.origins = origins
         self.base = base
         self.clients: set[asyncio.StreamWriter] = set()
@@ -123,6 +125,31 @@ class Bridge:
         self.setup = frame(0x1, json.dumps({"type": "setup", "name": name, "spec": spec}).encode())
         print(f"setup {name}: {len(self.clients)} viewer(s)", flush=True)
         self.broadcast(self.setup)
+
+    def viewer_setup(self, text: bytes) -> None:
+        """A viewer sent a setup ({"type": "load", "name", "spec"}): write it to the upload directory and tell Pd
+        its path (/wfs/load <path>); Pd loads it and answers with /wfs/setup, which shows it to all viewers."""
+        if not self.upload or not self.udp:
+            return
+        try:
+            m = json.loads(text)
+            spec = m["spec"]
+            if m.get("type") != "load" or not isinstance(spec, dict):
+                return
+            name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(str(m.get("name") or "setup.json")))
+            if not name.endswith(".json"):
+                name += ".json"
+            os.makedirs(self.upload, exist_ok=True)
+            path = os.path.abspath(os.path.join(self.upload, name))
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(spec, f, indent=1)
+        except (ValueError, KeyError, OSError) as e:
+            print(f"viewer setup: {e}", file=sys.stderr)
+            return
+        print(f"viewer setup {name} -> Pd", flush=True)
+        p = path.encode() + b"\0"
+        p += b"\0" * (-len(p) % 4)
+        self.udp.sendto(b"/wfs/load\0\0\0" + b",s\0\0" + p, self.pd)
 
     def broadcast(self, data: bytes) -> None:
         for w in list(self.clients):
@@ -199,7 +226,9 @@ class Bridge:
                 if len(msg) > MAX_FRAME:
                     raise ValueError("message too large")
                 if fin:
-                    if op != 0x1 and self.udp:  # binary: an OSC packet for Pd (text frames are ignored)
+                    if op == 0x1:  # text: a setup from the viewer
+                        self.viewer_setup(msg)
+                    elif self.udp:  # binary: an OSC packet for Pd
                         self.udp.sendto(msg, self.pd)
                     msg = b""
 
@@ -217,7 +246,7 @@ class UdpProtocol(asyncio.DatagramProtocol):
 
 async def main_async(a) -> None:
     host, _, port = a.pd.rpartition(":")
-    b = Bridge((host or "127.0.0.1", int(port)), set(a.allow_origin or []), os.getcwd())
+    b = Bridge((host or "127.0.0.1", int(port)), set(a.allow_origin or []), os.getcwd(), a.upload_dir)
     loop = asyncio.get_running_loop()
     await loop.create_datagram_endpoint(lambda: UdpProtocol(b), local_addr=(a.host, a.listen))
     server = await asyncio.start_server(b.handle, a.host, a.port)
@@ -236,6 +265,7 @@ def main() -> None:
     ap.add_argument("--listen", type=int, default=9001, help="UDP port for OSC from Pd")
     ap.add_argument("--pd", default="127.0.0.1:9000", help="UDP address of Pd for OSC to Pd")
     ap.add_argument("--setup", help="setup JSON to show to viewers at start")
+    ap.add_argument("--upload-dir", help="directory for setups that viewers send (loaded in Pd with /wfs/load); without it viewers cannot load setups into Pd")
     ap.add_argument("--allow-origin", action="append", help="web origin that may connect besides localhost")
     try:
         asyncio.run(main_async(ap.parse_args()))

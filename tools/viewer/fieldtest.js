@@ -210,4 +210,13 @@ json.dump(out, sys.stdout)`]).toString());
   console.log(`${bad.length ? "FAIL" : "ok  "} directivity`);
   if (bad.length) { fail++; console.log("  " + bad.join("\n  ")); }
 }
+// the orbit camera: the shader's inverse (u, v) -> (x, y) on the plane z = z0 is that of the viewer's orbitMap
+{
+  const az = -30 * Math.PI / 180, el = 35 * Math.PI / 180, z0 = 0.4, p = [1.3, -0.7, z0];
+  const u = p[0] * Math.cos(az) + p[1] * Math.sin(az), y = -p[0] * Math.sin(az) + p[1] * Math.cos(az), v = p[2] * Math.cos(el) + y * Math.sin(el);
+  const yp = (v - z0 * Math.cos(el)) / Math.sin(el), x = [u * Math.cos(az) - yp * Math.sin(az), u * Math.sin(az) + yp * Math.cos(az)];
+  const ok = Math.hypot(x[0] - p[0], x[1] - p[1]) < 1e-12;
+  console.log(`${ok ? "ok  " : "FAIL"} camera ray onto the floor plane`);
+  if (!ok) fail++;
+}
 process.exit(fail ? 1 : 0);

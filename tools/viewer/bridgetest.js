@@ -11,6 +11,7 @@ const O = require("./osc.js");
 const root = path.join(__dirname, "..", "..");
 const base = 20000 + Math.floor(Math.random() * 20000);
 const [HTTP, LISTEN, PDPORT] = [base, base + 1, base + 2];
+const upDir = require("fs").mkdtempSync(path.join(require("os").tmpdir(), "wfsbridge-"));
 const bad = [];
 const check = (name, ok, info = "") => { if (!ok) bad.push(name + (info ? ": " + info : "")); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,7 +45,7 @@ function client() { // a viewer: collects the frames it gets
 setTimeout(() => { console.log("FAIL bridge: test timed out"); process.exit(1); }, 20000).unref();
 (async () => {
   const bridge = spawn(process.env.PY || "python3", [path.join(__dirname, "bridge.py"), "--port", String(HTTP), "--listen", String(LISTEN),
-    "--pd", `127.0.0.1:${PDPORT}`], { cwd: root });
+    "--pd", `127.0.0.1:${PDPORT}`, "--upload-dir", upDir], { cwd: root });
   let log = "";
   bridge.stdout.on("data", (d) => { log += d; });
   bridge.stderr.on("data", (d) => { log += d; });
@@ -80,6 +81,14 @@ setTimeout(() => { console.log("FAIL bridge: test timed out"); process.exit(1); 
     b.ws.send(grab);
     await until(() => fromViewer.length, "UDP at Pd");
     check("ws -> udp", fromViewer[0] && Buffer.compare(Buffer.from(fromViewer[0]), Buffer.from(grab)) === 0);
+    // viewer -> Pd: a setup sent as a text frame is written to the upload directory, Pd gets its path
+    fromViewer.length = 0;
+    b.ws.send(JSON.stringify({ type: "load", name: "../my setup", spec: { arrays: [] } }));
+    await until(() => fromViewer.length, "UDP /wfs/load");
+    const ld = fromViewer[0] ? O.decode(fromViewer[0]) : [];
+    const lp = ld[0] && ld[0].args[0];
+    check("setup -> /wfs/load", ld[0] && ld[0].address === "/wfs/load" && lp === path.join(upDir, "my_setup.json"), JSON.stringify(ld));
+    check("setup file written", lp && require("fs").existsSync(lp) && JSON.parse(require("fs").readFileSync(lp)).arrays.length === 0);
     // origin check and static files
     const key = "dGhlIHNhbXBsZSBub25jZQ==";
     const up = (origin) => `GET / HTTP/1.1\r\nHost: 127.0.0.1:${HTTP}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +

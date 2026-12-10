@@ -26,7 +26,7 @@
 
   const files = []; // {name, spec, S, error}
   let cur = -1, hover = -1, hoverArray = -1;
-  let orbit = { az: -30, el: 25 };
+  let orbit = { az: -30, el: 35 };
   // layout: share of the left column of the views (dragged with the splitter), legend open or folded, side
   // panel (info and legend) shown;
   // kept in localStorage, so they survive a reload
@@ -34,7 +34,7 @@
   // (writes the layout settings)
   const saveUi = () => localStorage.setItem("wfsviewer.ui", JSON.stringify(ui));
   // sound field: shared settings, and one canvas + WebGL renderer reused across renders
-  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: true, plane: 0, dir: WFSField.DIR_CARDIOID, a: 0.03, srcs: 0, canvas: null, gl: null, err: null, view: null,
+  const fld = { type: WFSField.TYPE_AUTO, f: 500, mode: 0, anim: false, plane: 0, dir: WFSField.DIR_CARDIOID, a: 0.03, srcs: 0, canvas: null, gl: null, err: null, view: null,
     // sweet-spot selection (roadmap item 8, tools/wfsmodel.py sweet_window): on/off, radius and taper margin [m],
     // what a drag in the field view moves (0 source, 1 sweet-spot centre); the centre is kept per setup (f.sweet)
     sweet: false, sr: 0.5, sm: 0.3, drag: 0,
@@ -43,7 +43,7 @@
     // are the sweet spot's
     hy: false, hf: 0, hr: 0.25, hm: 0, // hm: the high band's mode, 0 window (local WFS), 1 VBAP pair
     // zoom of the field view around the middle of the setup (1 = the array with a quarter of its size around it)
-    zoom: 1 };
+    zoom: 1, pan: [0, 0] };
   // the sweet spot of setup f as wfsfield.js wants it, or null when off
   const sweetSpot = (f) => (fld.sweet && f.sweet ? { centre: f.sweet, radius: fld.sr, margin: fld.sm } : null);
   // the hybrid of setup f as wfsfield.js wants it ({freq, centre, radius, margin}), or null when off
@@ -76,6 +76,7 @@
           return;
         }
         load(spec, f.name);
+        hooks.setup && hooks.setup(spec, f.name);
       });
     }
   }
@@ -136,26 +137,13 @@
   }
 
   // ---------------------------------------------------------------- views
-  // A view maps 3D points to 2D (u right, v up); "orbit" also returns a depth for sorting.
+  // The one view: the setup in 3D (orbit camera) with the sound field drawn on the floor plane (the "sound field"
+  // box of the header switches the field rendering off: speakers, sources and hull remain).
   function viewDefs(S) {
-    const zs = S.spk.map((s) => s.pos[2]);
-    const hasZ = Math.max(...zs) - Math.min(...zs) > 1e-6 || S.dim === 1;
-    // either the sound field (it shows the speakers too) or the map: top view, and the 3D views for setups
-    // with height
-    if ($("field").checked) {
-      const d = WFSField.SLICES[fld.plane];
-      return [{ id: "field", title: `sound field, ${d.name} plane (drag a source; drag the background to pan, wheel to zoom)`, field: true,
-        map: (p) => [p[d.u], p[d.v]], ax: ["xyz"[d.u], "xyz"[d.v]] }];
-    }
-    const v = [{ id: "top", title: "top view (x → , y ↑)", map: (p) => [p[0], p[1]], ax: ["x", "y"] }];
-    if (hasZ) {
-      v.push({ id: "orbit", title: "3D (drag to rotate)", orbit: true, map: orbitMap });
-      v.push({ id: "front", title: "front view (x → , z ↑)", map: (p) => [p[0], p[2]], ax: ["x", "z"] });
-      v.push({ id: "side", title: "side view (y → , z ↑)", map: (p) => [p[1], p[2]], ax: ["y", "z"] });
-    }
-    return v;
+    return [{ id: "field", title: "drag the background to rotate (shift: pan), wheel to zoom, double-click: reset; drag a source on the floor plane",
+      field: true, orbit: true, map: orbitMap }];
   }
-  // The 3D view's projection: rotate by the azimuth around z, then tilt by the elevation.  Returns [u, v, depth]:
+  // The camera's projection (orthographic): rotate by the azimuth around z, then tilt by the elevation.  Returns [u, v, depth]:
   // u right, v up on the screen, depth for painting the far speakers first.
   function orbitMap(p) {
     const a = (orbit.az * Math.PI) / 180, e = (orbit.el * Math.PI) / 180;
@@ -169,6 +157,17 @@
   // options in the header.
   function render() {
     const views = $("views");
+    // no text selection in the view (WebKit selects SVG labels in spite of user-select: none)
+    if (!views.dataset.nosel) {
+      views.dataset.nosel = "1";
+      views.addEventListener("selectstart", (e) => { if (!(e.target.closest ? e.target : e.target.parentElement).closest("input")) e.preventDefault(); });
+      views.addEventListener("mousedown", (e) => {
+        if (e.target.closest("input, select")) return;
+        getSelection().removeAllRanges();
+        if (e.target.closest("svg, canvas")) e.preventDefault(); // the default action of the mouse down starts a selection (Firefox)
+      });
+      views.addEventListener("dblclick", () => getSelection().removeAllRanges());
+    }
     views.textContent = "";
     fld.view = null;
     const f = files[cur];
@@ -182,12 +181,11 @@
       return;
     }
     const defs = viewDefs(f.S);
-    views.className = defs.length === 1 ? "single" : "";
-    views.style.gridTemplateColumns = defs.length === 1 ? "" : `minmax(0, ${ui.lw}fr) minmax(0, ${1 - ui.lw}fr)`;
+    views.className = "single";
     // create all boxes first, so that they have their final size when drawn
     const boxes = defs.map((v) => {
       const box = document.createElement("div");
-      box.className = "view" + (v.orbit ? " orbit" : "") + (v.field ? " field" + (defs.length > 2 ? " tall" : "") : "");
+      box.className = "view orbit field";
       box.dataset.id = v.id;
       const h = document.createElement("h2");
       h.textContent = v.title;
@@ -196,129 +194,84 @@
       return box;
     });
     defs.forEach((v, k) => { drawView(boxes[k], v, f); boxes[k].appendChild(boxes[k].querySelector("h2")); });
-    if (defs.length > 1) splitter(views);
   }
 
-  // the handle between the two columns: drag to resize the left column (top view), double-click: back to half.
-  // While dragging only the grid changes (the svgs scale), the views are redrawn at the end.
-  function splitter(views) {
-    const h = document.createElement("div");
-    h.className = "split";
-    h.title = "drag to resize the views, double-click: equal halves";
-    h.style.left = `calc(${100 * ui.lw}% - 3px)`;
-    views.appendChild(h);
-    let on = false;
-    h.addEventListener("pointerdown", (e) => { on = true; h.setPointerCapture(e.pointerId); e.preventDefault(); });
-    h.addEventListener("pointermove", (e) => {
-      if (!on) return;
-      const r = views.getBoundingClientRect();
-      ui.lw = Math.max(0.1, Math.min(0.85, (e.clientX - r.left) / r.width));
-      views.style.gridTemplateColumns = `minmax(0, ${ui.lw}fr) minmax(0, ${1 - ui.lw}fr)`;
-      h.style.left = `calc(${100 * ui.lw}% - 3px)`;
-    });
-    const end = () => { if (on) { on = false; saveUi(); render(); } };
-    h.addEventListener("pointerup", end);
-    h.addEventListener("pointercancel", end);
-    h.addEventListener("dblclick", () => { ui.lw = 0.5; saveUi(); render(); });
-  }
-
-  // Draw one view v (see viewDefs: map = how 3D points become 2D) of setup f into its box.  Steps: scale to the
-  // box (bounds of speakers and ref, plus the sources in the field view; the field view also has the zoom), the
-  // grid or the 3D floor, the hull, the reference point, the speakers (with normals, labels and the hover),
-  // then the field view's canvas / sources / controls, or the 3D view's drag-to-rotate.
+  // Draw the view (see viewDefs) of setup f into its box.  Steps: scale to the box (a sphere around the speakers, ref
+  // and sources, so rotating does not rescale; zoom and pan), the floor (grid and the area the field is drawn on), the
+  // hull, the reference point, the speakers (with normals, labels and the hover), then the field canvas, the
+  // sources and the controls.
   function drawView(box, v, f) {
-    const S = f.S, spec = f.spec;
+    const S = f.S;
     const W = box.clientWidth, H = box.clientHeight;
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
     box.insertBefore(svg, box.firstChild); // under the controls and the readout, which a redraw keeps
-    // bounds: speakers and ref (orbit: a sphere around them, so rotating doesn't rescale)
-    const pts = S.spk.map((s) => s.pos).concat([S.ref]);
-    if (v.field && f.sources) f.sources.forEach((q) => { if (q) pts.push(q.pos); }); // (the field view also shows the sources)
-    let u0, u1, v0, v1;
-    if (v.orbit) {
-      const c = [0, 1, 2].map((k) => 0.5 * (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))));
-      const r = Math.max(...pts.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]))) || 1;
-      const m = v.map(c);
-      [u0, u1, v0, v1] = [m[0] - r, m[0] + r, m[1] - r, m[1] + r];
-    } else {
-      const m = pts.map(v.map);
-      [u0, u1] = [Math.min(...m.map((p) => p[0])), Math.max(...m.map((p) => p[0]))];
-      [v0, v1] = [Math.min(...m.map((p) => p[1])), Math.max(...m.map((p) => p[1]))];
-      { // room around the array for the sources
-        const e = 0.25 * Math.max(u1 - u0, v1 - v0, 1);
-        [u0, u1, v0, v1] = [u0 - e, u1 + e, v0 - e, v1 + e];
-      }
-    }
-    const pad = 36, mU = Math.max(u1 - u0, 0.5), mV = Math.max(v1 - v0, 0.5);
-    const vs = viewState(v), zm = v.orbit ? 1 : v.field ? fld.zoom : vs.zoom;
-    const sc = Math.min((W - 2 * pad) / mU, (H - 2 * pad - 14) / mV) * zm;
-    const cu0 = 0.5 * (u0 + u1), cv0 = 0.5 * (v0 + v1);
-    const cu = cu0 - (v.orbit ? 0 : vs.pan[0]), cv = cv0 - (v.orbit ? 0 : vs.pan[1]); // pan: the content follows the pointer
-    box._m = { W, H, sc, cu, cv, cu0, cv0 };
+    ensureSources(f);
+    const pts = S.spk.map((s) => s.pos).concat([S.ref], f.sources.filter(Boolean).map((q) => q.pos));
+    const c = [0, 1, 2].map((k) => 0.5 * (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))));
+    const r = Math.max(...pts.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]))) || 1;
+    const m0 = orbitMap(c);
+    const pad = 36, sc = Math.min((W - 2 * pad) / Math.max(2 * r, 0.5), (H - 2 * pad - 14) / Math.max(2 * r, 0.5)) * fld.zoom;
+    const cu = m0[0] - fld.pan[0], cv = m0[1] - fld.pan[1]; // pan: the content follows the pointer
+    // the floor patch the field is drawn on: the extent of the speakers and sources, plus a quarter around it
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const ext = 0.25 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1);
+    const floor = [Math.min(...xs) - ext, Math.max(...xs) + ext, Math.min(...ys) - ext, Math.max(...ys) + ext];
+    const z0 = S.ref[2]; // the field lies on the floor plane at the height of ref
+    box._m = { W, H, sc, cu, cv, floor };
     // view coordinates (u right, v up, in metres) -> pixels, and a 3D point -> [x, y, depth] in pixels
     const X = (u) => W / 2 + (u - cu) * sc, Y = (vv) => H / 2 + 7 - (vv - cv) * sc;
-    const P = (p) => { const m = v.map(p); return [X(m[0]), Y(m[1]), m[2] || 0]; };
-    if (v.field) fieldCanvas(box, svg, f, { W, H, sc, cu, cv });
+    const P = (p) => { const m = orbitMap(p); return [X(m[0]), Y(m[1]), m[2]]; };
+    fieldCanvas(box, svg, f, box._m);
 
-    // grid (1 m, or 0.5 m for small setups) and axes
+    // the floor: a grid at the height of the field plane (step so that the lines are at least ~40 px apart), the axes
     const ga = el("g", {}, svg);
-    if (!v.orbit) {
-      const step = mU < 3 && mV < 3 ? 0.5 : 1;
-      const uA = cu - W / 2 / sc, uB = cu + W / 2 / sc, vA = cv - H / 2 / sc, vB = cv + H / 2 / sc;
-      for (let g = Math.ceil(uA / step) * step; g <= uB; g += step) {
-        el("line", { x1: X(g), y1: 0, x2: X(g), y2: H, class: Math.abs(g) < 1e-9 ? "axisl" : "grid" }, ga);
-        txt(`${+g.toFixed(2)}`, X(g) + 2, H - 4, "axis", ga);
-      }
-      for (let g = Math.ceil(vA / step) * step; g <= vB; g += step) {
-        el("line", { x1: 0, y1: Y(g), x2: W, y2: Y(g), class: Math.abs(g) < 1e-9 ? "axisl" : "grid" }, ga);
-        txt(`${+g.toFixed(2)}`, 4, Y(g) - 2, "axis", ga);
-      }
-      txt(`${v.ax[0]} [m]`, W - 6, H - 4, "axis", ga, "end");
-      txt(`${v.ax[1]} [m]`, 4, 30, "axis", ga);
-    } else {
-      // floor circle grid at z = 0 and the axes
-      const r = Math.ceil(Math.max(mU, mV) / 2);
-      for (let k = 1; k <= r; k++) {
-        const d = [];
-        for (let i = 0; i <= 64; i++) {
-          const a = (i / 64) * 2 * Math.PI;
-          const q = P([k * Math.cos(a), k * Math.sin(a), 0]);
-          d.push((i ? "L" : "M") + q[0].toFixed(1) + "," + q[1].toFixed(1));
-        }
-        el("path", { d: d.join(""), class: "grid", fill: "none" }, ga);
-      }
-      const o = P([0, 0, 0]);
-      [["x", [1, 0, 0]], ["y", [0, 1, 0]], ["z", [0, 0, 1]]].forEach(([n, a]) => {
-        const q = P(a);
-        el("line", { x1: o[0], y1: o[1], x2: q[0], y2: q[1], class: "axisl" }, ga);
-        txt(n, q[0] + 3, q[1] - 3, "axis", ga);
-      });
+    const step = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50].find((s) => s * sc >= 40) || 100;
+    const line = (a, b, cls, parent) => {
+      const p = P(a), q = P(b);
+      return el("line", { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: cls }, parent);
+    };
+    for (let g = Math.ceil(floor[0] / step) * step; g <= floor[1]; g += step) {
+      line([g, floor[2], z0], [g, floor[3], z0], Math.abs(g) < 1e-9 ? "axisl" : "grid", ga);
+      const q = P([g, floor[2], z0]);
+      txt(`${+g.toFixed(2)}`, q[0] + 2, q[1] + 12, "axis", ga);
     }
+    for (let g = Math.ceil(floor[2] / step) * step; g <= floor[3]; g += step) {
+      line([floor[0], g, z0], [floor[1], g, z0], Math.abs(g) < 1e-9 ? "axisl" : "grid", ga);
+      const q = P([floor[0], g, z0]);
+      txt(`${+g.toFixed(2)}`, q[0] - 4, q[1] + 4, "axis", ga, "end");
+    }
+    const o = P([0, 0, 0]);
+    [["x", [1, 0, 0]], ["y", [0, 1, 0]], ["z", [0, 0, 1]]].forEach(([n, a]) => {
+      const q = P(a);
+      el("line", { x1: o[0], y1: o[1], x2: q[0], y2: q[1], class: "axisl" }, ga);
+      txt(n, q[0] + 3, q[1] - 3, "axis", ga);
+    });
+    const poly3 = (list, cls, parent) => el("path", { d: "M" + list.map((p) => P(p).slice(0, 2).map((t) => t.toFixed(1)).join(",")).join("L") + "Z", class: cls }, parent);
+    poly3([[floor[0], floor[2], z0], [floor[1], floor[2], z0], [floor[1], floor[3], z0], [floor[0], floor[3], z0]], "grid floor", ga).setAttribute("fill", "none");
 
-    // hull: listening area in the plane z = ref z (top view) and the hull lines (2.5D)
-    if ($("hull").checked && v.id === "top") {
-      const z0 = S.ref[2];
-      const hp = S.planes.filter(([n]) => Math.hypot(n[0], n[1]) > 1e-6).map(([n, d]) => [[n[0], n[1]], d - n[2] * z0]);
+    // hull: listening area in the plane z = ref z and the hull lines (2.5D)
+    if ($("hull").checked) {
+      const zr = S.ref[2];
+      const hp = S.planes.filter(([n]) => Math.hypot(n[0], n[1]) > 1e-6).map(([n, d]) => [[n[0], n[1]], d - n[2] * zr]);
       const poly = halfPlanePolygon(hp, 1e3);
       if (poly.length > 2 && Math.max(...poly.map((p) => Math.abs(p[0]) + Math.abs(p[1]))) < 999)
-        el("path", { d: "M" + poly.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("L") + "Z", class: "area" }, ga);
+        poly3(poly.map((p) => [p[0], p[1], zr]), "area", ga).setAttribute("fill", fld.on ? "none" : "");
       if (S.dim === 0)
         for (const [n, d] of S.planes) {
           const t = [-n[1], n[0]], px = n[0] * d, py = n[1] * d, L = 50;
-          el("line", { x1: X(px - t[0] * L), y1: Y(py - t[1] * L), x2: X(px + t[0] * L), y2: Y(py + t[1] * L), class: "hull" }, ga);
+          line([px - t[0] * L, py - t[1] * L, zr], [px + t[0] * L, py + t[1] * L, zr], "hull", ga);
         }
     }
 
     // reference point
-    const r = P(S.ref);
-    el("path", { d: `M${r[0] - 6},${r[1]}h12M${r[0]},${r[1] - 6}v12`, class: "ref" }, svg);
+    const rp = P(S.ref);
+    el("path", { d: `M${rp[0] - 6},${rp[1]}h12M${rp[0]},${rp[1] - 6}v12`, class: "ref" }, svg);
 
-    // speakers (orbit: far ones first)
+    // speakers (far ones first)
     const wmax = Math.max(...S.spk.filter((s) => !s.sub).map((s) => s.weight), 1e-9);
     const rmax = Math.max(3, Math.min(7, 0.6 * S.spacing * sc)); // circles of dense arrays stay apart
-    const order = S.spk.map((s, i) => i);
     const proj = S.spk.map((s) => P(s.pos));
-    if (v.orbit) order.sort((a, b) => proj[a][2] - proj[b][2]);
+    const order = S.spk.map((s, i) => i).sort((a, b) => proj[a][2] - proj[b][2]);
     const showLabels = $("labels").checked;
     // thin out labels so they stay ~14 px apart
     const lstep = Math.max(1, Math.ceil(14 / Math.max(S.spacing * sc, 1e-3)));
@@ -334,90 +287,70 @@
       }
       const col = COLORS[s.array % COLORS.length];
       // subwoofers: a large ring (their weight is a share, not a spacing)
-      const c = el("circle", {
+      const cc = el("circle", {
         cx: x.toFixed(1), cy: y.toFixed(1), r: (s.sub ? rmax + 4 : 1.5 + (rmax - 1.5) * s.weight / wmax).toFixed(1),
         fill: col, "fill-opacity": (s.sub ? 0.35 : 0.1 + 0.9 * s.taper).toFixed(2), stroke: col,
         class: "spk" + (s.sub ? " sub" : "") + (i === hover ? " hi" : hoverArray >= 0 && s.array !== hoverArray ? " dim" : ""),
         "data-i": i,
       }, gs);
-      c.addEventListener("mouseenter", (e) => setHover(i, e));
-      c.addEventListener("mousemove", moveTip);
-      c.addEventListener("mouseleave", () => setHover(-1));
+      cc.addEventListener("mouseenter", (e) => setHover(i, e));
+      cc.addEventListener("mousemove", moveTip);
+      cc.addEventListener("mouseleave", () => setHover(-1));
       if (showLabels && (i % lstep === 0 || i === hover)) txt(`${s.channel}`, x + 5, y - 5, "", gs); // the output channel as the setup gives it
     }
 
-    if (v.field) fieldOverlay(box, svg, f, X, Y, v);
-    else if (f.sources) { // the map shows the sources too (numbered when there are several; the selected one filled)
-      const gq = el("g", {}, svg), several = f.sources.filter(Boolean).length > 1;
-      f.sources.forEach((q, i) => {
-        if (!q) return;
-        const [x, y] = P(q.pos);
-        el("circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: 6, class: "src" + (i === f.sel ? " main" : "") + (q.on === 0 ? " muted" : ""), style: "cursor:default" }, gq);
-        if (several) txt(`${i}`, x + 9, y + 4, "srcn", gq);
-      });
-    }
-    if (!v.orbit && !v.field) panZoom(box, v.id);
-    // rotating redraws the svg, so the handlers sit on the box, which stays (and keeps the pointer capture)
-    if (v.orbit && !box.dataset.drag) {
-      box.dataset.drag = "1";
-      let drag = null;
-      box.addEventListener("pointerdown", (e) => {
-        drag = [e.clientX, e.clientY, orbit.az, orbit.el];
-        box.setPointerCapture(e.pointerId);
-        e.preventDefault();
-      });
-      box.addEventListener("pointermove", (e) => {
-        if (!drag) return;
-        orbit.az = drag[2] - (e.clientX - drag[0]) * 0.5;
-        orbit.el = Math.max(-90, Math.min(90, drag[3] + (e.clientY - drag[1]) * 0.5));
-        redrawView("orbit");
-      });
-      const end = () => { drag = null; };
-      box.addEventListener("pointerup", end);
-      box.addEventListener("pointercancel", end);
-    }
+    fieldOverlay(box, svg, f, P);
+    cameraControls(box);
   }
 
-  // pan (in metres) and zoom of a flat view; the sound field's zoom is fld.zoom
-  const vstate = {};
-  function viewState(v) { return vstate[v.id] || (vstate[v.id] = { pan: [0, 0], zoom: 1 }); }
+  // The sources of a setup by number (a live link fills them, see link.js); at least one, the shown one is f.src.
+  function ensureSources(f) {
+    if (!f.sources) f.sources = [];
+    if (!f.sources.some(Boolean)) f.sources[0] = defaultSource(f.S);
+    if (!f.sources[f.sel]) f.sel = f.sources.findIndex(Boolean);
+    f.src = f.sources[f.sel];
+    if (!f.selset) f.selset = new Set();
+    if (!f.slice) f.slice = { plane: 0, off: f.S.ref[2] };
+  }
 
-  // Pan by dragging the background and zoom with the wheel (about the pointer) in a flat view; handlers sit on the
-  // box (which a redraw keeps, with the pointer capture).  field: the sound field's own zoom state, redraw by setZoom.
-  function panZoom(box, id, field) {
-    if (box.dataset.pz) return;
-    box.dataset.pz = "1";
-    const st = () => vstate[id] || (vstate[id] = { pan: [0, 0], zoom: 1 });
+  // The 3D point under pixel (px, py) of the box on the horizontal plane at height z (inverse of orbitMap).
+  function unproject(box, px, py, z) {
+    const m = box._m, a = (orbit.az * Math.PI) / 180, e = (orbit.el * Math.PI) / 180;
+    const u = m.cu + (px - m.W / 2) / m.sc, v = m.cv + (m.H / 2 + 7 - py) / m.sc;
+    const yp = (v - z * Math.cos(e)) / Math.sin(e);
+    return [u * Math.cos(a) - yp * Math.sin(a), u * Math.sin(a) + yp * Math.cos(a), z];
+  }
+
+  // Rotate (drag the background), pan (shift-drag, or the right / middle button), reset (double-click the background);
+  // the wheel zoom is the field controls'.  The handlers sit on the box, which a redraw keeps (with the pointer capture).
+  function cameraControls(box) {
+    if (box.dataset.cam) return;
+    box.dataset.cam = "1";
     let drag = null, raf = 0;
-    const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; redrawView(id); }); };
+    const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; redrawView("field"); }); };
+    box.addEventListener("contextmenu", (e) => e.preventDefault());
     box.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || e.wfsHandled || !e.target.closest("svg") || !box._m) return;
-      drag = { x: e.clientX, y: e.clientY, p: st().pan.slice() };
+      if (e.wfsHandled || !e.target.closest("svg") || !box._m) return;
+      drag = { x: e.clientX, y: e.clientY, az: orbit.az, el: orbit.el, pan: fld.pan.slice(), move: e.shiftKey || e.button !== 0 };
       box.setPointerCapture(e.pointerId);
+      e.preventDefault();
     });
     box.addEventListener("pointermove", (e) => {
-      if (!drag || !box._m) return;
-      const m = box._m, z = st();
-      z.pan = [drag.p[0] + (e.clientX - drag.x) / m.sc, drag.p[1] - (e.clientY - drag.y) / m.sc];
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (drag.move) fld.pan = [drag.pan[0] + dx / box._m.sc, drag.pan[1] - dy / box._m.sc];
+      else { orbit.az = drag.az - dx * 0.5; orbit.el = Math.max(8, Math.min(90, drag.el + dy * 0.5)); }
       redraw();
     });
     const end = () => { drag = null; };
     box.addEventListener("pointerup", end);
     box.addEventListener("pointercancel", end);
-    box.addEventListener("dblclick", (e) => { // background: view reset
-      if (e.target.closest("svg") && !e.wfsHandled) { st().pan = [0, 0]; if (field) field(1); else st().zoom = 1; redraw(); }
+    box.addEventListener("dblclick", (e) => {
+      if (!e.target.closest("svg") || e.wfsHandled) return;
+      orbit = { az: -30, el: 35 };
+      fld.pan = [0, 0];
+      setZoom(1, box.querySelector(".fieldctl"));
     });
-    if (!field) box.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      const m = box._m, z = st();
-      if (!m) return;
-      const k = Math.exp(-0.0015 * e.deltaY), nz = Math.max(0.25, Math.min(16, z.zoom * k)), kk = nz / z.zoom;
-      const r = box.getBoundingClientRect(), px = e.clientX - r.left - m.W / 2, py = e.clientY - r.top - m.H / 2 - 7;
-      const un = (m.cu + px / m.sc) - px / (m.sc * kk), vn = (m.cv - py / m.sc) + py / (m.sc * kk); // point under the pointer stays
-      z.pan = [z.pan[0] + m.cu - un, z.pan[1] + m.cv - vn];
-      z.zoom = nz;
-      redraw();
-    }, { passive: false });
   }
 
   // Draw view id again in its box (the 3D view while it is rotated), keeping the box and its controls.
@@ -447,30 +380,18 @@
     return [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255);
   }
 
-  // the canvas behind the svg of the field view, sized to the box; m: mapping of drawView
+  // the canvas behind the svg of the view (only when the field is shown), sized to the box; m: mapping of drawView
   function fieldCanvas(box, svg, f, m) {
-    // f.sources: the sources by number (a live link fills them, see link.js), f.sel the one the field shows
-    if (!f.sources) f.sources = [];
-    if (!f.sources.some(Boolean)) f.sources[0] = defaultSource(f.S);
-    if (!f.sources[f.sel]) f.sel = f.sources.findIndex(Boolean);
-    f.src = f.sources[f.sel];
-    if (!f.selset) f.selset = new Set();
     if (f.freq === undefined) // first view of a setup: start below the aliasing frequency
       f.freq = Math.max(50, Math.min(1000, Math.round(0.6 * f.S.c / (2 * f.S.spacing) / 10) * 10));
     fld.f = f.freq;
-    if (!f.slice || f.slice.plane !== fld.plane) f.slice = { plane: fld.plane, off: f.S.ref[WFSField.SLICES[fld.plane].n] };
     if (!fld.canvas && !fld.err) {
       fld.canvas = document.createElement("canvas");
       try { fld.gl = WFSField.Renderer(fld.canvas); } catch (e) { fld.err = String(e.message || e); }
     }
     fld.view = { box, svg, f, m };
-    if (fld.err) {
-      const d = document.createElement("div");
-      d.className = "fieldinfo";
-      d.textContent = "no sound field: " + fld.err;
-      box.appendChild(d);
-      return;
-    }
+    fld.on = $("field").checked && !fld.err; // the field rendering (the checkbox of the header) and WebGL2
+    if (!fld.on) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     fld.canvas.width = Math.round(m.W * dpr);
     fld.canvas.height = Math.round(m.H * dpr);
@@ -525,10 +446,10 @@
   // frequency is, how many taps play, sources summed).  Called on every change, also while a source is dragged.
   function fieldUpdate() {
     const V = fld.view;
-    if (!V || fld.err || !V.box.isConnected) return;
+    if (!V || !V.box.isConnected) return;
     colorbar(V);
     const { f, m } = V, S = f.S;
-    // world rectangle of the box (inverse of X/Y in drawView)
+    // the rectangle of the box in the camera's (u, v) plane (inverse of X/Y in drawView)
     const rect = [m.cu - m.W / 2 / m.sc, m.cu + m.W / 2 / m.sc, m.cv + (7 - m.H / 2) / m.sc, m.cv + (m.H / 2 + 7) / m.sc];
     // (the params of a muted source are made all the same: its field is hidden below)
     const on = f.src.on; f.src.on = 1;
@@ -545,10 +466,12 @@
     const incoherent = fld.srcs === 1 && fld.mode !== 0;
     // nothing sounds (the shown source is off; with "all" sources: none is on): no field, the map only
     const silent = fld.srcs && fld.mode !== 3 ? !f.sources.some((q) => q && q.on !== 0) : on === 0;
-    fld.canvas.style.visibility = silent ? "hidden" : "";
-    fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(fld.plane, f.slice.off), dir: { mode: fld.dir, a: fld.a },
-      mode: fld.mode, mid: cssColor("--bg"), ss, hy, srcs, sum: incoherent ? 1 : 0 });
-    fld.gl.draw(fld.phase || 0);
+    if (fld.on) {
+      fld.canvas.style.visibility = silent ? "hidden" : "";
+      fld.gl.set({ S, params, f: fld.f, rect, slice: WFSField.slice(0, S.ref[2]), dir: { mode: fld.dir, a: fld.a },
+        cam: { az: orbit.az, el: orbit.el, floor: m.floor }, mode: fld.mode, mid: cssColor("--bg"), ss, hy, srcs, sum: incoherent ? 1 : 0 });
+      fld.gl.draw(fld.phase || 0);
+    }
     markActive(V.svg, S, params, ss, hy);
     const sig = params[0] === 0 ? "plane wave" : params[0] < 0 ? "focused" : "point (behind the array)";
     // the aliasing frequency at ref from the ray model (2.5D); 3D: only the rule of thumb c / (2 spacing)
@@ -567,7 +490,7 @@
       al += `, hybrid ≥ ${Math.round(hy.freq)} Hz: ${hz(WFSField.aliasingFrequency(S, params, S.ref, hy))} · taps ${n(hy)} of ${n(null)}`;
     }
     const several = srcs && srcs.length > 1 ? `${srcs.length} sources, ${incoherent ? "incoherent" : "coherent"} · ` : "";
-    V.info.textContent = `${several}source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ${al}` + (V.probe ? " · " + V.probe : "");
+    V.info.textContent = `${several}source ${f.src.pos.map((v) => fx(v, 2)).join(", ")} m: ${sig} · ${al}` + (V.probe ? " · " + V.probe : "") + (fld.err ? " · no sound field: " + fld.err : "") + (silent && fld.on ? " · no field: the source is off" : "");
   }
 
   // the speakers that play for this source, in the field view: gain 0 (the usual WFS selection, or outside
@@ -594,7 +517,7 @@
   // requestAnimationFrame loop of the animated pressure view: only the phase changes, the field itself is not recomputed.
   function fieldAnimate(t) {
     fld.raf = 0;
-    if (!fld.view || !fld.view.box.isConnected || fld.err || !fld.anim || fld.mode !== 0) return;
+    if (!fld.view || !fld.view.box.isConnected || !fld.on || !fld.anim || fld.mode !== 0) return;
     fld.phase = (t / 1000) * 2 * Math.PI * 0.5; // half a cycle per second, whatever the frequency
     fld.gl.draw(fld.phase);
     fld.raf = requestAnimationFrame(fieldAnimate);
@@ -615,41 +538,43 @@
 
   const zoomLabel = () => `${fld.zoom.toFixed(2)}×`;
 
-  // source marker, controls, readout and dragging of the field view
-  function fieldOverlay(box, svg, f, X, Y, v) {
-    if (fld.err) return;
-    const V = fld.view, m = V.m, S = f.S, d = WFSField.SLICES[fld.plane];
-    // the 3D point under the pointer (in the slice), and the source's position with the dragged axes replaced
-    const world = (e) => {
-      const r = svg.getBoundingClientRect(), sl = WFSField.slice(fld.plane, f.slice.off);
-      const u = m.cu + (e.clientX - r.left - m.W / 2) / m.sc, w = m.cv + (m.H / 2 + 7 - (e.clientY - r.top)) / m.sc;
-      return [0, 1, 2].map((k) => sl.origin[k] + u * sl.U[k] + w * sl.V[k]);
+  // source marker, controls, readout and dragging of the view.  P: 3D point -> [x, y, depth] in pixels (drawView).
+  function fieldOverlay(box, svg, f, P) {
+    const V = fld.view, m = V.m, S = f.S;
+    // the 3D point under the pointer on the horizontal plane at height z (the floor of the field, or a source's height)
+    const world = (e, z) => {
+      const r = svg.getBoundingClientRect();
+      return unproject(box, e.clientX - r.left, e.clientY - r.top, z === undefined ? S.ref[2] : z);
     };
     if (!f.sweet) f.sweet = S.ref.slice(); // the sweet spot starts at ref
     const mk = el("g", {}, svg);
+    // a horizontal circle (radius r [m] around c) as a closed path: an ellipse in the projection
+    const disc = (c, r, cls) => {
+      const pts = Array.from({ length: 72 }, (_, k) => P([c[0] + r * Math.cos(k * Math.PI / 36), c[1] + r * Math.sin(k * Math.PI / 36), c[2]]));
+      return el("path", { d: "M" + pts.map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join("L") + "Z", class: cls }, mk);
+    };
     const place = () => {
       mk.textContent = "";
-      // the sweet spot: radius (solid) and radius + margin (dashed, where the taper ends); a horizontal disc,
-      // so it is drawn in the xy plane only
-      if (fld.sweet && fld.plane === 0) {
-        const [cx, cy] = v.map(f.sweet), x0 = X(cx), y0 = Y(cy);
+      // the sweet spot: radius (solid) and radius + margin (dashed, where the taper ends)
+      if (fld.sweet) {
         const hot = fld.hotSweet ? " hot" : "";
-        el("circle", { cx: x0, cy: y0, r: fld.sr * m.sc, class: "sweet" + hot }, mk);
-        el("circle", { cx: x0, cy: y0, r: (fld.sr + fld.sm) * m.sc, class: "sweet margin" + hot }, mk);
+        disc(f.sweet, fld.sr, "sweet" + hot);
+        disc(f.sweet, fld.sr + fld.sm, "sweet margin" + hot);
       }
       // the hybrid's high-band area, the same centre
-      if (fld.hy && fld.hm === 0 && fld.plane === 0) {
-        const [cx, cy] = v.map(f.sweet), x0 = X(cx), y0 = Y(cy);
-        el("circle", { cx: x0, cy: y0, r: fld.hr * m.sc, class: "sweet hf" }, mk);
-        el("circle", { cx: x0, cy: y0, r: (fld.hr + fld.sm) * m.sc, class: "sweet hf margin" }, mk);
-      }
-      // the sources: the one the field shows is filled, selected ones have a ring; numbers when there are several
-      const [rx, ry] = v.map(S.ref), several = f.sources.filter(Boolean).length > 1;
+      if (fld.hy && fld.hm === 0) { disc(f.sweet, fld.hr, "sweet hf"); disc(f.sweet, fld.hr + fld.sm, "sweet hf margin"); }
+      // the sources: the one the field shows is filled, selected ones have a ring; numbers when there are several;
+      // a source above or below the floor has a stem down to it
+      const rp = P(S.ref), several = f.sources.filter(Boolean).length > 1;
       f.sources.forEach((q, i) => {
         if (!q) return;
-        const [sx, sy] = v.map(q.pos), [x, y] = [X(sx), Y(sy)];
+        const [x, y] = P(q.pos);
+        if (Math.abs(q.pos[2] - S.ref[2]) > 1e-3) {
+          const g = P([q.pos[0], q.pos[1], S.ref[2]]);
+          el("path", { d: `M${g[0]},${g[1]}L${x},${y}`, class: "srcdir" }, mk);
+        }
         if (q.type === WFSField.TYPE_PLANE) { // direction of travel: towards ref
-          const dx = X(rx) - x, dy = Y(ry) - y, l = Math.hypot(dx, dy) || 1;
+          const dx = rp[0] - x, dy = rp[1] - y, l = Math.hypot(dx, dy) || 1;
           el("path", { d: `M${x},${y}l${(dx / l) * 30},${(dy / l) * 30}`, class: "srcdir" }, mk);
         }
         el("circle", { cx: x, cy: y, r: 6, class: "src" + (i === f.sel ? " main" : "") + (f.selset.has(i) ? " picked" : "") + (i === fld.hot ? " hot" : "") +
@@ -663,21 +588,21 @@
       let best = -1, bd = 14 * 14;
       f.sources.forEach((q, i) => {
         if (!q) return;
-        const [sx, sy] = v.map(q.pos), dd = (X(sx) - px) ** 2 + (Y(sy) - py) ** 2;
+        const [sx, sy] = P(q.pos), dd = (sx - px) ** 2 + (sy - py) ** 2;
         if (dd < bd) { bd = dd; best = i; }
       });
       return best;
     };
     place();
-    // the controls and the readout are made once per view box; a redraw of the view alone (zoom) keeps them,
+    // the controls and the readout are made once per view box; a redraw of the view alone (camera, zoom) keeps them,
     // so a slider being dragged stays alive.  Their handlers reach the current drawing through box.ov.
     box.ov = { place };
     if (box.querySelector(".fieldctl")) {
       V.info = box.querySelector(".fieldinfo");
       V.cb = box.querySelector(".cbar"); // (the bar is redrawn by fieldUpdate)
-    } else fieldControls(box, f, d);
-    fieldPointer(box, svg, f, d, world, pick);
-    panZoom(box, "field", (z) => setZoom(z, box.querySelector(".fieldctl")));
+    } else fieldControls(box, f);
+    box.querySelector(".cbar").style.display = fld.on ? "" : "none";
+    fieldPointer(box, svg, f, world, pick);
     fieldStart();
   }
 
@@ -694,15 +619,11 @@
   // The control bar on top of the field view (source type, frequency, what is shown, slice, speaker directivity,
   // sweet spot, hybrid, zoom) and its handler.  Made once per view box; the handler changes the settings in fld (or
   // the setup's own: frequency, slice) and updates the view with the cheapest redraw that applies.
-  function fieldControls(box, f, d) {
+  function fieldControls(box, f) {
     const S = f.S, V = fld.view, place = () => box.ov.place();
     const ctl = document.createElement("div");
     ctl.className = "fieldctl";
     const opt = (list, cur) => list.map((n, k) => `<option value="${k}"${k === cur ? " selected" : ""}>${n}</option>`).join("");
-    // range of the slice offset: the extent of the speakers (and ref) along the axis normal to the plane
-    const nz = S.spk.map((q) => q.pos[d.n]).concat([S.ref[d.n]]);
-    const pad = Math.max(0.5, 0.25 * (Math.max(...nz) - Math.min(...nz)));
-    const offLabel = () => `${"xyz"[d.n]} = ${fx(f.slice.off, 2)} m`;
     fld.type = f.src.type; // the type is the selected source's
     ctl.innerHTML = `<b class="srcid" title="the controls below act on this source (click a source in the map to choose)">source ${f.sel}</b>` +
       `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
@@ -715,9 +636,8 @@
       `(the powers add; level, error), coherent = one signal (the pressures add, with interference)">` +
       `${opt(["selected", "all, incoherent", "all, coherent"], fld.srcs)}</select>` +
       `<span class="brk"></span>` +
-      `<select data-k="plane" title="plane of the slice">${opt(WFSField.SLICES.map((q) => q.name), fld.plane)}</select>` +
-      `<input data-k="off" type="range" min="${(Math.min(...nz) - pad).toFixed(2)}" max="${(Math.max(...nz) + pad).toFixed(2)}" step="0.01" ` +
-      `title="position of the plane" value="${f.slice.off}"><span class="oval">${offLabel()}</span>` +
+      `<label title="height of the shown source [m] (the field lies on the floor plane at the height of ref)">z <input data-k="sz" type="number" step="0.1" ` +
+      `value="${fx(f.src.pos[2], 2)}" style="width:4.5em"></label>` +
       `<select data-k="dir" title="radiation of the speakers (a viewer extra, not in tools/wfsmodel.py)">` +
       `${opt(["monopole", "piston", "cardioid"], fld.dir)}</select>` +
       `<input data-k="a" type="range" min="5" max="100" title="piston radius" value="${Math.round(fld.a * 1000)}">` +
@@ -746,8 +666,13 @@
       if (k === "f") { fld.f = f.freq = 50 * 100 ** (e.target.value / 1000); ctl.querySelector(".fval").textContent = `${Math.round(fld.f)} Hz`; }
       else if (k === "anim") fld.anim = e.target.checked;
       else if (k === "on") { setOn(f.sel, e.target.checked); return; }
-      else if (k === "plane") { fld.plane = +e.target.value; render(); return; } // other axes: redraw the view
-      else if (k === "off") { f.slice.off = +e.target.value; ctl.querySelector(".oval").textContent = offLabel(); }
+      else if (k === "sz") {
+        const z = parseFloat(e.target.value);
+        if (!isFinite(z)) return;
+        const q = f.src.pos.slice(); q[2] = z; f.src.pos = q;
+        hooks.grab && hooks.grab(f, [f.sel]); hooks.pos && hooks.pos(f, [f.sel]); hooks.release && hooks.release(f, [f.sel]);
+        place(); redrawView("field"); return;
+      }
       else if (k === "a") { fld.a = e.target.value / 1000; ctl.querySelector(".aval").textContent = `r ${e.target.value} mm`; }
       else if (k === "sweet") { fld.sweet = e.target.checked; place(); }
       else if (k === "sr") { fld.sr = e.target.value / 100; ctl.querySelector(".srval").textContent = `r ${fx(fld.sr, 2)} m`; place(); }
@@ -780,19 +705,21 @@
   }
 
   // dragging the source / the sweet spot, and the readout under the pointer: bound to each new svg
-  function fieldPointer(box, svg, f, d, world, pick) {
+  function fieldPointer(box, svg, f, world, pick) {
     const V = fld.view, place = () => box.ov.place();
     let drag = false, grabbed = null; // grabbed: {ids, x0 (pointer), main, org: starting positions, hit}
-    // the sweet spot (xy plane) is grabbed inside its circle (radius + margin; the hybrid's area, the same centre)
+    // the sweet spot is grabbed inside its circle (radius + margin; the hybrid's area, the same centre)
     let soff = [0, 0];
     const sweetHit = (x) => {
-      if (fld.plane !== 0 || !f.sweet) return false;
+      if (!f.sweet) return false;
       const r = Math.max(fld.sweet ? fld.sr : 0, fld.hy && fld.hm === 0 ? fld.hr : 0) + fld.sm;
       return (fld.sweet || fld.hy) && Math.hypot(x[0] - f.sweet[0], x[1] - f.sweet[1]) <= r;
     };
     // select a source: the field shows it, the type menu follows
     const choose = (i) => {
       f.sel = i; f.src = f.sources[i]; fld.type = f.src.type;
+      const zi = box.querySelector('[data-k="sz"]');
+      if (zi) zi.value = fx(f.src.pos[2], 2);
       const sid = box.querySelector(".srcid");
       if (sid) sid.textContent = `source ${i}`;
       const t = box.querySelector('[data-k="type"]');
@@ -805,15 +732,15 @@
     const dragTo = (x) => {
       if (!grabbed) { f.sweet = [x[0] + soff[0], x[1] + soff[1], f.sweet[2]]; place(); return; }
       const g = grabbed, o = g.org[g.main];
-      const to = g.hit ? [o[d.u] + x[d.u] - g.x0[d.u], o[d.v] + x[d.v] - g.x0[d.v]] : [x[d.u], x[d.v]];
-      const du = to[0] - o[d.u], dv = to[1] - o[d.v];
-      g.ids.forEach((i) => { const q = f.sources[i].pos.slice(); q[d.u] = g.org[i][d.u] + du; q[d.v] = g.org[i][d.v] + dv; f.sources[i].pos = q; });
+      const du = x[0] - g.x0[0], dv = x[1] - g.x0[1];
+      g.ids.forEach((i) => { const q = f.sources[i].pos.slice(); q[0] = g.org[i][0] + du; q[1] = g.org[i][1] + dv; f.sources[i].pos = q; });
       hooks.pos && hooks.pos(f, g.ids);
       place();
     };
     svg.addEventListener("pointerdown", (e) => {
-      const x = world(e);
+      if (e.button !== 0 || e.shiftKey && pick(e) < 0) return; // the other buttons and shift-drag on the background: the camera
       const hit = pick(e);
+      const x = world(e, hit >= 0 ? f.sources[hit].pos[2] : f.sweet[2]); // on the plane of what is grabbed
       if (hit < 0 && sweetHit(x)) {
         e.wfsHandled = true; drag = true; grabbed = null; soff = [f.sweet[0] - x[0], f.sweet[1] - x[1]];
         svg.setPointerCapture(e.pointerId); fieldUpdate(); return;
@@ -823,29 +750,29 @@
         place();
         return;
       }
-      if (hit < 0) return; // sources have to be grabbed directly (no jumping); the background pans
+      if (hit < 0) return; // sources have to be grabbed directly (no jumping); the background rotates the camera
       e.wfsHandled = true;
       const main = hit;
       if (!f.selset.has(hit)) f.selset = new Set([hit]);
       const ids = f.selset.size > 1 && f.selset.has(main) ? [...f.selset] : [main];
       if (hit >= 0) choose(hit);
-      grabbed = { ids, main, hit: hit >= 0, x0: x, org: {} };
+      grabbed = { ids, main, hit: hit >= 0, x0: x, z: f.sources[hit].pos[2], org: {} };
       ids.forEach((i) => { grabbed.org[i] = f.sources[i].pos.slice(); });
       drag = true; svg.setPointerCapture(e.pointerId);
       hooks.grab && hooks.grab(f, ids);
       dragTo(x); fieldUpdate();
     });
     svg.addEventListener("pointermove", (e) => {
-      const x = world(e);
+      const x = world(e, drag ? (grabbed ? grabbed.z : f.sweet[2]) : undefined);
       if (!drag) { // highlight what a click would grab: a source marker, or the sweet spot 
         const h = pick(e);
-        const hs = h < 0 && sweetHit(x);
+        const hs = h < 0 && sweetHit(world(e, f.sweet[2]));
         if (h !== fld.hot || hs !== !!fld.hotSweet) { fld.hot = h; fld.hotSweet = hs; place(); }
         svg.style.cursor = h >= 0 || hs ? "grab" : "";
       }
       if (drag) { dragTo(x); fieldUpdateSoon(160); return; } // while dragging: marker at once, field ~6 times a second, no probe
-      const q = fld.gl.probe(x);
-      V.probe = q && `at ${"xyz"[d.u]} ${fx(x[d.u], 2)}, ${"xyz"[d.v]} ${fx(x[d.v], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB` +
+      const q = fld.on && x[0] >= V.m.floor[0] && x[0] <= V.m.floor[1] && x[1] >= V.m.floor[2] && x[1] <= V.m.floor[3] ? fld.gl.probe(x) : null;
+      V.probe = q && `at x ${fx(x[0], 2)}, y ${fx(x[1], 2)}: ${q.level.toFixed(1)} dB, error ${q.error.toFixed(1)} dB` +
         (isFinite(q.fal) ? `, aliasing ${Math.round(q.fal)} Hz` : "");
       fieldUpdateSoon(60);
     });
@@ -959,12 +886,11 @@
       sec("geometry:", "+ = reference point, shaded area = listening area (hull) at the height of ref, " +
         "dashed = hull lines (2.5D).") +
       sec("hover:", "a speaker for details, an array row to highlight it.") +
-      sec("views:", "\"sound field\" shows the simulated field (with the speakers); off: the map (top view, " +
-        "and front, side and 3D views for setups with height).");
+      sec("view:", "3D: drag the background to rotate and tilt, shift-drag (or right button) to pan, wheel to zoom, " +
+        "double-click the background to reset; \"sound field\" switches the field on the floor off.");
     if ($("field").checked)
       h += sec("sound field:", "monochromatic field of one source, synthesised by monopoles with the driving " +
-        "functions of tools/wfsmodel.py (port: wfsfield.js), in a plane (xy, xz, yz) at an adjustable position, " +
-        "by default through ref.") +
+        "functions of tools/wfsmodel.py (port: wfsfield.js), in the horizontal plane through ref.") +
         sec("directivity:", "the speakers radiate as ideal monopoles like in the model; \"piston\" and " +
         "\"cardioid\" add a directivity around each speaker's normal (a viewer extra: piston of the given radius " +
         "in a baffle, which narrows with frequency, or a frequency-independent cardioid).") +

@@ -59,6 +59,7 @@ def main() -> int:
     vl = p.obj(0, 0, f"wfs.viewerlink wfs {NSRC} {TO_BRIDGE} {FROM_BRIDGE}")
     p.connect(vl, 0, p.obj(0, 0, "print out"), 0)
     p.connect(vl, 1, p.obj(0, 0, "print held"), 0)
+    p.connect(vl, 2, p.obj(0, 0, "print load"), 0)
     lb = p.obj(0, 0, "loadbang")
     # the state variables of wfs.src~: source 0 at (-1 4 0) type 0 on; source 1 at (1.5 2.5 0.5) type 3 off; 2 at the origin
     state = {0: (-1, 4, 0, 0, 1), 1: (1.5, 2.5, 0.5, 3, 0), 2: (0, 0, 0, 1, 1)}
@@ -102,6 +103,7 @@ def main() -> int:
                 encode("/wfs/src/1/release")):
         tx.sendto(msg, ("127.0.0.1", FROM_BRIDGE))
         drain(0.15)
+    tx.sendto(pad(b"/wfs/load") + pad(b",s") + pad(b"/tmp/x.json"), ("127.0.0.1", FROM_BRIDGE))
     drain(1.0)
     pd_out = [ln.strip() for ln in proc.communicate(timeout=30)[0].splitlines() if ln.strip()]
 
@@ -110,9 +112,9 @@ def main() -> int:
     for i, (x, y, z, t, on) in state.items():  # the answer to hello
         want_osc += [(f"/wfs/src/{i}/on", [on]), (f"/wfs/src/{i}/type", [t]), (f"/wfs/src/{i}/pos", [x, y, z])]
     want_pd = ["held: held 1 1", "out: src 1 pos 7 8 9", "out: src 1 type 2", "out: src 1 update",
-               "out: src 12 pos 1 2 3", "held: held 1 0"]
+               "out: src 12 pos 1 2 3", "held: held 1 0", "load: /tmp/x.json"]
     errors = [ln for ln in pd_out if ln.startswith("error") or "couldn't create" in ln]
-    ok = got == want_osc and [ln for ln in pd_out if ln.startswith(("out:", "held:"))] == want_pd and not errors
+    ok = got == want_osc and [ln for ln in pd_out if ln.startswith(("out:", "held:", "load:"))] == want_pd and not errors
     print(f"{'PASS' if ok else 'FAIL'} viewerlink: {len(got)} OSC messages from Pd, {len(want_pd)} messages out of the patch")
     if not ok:
         print("  OSC from Pd:", *got, sep="\n    ")

@@ -26,10 +26,10 @@ python3 tools/wfsgen.py config setups/*.json
 ```
 
 To look at a setup, open `tools/viewer/index.html` in a browser (works from `file://`, no server) and
-pick or drop one or more JSON setups: top view, front/side/3D views for setups with height, hover info
+pick or drop one or more JSON setups: one 3D view (drag to rotate and tilt, wheel to zoom), hover info
 per speaker (position, weights, taper, output channel). With WebGL2 it also simulates the sound field
 of one source (pressure, level or error against the wanted field; drag the source, pick type and frequency,
-show one source or all that are on (incoherent or coherent sum), choose the slice plane xy/xz/yz and its position, and optionally a speaker directivity: piston or cardioid
+show one source or all that are on (incoherent or coherent sum), the field lies on the floor plane at the height of ref (switch it off with "sound field"), and optionally a speaker directivity: piston or cardioid
 instead of the model's ideal monopoles).
 
 ```

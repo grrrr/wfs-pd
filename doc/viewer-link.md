@@ -41,7 +41,13 @@ A source message of protocol.md becomes an OSC message with the source number in
 | `/wfs/src/<i>/grab` | none | viewer → Pd | the user holds source `i`; the patch should pause its own automation of it |
 | `/wfs/src/<i>/release` | none | viewer → Pd | the user let go; the patch may resume |
 | `/wfs/setup` | path (`s`) | Pd → bridge | a setup JSON was loaded; the bridge reads the file and sends the `setup` frame |
+| `/wfs/load` | path (`s`) | bridge → Pd | the user loaded a setup in the viewer: the bridge wrote it to its `--upload-dir` and Pd should load it (`[wfs.viewerlink]`'s third outlet); Pd then answers with `/wfs/setup` |
 | `/wfs/hello` | none | viewer → Pd | the viewer connected; the patch answers with the state of every source (`pos`, `type`, `on`) |
+
+The viewer sends a setup the user loads (file picker or drop) while connected as a text frame
+`{"type": "load", "name": "<file name>", "spec": <the setup JSON>}`. A bridge started with `--upload-dir <dir>`
+writes it there and tells Pd with `/wfs/load`; without the option such frames are ignored. The Docker image
+enables it. Only whole setups travel this way, editing speakers in the viewer is not supported.
 
 ## Rules
 
@@ -80,7 +86,8 @@ the bridge's defaults. Vanilla objects only (`netsend -u -b`, `netreceive -u -b`
 | --- | --- |
 | left inlet | `src <i> <message...>`: what you send to the system, shown in the viewer (as `/wfs/src/<i>/<message>`); `setup <file.json>`: the setup, a path the bridge can read (relative to the bridge's directory); `connect <host> <port>`: the bridge's address |
 | left outlet | `src <i> <message...>` from the viewer: connect it to the system (`[wfs~]`, `wfs.mcsystem~`) |
-| right outlet | `held <i> 1` on grab, `held <i> 0` on release: pause your own automation of source `i` while it is 1 |
+| middle outlet | `held <i> 1` on grab, `held <i> 0` on release: pause your own automation of source `i` while it is 1 |
+| right outlet | the path of a setup the user loaded in the viewer (`/wfs/load`): connect it to your setup loading (`loadabs`) |
 
 On `/wfs/hello` it sends the setup path again and the state of every source `0 … <nsrc>-1`, which it reads from
 the variables `[v <ns>_<i>_sx]`, `sy`, `sz`, `stype`, `son` that `wfs.src~` keeps (the helper reads them: they have to

@@ -38,7 +38,8 @@ main { flex: 1; display: flex; min-height: 0; }
 .view h2 { position: absolute; left: 8px; top: 4px; margin: 0; font-size: 12px; font-weight: 600; color: var(--muted);
   pointer-events: none; }
 .view svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-.view.orbit { touch-action: none; }
+.view.orbit { touch-action: none; user-select: none; -webkit-user-select: none; }
+.view.orbit .fieldctl input[type=number] { user-select: text; -webkit-user-select: text; }
 .view.orbit svg { cursor: grab; }
 #empty { grid-column: 1 / -1; background: var(--bg); display: flex; flex-direction: column; align-items: center;
   justify-content: center; color: var(--muted); }
@@ -127,3 +128,10 @@ text.srcn { fill: var(--fg); font-weight: 600; pointer-events: none; }
 /* what a click would grab */
 .src.hot { stroke: var(--hi); stroke-width: 4; opacity: 1; cursor: grab; }
 .sweet.hot { stroke-width: 3; opacity: 1; }
+
+/* dragging in the view must not select text (labels, controls' captions) */
+#views, #views svg, #views svg text, #views .fieldctl label, #views .fieldinfo, #views h2 { user-select: none; -webkit-user-select: none; }
+#views input[type=number] { user-select: text; -webkit-user-select: text; }
+/* whatever still gets selected in the view is not painted */
+#views ::selection, #views svg text::selection, #views svg *::selection { background: transparent; color: inherit; }
+#views ::-moz-selection { background: transparent; color: inherit; }

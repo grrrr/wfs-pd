@@ -53,7 +53,7 @@ printf '#N canvas 0 0 500 100 12;\n#X obj 10 10 wfs.docker %s %s %s %s %s -%s %s
   "$FILE" "$NSRC" "${WFS_MAXDELAY:-400}" "$OSC" "$BR" "$R" "$R" > $RUN/main.pd
 
 if [ "${WFS_WEB:-1}" != 0 ]; then
-  python3 $W/tools/viewer/bridge.py --host 0.0.0.0 --port "${WFS_WEB_PORT:-8080}" --listen "$BR" --pd "127.0.0.1:$OSC" &
+  python3 $W/tools/viewer/bridge.py --host 0.0.0.0 --port "${WFS_WEB_PORT:-8080}" --listen "$BR" --pd "127.0.0.1:$OSC" --upload-dir "$RUN/setups" &
 fi
 
 echo "wfs: setup $FILE, $NSRC sources, $OUTCH outputs, audio $AUDIO, midi $MIDI, osc udp/$OSC, web ${WFS_WEB_PORT:-8080}"
