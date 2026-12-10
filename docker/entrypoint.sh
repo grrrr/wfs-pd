@@ -62,7 +62,7 @@ echo "wfs: setup $FILE, $NSRC sources, $OUTCH outputs, audio $AUDIO, midi $MIDI,
 # shellcheck disable=SC2086
 if [ "${WFS_VERBOSE:-0}" = 1 ]; then F=cat; else F="grep --line-buffered -v realloc"; fi
 pd -stderr -nogui $A $M \
-  -path $W/docker:$W/lib:$W:$W/externals/tapmatrix~ -lib pdlua \
+  -path $W/docker:$W/lib:$W:$W/externals/tapmatrix~:$W/externals/untilloop:$W/externals/wfs.vbap:$W/externals/wfs.spkcalc:$W/externals/wfs.hull:$W/externals/wfs.srctap -lib pdlua \
   $WFS_PD_ARGS -open $RUN/main.pd ${WFS_SEND:+-send "$WFS_SEND"} > >($F) 2> >($F >&2) &
 PD=$!
 trap 'kill $PD 2>/dev/null' TERM INT

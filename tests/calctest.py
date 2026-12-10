@@ -193,7 +193,7 @@ def make_patch(n):
         r = add(f"#X obj 10 {at()} r set-{nm};")
         vv = add(f"#X obj 150 {y[0]} v {nm};")
         conns.append((r, 0, vv, 0))
-    for v in "sweet_x sweet_y sweet_r sweet_m hyb_r hyb_act subpan hyb_m refx refy refz hpf budget".split():
+    for v in "sweet_x sweet_y sweet_r sweet_m hyb_r hyb_act subpan hyb_m refx refy refz hpf budget hassub".split():
         r = add(f"#X obj 10 {at()} r e_set_{v};")
         vv = add(f"#X obj 150 {y[0]} v e_{v};")
         conns.append((r, 0, vv, 0))
@@ -212,10 +212,13 @@ def make_patch(n):
     rin = add("#X obj 400 270 r res-in;")
     ti = add("#X obj 400 285 text insert res 1e+06;")
     conns += [(rin, 0, ti, 0)]
-    for tag, inst in (("ma", ab),):
-        lp = add(f"#X obj 400 100 list prepend {tag};")
-        s = add(f"#X obj 400 120 s res-in;")
-        conns += [(inst, 0, lp, 0), (lp, 0, s, 0)]
+    # wfs.calc has two outlets: 0 = jump (dip-and-jump), 1 = row (ramp); the test records the mode 1 / 2
+    lp = add("#X obj 400 100 list prepend ma;")
+    s = add("#X obj 400 120 s res-in;")
+    conns.append((lp, 0, s, 0))
+    for outlet, mode in ((0, 1), (1, 2)):
+        mm = add(f"#X msg 400 90 {mode};")
+        conns += [(ab, outlet, mm, 0), (mm, 0, lp, 0)]
     dump = add("#X obj 800 20 r e_dump;")
     tr = add("#X obj 800 50 t " + " ".join(["b"] * 4) + ";")
     conns.append((dump, 0, tr, 0))
@@ -232,6 +235,10 @@ def make_patch(n):
     tm = add("#X msg 10 680 2;")            # [v e_0_tthr]: the source's jump threshold [ms], read by [wfs.calc]
     tv = add("#X obj 60 680 v e_0_tthr;")
     conns += [(lb, 0, tm, 0), (tm, 0, tv, 0)]
+    bsz = int(os.environ.get("BLOCKSIZE", "0"))       # the audio block size, read by [wfs.calc] from [v e_blocksize] (0 = 64)
+    bm = add(f"#X msg 10 690 {bsz};")
+    bv = add("#X obj 60 690 v e_blocksize;")
+    conns += [(lb, 0, bm, 0), (bm, 0, bv, 0)]
     m2 = add("#X msg 10 670 read CASEFILE \\, rewind \\, bang;")
     conns += [(lb, 0, m2, 0), (m2, 0, q, 0)]
     return "#N canvas 0 0 1100 800 12;\n" + "\n".join(objs) + "\n" + "\n".join("#X connect %d %d %d %d;" % c for c in conns) + "\n"
@@ -253,6 +260,13 @@ def line(*a):
     return " ".join(str(x) for x in a) + ";"
 
 
+def wait(n):
+    """Message to the Pd scheduler: wait for the chunked loop (no time budget in the test: one speaker per half block, with the
+    next tick at the earliest; the block size is BLOCKSIZE, default 64 at 48 kHz) - ms"""
+    bsz = int(os.environ.get("BLOCKSIZE", "0")) or 64
+    return "%d;" % (40 + 3 * n * bsz / 48.0 / 2)
+
+
 def case_lines(c, k, tmp):
     """The qlist lines of one case, and the model's expectations."""
     g, spks, p, ss, hy, pan, grp = c["g"], c["spks"], c["p"], c["ss"], c["hy"], c["pan"], c["grp"]
@@ -265,6 +279,7 @@ def case_lines(c, k, tmp):
     L.append(line("e_strim", 0, *[f(s.trim if s.sub else s.dly) for s in spks]))
     for v, x in cfg_vals(g, spks, ss, hy, pan).items():
         L.append(line("e_set_" + v.replace("-", "_"), f(x)))
+    L.append(line("e_set_hassub", 1 if any(s.sub for s in spks) else 0))   # wfs.config: any subwoofer in the setup?
     L += [line("e_set_ref" + n, f(v)) for n, v in zip("xyz", g.ref)]
     vf, sf = os.path.join(tmp, f"vpos{k}.txt"), os.path.join(tmp, f"subdirs{k}.txt")
     with open(vf, "w") as fh:
@@ -283,17 +298,17 @@ def case_lines(c, k, tmp):
     L.append(line("a_dC", 0, *[f(d + 0.05) for d in D]))
     L += set_state(p)
     L += [line("e_pre", "bang"), line("e_in", "bang")]
-    L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
+    L.append(wait(len(spks)))                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     L.append(line("e_dump", "bang"))
     # update 2: the same source, a row close to the target: ramp
     L += set_state(p)
     L += [line("e_pre", "bang"), line("e_in", "bang")]
-    L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
+    L.append(wait(len(spks)))                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     # update 3: the row far off: jump
     L.append(line("a_dC", 0, *[f(d + 5.0) for d in D]))
     L += set_state(p)
     L += [line("e_pre", "bang"), line("e_in", "bang")]
-    L.append("40;")                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
+    L.append(wait(len(spks)))                   # the abstraction's speaker loop is chunked (4 per tick): wait for it
     L.append(line("res-in", "list", "case", k))
     return L
 
@@ -310,6 +325,20 @@ def model_cache(c):
     if key not in _mc:
         _mc[key] = model(c)
     return _mc[key]
+
+
+def build_ext(tmp):
+    """compile ext/wfs.spkcalc, wfs.hull and wfs.srctap into tmp: Pd loads a binary before an abstraction of the same name"""
+    import platform
+    inc = next((d for d in (os.environ.get("PDINCLUDE"), os.path.join(os.path.dirname(PD), "..", "src"),
+                            os.path.join(os.path.dirname(PD), "..", "include", "pd"), "/usr/local/include/pd", "/usr/include/pd")
+                if d and os.path.exists(os.path.join(d, "m_pd.h"))), None) or sys.exit("m_pd.h not found (set PDINCLUDE)")
+    for name in ("wfs.spkcalc", "wfs.hull", "wfs.srctap"):
+        if platform.system() == "Darwin":
+            cmd = ["cc", "-O2", "-bundle", "-undefined", "dynamic_lookup", "-o", os.path.join(tmp, name + ".pd_darwin")]
+        else:
+            cmd = ["cc", "-O2", "-shared", "-fPIC", "-o", os.path.join(tmp, name + ".pd_linux")]
+        subprocess.run(cmd + ["-Wall", "-Wextra", "-I", inc, os.path.join(here, "..", "ext", name, name + ".c"), "-lm"], check=True)
 
 
 def run_group(n, cases, tmp):
@@ -338,6 +367,8 @@ def main():
     ncase = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     tmp = tempfile.mkdtemp()
+    if os.environ.get("SPKCALC_EXT"):          # the C external [wfs.spkcalc] in front of the abstraction (ext/wfs.spkcalc/tests)
+        build_ext(tmp)
     groups = {}
     for c in gen(ncase, seed):
         groups.setdefault(len(c["spks"]), []).append((c["case"], c))

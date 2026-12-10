@@ -34,12 +34,28 @@ OUT = os.path.join(ROOT, "build", "prof")
 N, M, MAXDEL = 8, 16, 50
 CAP = 100000  # events
 FAIL = []
-KIND = {"srctap": 1, "chain": 2, "sch": 3, "tick": 4, "apply": 5, "null": 6}
+KIND = {"srctap": 1, "chain": 2, "sch": 3, "tick": 4, "apply": 5, "null": 6, "hull": 9}
+
+
+# EXTPATH (environment): folders with built externals ([wfs.vbap], [wfs.spkcalc] ...), copied next to the abstractions they shadow
+# VARIANT (environment): the operating mode of the calc chain - base (plain WFS), sweet (sweet-spot selection),
+# hyb_win / hyb_vbap (hybrid, window or VBAP pair), subs / subs_pan (2 subwoofers, without / with direction-dependent
+# weighting), all (sweet + hybrid vbap + subs).  The speaker count M includes the subs.
+VARIANT = os.environ.get("VARIANT", "base")
+EXTRA = {"base": [], "sweet": ["sweet 0 0 1 0.3", "sweet on 1"], "hyb_win": ["hybrid on 1"], "hyb_vbap": ["hybrid on 1"],
+         "subs": [], "subs_pan": [], "all": ["sweet 0 0 1 0.3", "sweet on 1", "hybrid on 1"]}
 
 
 def setup(M):
-    S = wfsgen.build_setup({"name": f"pf{M}", "c": 343, "dim": "2.5D",
-                            "arrays": [{"type": "circle", "n": M, "radius": 2.0}]})
+    subs = VARIANT in ("subs", "subs_pan", "all")
+    spec = {"name": f"pf{M}", "c": 343, "dim": "2.5D",
+            "arrays": [{"type": "circle", "n": M - (2 if subs else 0), "radius": 2.0}]}
+    if subs:
+        spec["arrays"].append({"type": "points", "role": "sub", "positions": [[2.5, 0, 0], [-2.5, 0, 0]]})
+        spec["crossover"] = {"freq": 90, "pan": 0.5 if VARIANT in ("subs_pan", "all") else 0.0}
+    if VARIANT in ("hyb_win", "hyb_vbap", "all"):
+        spec["hybrid"] = {"freq": 1800, "radius": 0.5, "mode": "window" if VARIANT == "hyb_win" else "vbap"}
+    S = wfsgen.build_setup(spec)
     S["maxdelay"] = MAXDEL
     return S
 
@@ -56,12 +72,33 @@ def make_lib():
     shutil.rmtree(OUT, ignore_errors=True)
     lib = os.path.join(OUT, "lib")
     shutil.copytree(os.path.join(ROOT, "lib"), lib)
-    # ---- srctap wrapper: srctap and chain
-    os.rename(os.path.join(lib, "wfs.srctap.pd"), os.path.join(lib, "wfs.srctap0.pd"))
+    for d in os.environ.get("EXTPATH", "").split(":"):   # binaries next to the abstractions they shadow (the patch's declare -path comes first)
+        for f in (os.listdir(d) if d and os.path.isdir(d) else []):
+            if f.endswith((".pd_linux", ".pd_darwin", ".l_arm64", ".d_arm64")):
+                shutil.copy(os.path.join(d, f), lib)
+    # ---- srctap wrapper [wfs.srctapprof] (used by wfs.src~ instead of [wfs.srctap]; the external or the abstraction inside): srctap and chain
+    # ---- hull wrapper [wfs.hullprof]: the hull distance of one source
+    sp = os.path.join(lib, "wfs.src~.pd")
+    src = open(sp).read()
+    assert src.count("wfs.srctap \\$1 \\$2;") == 1 and src.count("wfs.hull \\$1 \\$2;") == 1
+    open(sp, "w").write(src.replace("wfs.srctap \\$1 \\$2;", "wfs.srctapprof \\$1 \\$2;").replace("wfs.hull \\$1 \\$2;", "wfs.hullprof \\$1 \\$2;"))
+    h = Patch()
+    hb = h.obj(0, 0, "inlet")
+    hn = h.obj(0, 0, "inlet")
+    ht = h.obj(0, 0, "t b b b")               # right to left: start, the hull, elapsed
+    hh = h.obj(0, 0, "wfs.hull $1 $2")
+    hr = h.obj(0, 0, "realtime")
+    h.connect(hb, 0, ht, 0)
+    h.connect(hn, 0, hh, 1)
+    h.connect(ht, 2, hr, 0)
+    h.connect(ht, 1, hh, 0)
+    h.connect(ht, 0, hr, 1)
+    bracket_log(h, hr, "hull", "$2")
+    h.save(os.path.join(lib, "wfs.hullprof.pd"))
     w = Patch()
     i0 = w.obj(0, 0, "inlet")
     o0 = w.obj(0, 0, "outlet")
-    tp = w.obj(0, 0, "wfs.srctap0 $1 $2")
+    tp = w.obj(0, 0, "wfs.srctap $1 $2")
     ra, rb = w.obj(0, 0, "realtime"), w.obj(0, 0, "realtime")
     tb = w.obj(0, 0, "t b b")                 # right: start A, left: the tap bang
     w.connect(i0, 0, tb, 0)
@@ -80,7 +117,7 @@ def make_lib():
     w.connect(rb, 0, lb, 0)
     w.connect(la, 0, s, 0)
     w.connect(lb, 0, s, 0)
-    w.save(os.path.join(lib, "wfs.srctap.pd"))
+    w.save(os.path.join(lib, "wfs.srctapprof.pd"))
     # ---- apply wrapper
     a = Patch()
     ai = a.obj(0, 0, "inlet")
@@ -141,6 +178,19 @@ def make_main(K, secs):
     ld = p.msg(0, 0, "load setup.wfs.txt")
     p.connect(d, 0, ld, 0)
     p.connect(ld, 0, s, 0)
+    for k, m in enumerate(EXTRA[VARIANT]):   # the variant's mode messages, after the setup and before the sources move
+        dm = p.obj(0, 0, "del 600")
+        p.connect(d, 0, dm, 0)
+        mm = p.msg(0, 0, m)
+        p.connect(dm, 0, mm, 0)
+        p.connect(mm, 0, s, 0)
+    dc = p.obj(0, 0, "del 2500")            # report the mode values the variant should have set (checked in run())
+    p.connect(d, 0, dc, 0)
+    for nm in ("sweet_on", "hyb_act", "hyb_r", "xover", "subpan"):
+        vv = p.obj(0, 0, f"v wfs_{nm}")
+        pr = p.obj(0, 0, f"print MODE_{nm}")
+        p.connect(dc, 0, vv, 0)
+        p.connect(vv, 0, pr, 0)
     dsp = p.msg(0, 0, "; pd dsp 1")
     p.connect(d, 0, dsp, 0)
     d2 = p.obj(0, 0, "del 300")
@@ -213,10 +263,14 @@ def make_main(K, secs):
 
 def run(K, secs):
     path, out = make_main(K, secs)
-    r = subprocess.run([PD, "-nogui", "-noaudio", "-stderr", "-path", os.path.join(ROOT, "ext", "tapmatrix"), path],
+    r = subprocess.run([PD, "-nogui", "-noaudio", "-stderr", "-path", os.path.join(ROOT, "ext", "tapmatrix")]
+                       + sum((["-path", d] for d in os.environ.get("EXTPATH", "").split(":") if d), []) + [path],
                        capture_output=True, text=True, timeout=secs * 3 + 60, cwd=OUT)
     errs = [ln for ln in (r.stdout + r.stderr).splitlines()
-            if ln.strip() and not any(k in ln for k in ("declare", "realloc called", "biggest amplitude", "pd-watchdog", "pdlua", "lua version"))]
+            if ln.strip() and not any(k in ln for k in ("MODE_", "declare", "realloc called", "biggest amplitude", "pd-watchdog", "pdlua", "lua version"))]
+    for ln in (r.stdout + r.stderr).splitlines():
+        if "MODE_" in ln:
+            print(" ", ln.strip())
     for ln in errs[:10]:
         print("  pd:", ln)
     return out

@@ -64,6 +64,11 @@ reachable when the port is published with `-p`.
 | `wfs~.pd`, `wfs~-help.pd` | the object: creates `wfs.mcsystem~` (processes 0, default) or `wfs.pdsystem~` (processes > 0); its help patch |
 | `lib/` | engine: `wfs.mcsystem~`, `wfs.mcvoice~`, `wfs.calc` (speaker loop and jump decision), `wfs.spkcalc` (delay and gain of one speaker); multi-core: `wfs.pdsystem~`, `wfs.pdsub.pd`; per source: `wfs.config` (configuration store), `wfs.src~` (source state, crossover, prefilter, air damping), `wfs.xover~` (subwoofer crossover), `wfs.prefilter~` + `wfs.pfsection`; I/O: `wfs.in~`, `wfs.mcin~`, `wfs.mcadc~`, `wfs.mcmon~`, `wfs.mcdac~`; setups: `wfs.setup` (pdlua, JSON), `wfs.readsetup` |
 | `ext/tapmatrix` | submodule: the `tapmatrix~` external (sources) and its abstraction fallback |
+| `ext/wfs.spkcalc` | the `wfs.spkcalc` external (C, delay and gain of one speaker) shadowing the abstraction `lib/wfs.spkcalc.pd`; test: `tests/calctest.py` with the external |
+| `ext/wfs.vbap` | the `wfs.vbap` external (C, VBAP pair of the hybrid) shadowing the abstraction `lib/wfs.vbap.pd`; test: external = abstraction |
+| `ext/wfs.hull` | the `wfs.hull` external (C, distance to the hull of a source) shadowing `lib/wfs.hull.pd`; test: external = abstraction |
+| `ext/wfs.srctap` | the `wfs.srctap` external (C, per-source tap values) shadowing `lib/wfs.srctap.pd`; test: external = abstraction |
+| `ext/untilloop` | the `untilloop` external (C counting loop, 0..N-1 per iteration) shadowing the abstraction `lib/untilloop.pd`; test: external = abstraction |
 | `tools/wfsgen.py` | setup generator (JSON → `.wfs.txt`), the reference for `wfs.setup`; stdlib only |
 | `tools/viewer/` | setup viewer for the browser (`index.html`); `wfsgeom.js` is a JS port of the generator's geometry, checked by `geomtest.js`; `wfsfield.js` ports the driving functions of `wfsmodel.py` (sound-field view), checked by `fieldtest.js`; `bridge.py`, `osc.js`, `link.js`: link to a running Pd patch over OSC ([doc/viewer-link.md](doc/viewer-link.md)) |
 | `tools/wfsmodel.py` | reference model of the math (stdlib only), also the spatial-aliasing ray model and the sweet-spot selection (roadmap item 8) |

@@ -53,6 +53,11 @@ pd-tests:
     - python3 tests/pdtest.py
     - python3 tests/prefiltertest.py
     - python3 tests/calctest.py 60  # [wfs.calc] / [wfs.spkcalc] against tools/wfsmodel.py
+    - python3 ext/untilloop/tests/untiltest.py  # the [untilloop] external and its abstraction agree
+    - python3 ext/wfs.spkcalc/tests/spkcalctest.py 60  # the [wfs.spkcalc] external against the model
+    - python3 ext/wfs.vbap/tests/vbaptest.py  # the [wfs.vbap] external and its abstraction agree
+    - python3 ext/wfs.hull/tests/hulltest.py  # the [wfs.hull] external and its abstraction agree
+    - python3 ext/wfs.srctap/tests/srctaptest.py  # the [wfs.srctap] external and its abstraction agree
     - python3 tests/subpdtest.py  # subwoofers: crossover and sub taps against the model, switching to a setup without
     - python3 tests/hybpdtest.py  # the hybrid in Pd: window mode against the model, off, on and off
     - python3 tests/damptest.py  # air damping against the model

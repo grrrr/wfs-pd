@@ -145,7 +145,7 @@ from object to object. Values that belong together form a **group**; whoever cha
 | time constants | `<ns>_<i>_tramp tthr txfade` | `wfs.src~` (`pd tc`) | none (read where used) | voice (`row` / `jump`), `wfs.calc` (`tthr`) |
 | hull | tables `<ns>_hnx hny hnz hd`, `<ns>_g_nhull` | `wfs.config` | `dhull` | hull distance of every source |
 | setup constants | `<ns>_c d0 dim rmin hyst fsoft rx ry rz pf K C` | `wfs.config` | `dcfg` | all sources: everything that depends on them is dirty |
-| sweet spot / hybrid | `<ns>_sweet_*`, `hyb_*`, `hpf`, `subpan` | `wfs.config` | `dsw` | `wfs.calc` (window, VBAP, subs) |
+| sweet spot / hybrid | `<ns>_sweet_*`, `hyb_*`, `hpf`, `subpan`, `hassub` (1 if the setup has subs: otherwise `wfs.calc` skips the sub part) | `wfs.config` | `dsw` | `wfs.calc` (window, VBAP, subs) |
 
 **Built so far** (switch: `stagger K` to the system, value `<ns>_g_stagger`, default 0 = off, everything immediate as
 before): one flag, `<ns>_<i>_sdirty`, for the whole tap update of a source; the scheduler `wfs.sched` and the hold stage
