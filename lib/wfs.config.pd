@@ -14,7 +14,7 @@
 #X obj 574 158 table \$1_hnz \$3;
 #X obj 704 96 table \$1_hd \$3;
 #X obj 10 96 r \$1_cfg;
-#X obj 10 203 route ref c d0 dim rmin pf hyst fsoft nhull nspk out in spk hull done sweet xover sub subdir hybrid hybridcfg vpos dly budget, f 198;
+#X obj 10 203 route ref c d0 dim rmin pf hyst fsoft nhull nspk out in spk hull done sweet xover sub subdir hybrid hybridcfg vpos dly budget blocksize, f 205;
 #X obj 73 270 s \$1_g_c;
 #X obj 136 237 s \$1_g_d0;
 #X obj 197 274 s \$1_g_dim;
@@ -446,6 +446,7 @@
 #X obj 10 300 v \$1_refx;
 #X obj 90 300 v \$1_refy;
 #X obj 170 300 v \$1_refz;
+#X obj 790 203 v \$1_blocksize;
 #X connect 14 0 15 0;
 #X connect 15 0 45 0;
 #X connect 15 1 16 0;
@@ -508,3 +509,4 @@
 #X connect 60 0 61 0;
 #X connect 60 1 62 0;
 #X connect 60 2 63 0;
+#X connect 15 24 64 0;

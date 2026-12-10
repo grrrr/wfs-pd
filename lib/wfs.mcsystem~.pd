@@ -1,10 +1,10 @@
 #N canvas 0 35 1076 815 12;
 #X declare -stdlib tapmatrix~ -path ../ext/tapmatrix;
 #X text 10 10 wfs.mcsystem~ <namespace> <nsrc> <nspk> <maxdelay-ms> -- scalable WFS engine (multichannel signals \, Pd >= 0.54), f 72;
-#X text 10 53 messages: load <file.wfs.txt> \, loadabs <absolute path> \, spkrange <first> <count> \, reload \, build <nsrc> <nspk> <maxdelay> \, src <i> <message...>, f 72;
+#X text 10 53 messages: load <file.wfs.txt> \, loadabs <absolute path> \, spkrange <first> <count> \, reload \, build <nsrc> <nspk> <maxdelay> \, src <i> <message...> \, blocksize <n> (the DSP block size that the calc time budget assumes: [v <ns>_blocksize] \, 0 or unset = 64; also a line 'blocksize <n>' of the setup file), f 72;
 #X obj 545 11 wfs.config \$1 1 64;
 #X obj 10 96 inlet;
-#X obj 10 141 route src build load reload loadabs spkrange sweet hybrid xfademode ratelimit ratestagger interp stagger, f 127;
+#X obj 10 141 route src build load reload loadabs spkrange sweet hybrid xfademode ratelimit ratestagger interp stagger blocksize, f 134;
 #X obj 10 186 s \$0_ctl;
 #X obj 252 530 pack f f f f;
 #X obj 138 93 loadbang;
@@ -303,6 +303,7 @@
 #X obj 827 165 v \$1_g_stagger;
 #X obj 33 397 v \$1_g_nsrc;
 #X obj 544 35 wfs.sched \$1;
+#X obj 960 165 v \$1_blocksize;
 #X connect 3 0 4 0;
 #X connect 4 0 5 0;
 #X connect 4 1 9 0;
@@ -386,3 +387,4 @@
 #X connect 77 0 75 0;
 #X connect 79 0 78 0;
 #X connect 80 0 67 0;
+#X connect 4 13 85 0;
