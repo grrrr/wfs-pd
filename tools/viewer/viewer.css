@@ -36,7 +36,9 @@ main { flex: 1; display: flex; min-height: 0; }
 #views.single { grid-template-columns: 1fr; }
 #views .view { position: relative; background: var(--bg); min-height: 0; overflow: hidden; }
 .view h2 { position: absolute; left: 8px; top: 4px; margin: 0; font-size: 12px; font-weight: 600; color: var(--muted);
-  pointer-events: none; }
+  }
+.view h2 { width: 16px; height: 16px; line-height: 15px; text-align: center; border: 1px solid var(--border); border-radius: 50%;
+  background: var(--panel); cursor: help; z-index: 2; }
 .view svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .view.orbit { touch-action: none; user-select: none; -webkit-user-select: none; }
 .view.orbit .fieldctl input[type=number] { user-select: text; -webkit-user-select: text; }
@@ -97,7 +99,7 @@ text.srcn { fill: var(--fg); font-weight: 600; pointer-events: none; }
 .fieldctl input[type=range] { width: 110px; padding: 0; }
 .fieldinfo { position: absolute; left: 6px; bottom: 18px; background: var(--panel); border: 1px solid var(--border);
   border-radius: 4px; padding: 2px 6px; font-size: 11px; color: var(--muted); pointer-events: none; opacity: 0.92; }
-.view.field h2 { top: 34px; }
+.view.field h2 { top: 6px; }
 .fieldctl .brk { flex-basis: 100%; height: 0; }
 .fieldctl input:disabled { opacity: 0.4; }
 #views { position: relative; }
@@ -135,3 +137,11 @@ text.srcn { fill: var(--fg); font-weight: 600; pointer-events: none; }
 /* whatever still gets selected in the view is not painted */
 #views ::selection, #views svg text::selection, #views svg *::selection { background: transparent; color: inherit; }
 #views ::-moz-selection { background: transparent; color: inherit; }
+/* menus of the control bar: a summary in the bar, the settings in a box below it */
+.fieldctl .menu { position: relative; }
+.fieldctl .menu summary { cursor: pointer; user-select: none; list-style: none; padding: 0 3px; border-radius: 3px; }
+.fieldctl .menu summary::-webkit-details-marker { display: none; }
+.fieldctl .menu[open] summary { background: var(--bg); }
+.fieldctl .pop { position: absolute; right: 0; top: 100%; margin-top: 4px; z-index: 10; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 4px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; min-width: 190px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.fieldctl .pop .row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }

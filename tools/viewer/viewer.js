@@ -140,7 +140,7 @@
   // The one view: the setup in 3D (orbit camera) with the sound field drawn on the floor plane (the "sound field"
   // box of the header switches the field rendering off: speakers, sources and hull remain).
   function viewDefs(S) {
-    return [{ id: "field", title: "drag the background to rotate (shift: pan), wheel to zoom, double-click: reset; drag a source on the floor plane",
+    return [{ id: "field", title: "drag the background to rotate (shift: pan), wheel to zoom, double-click: floor plan; drag a source on the floor plane",
       field: true, orbit: true, map: orbitMap }];
   }
   // The camera's projection (orthographic): rotate by the azimuth around z, then tilt by the elevation.  Returns [u, v, depth]:
@@ -188,7 +188,8 @@
       box.className = "view orbit field";
       box.dataset.id = v.id;
       const h = document.createElement("h2");
-      h.textContent = v.title;
+      h.textContent = "?"; // the help is a flyover
+      h.title = v.title;
       box.appendChild(h);
       views.appendChild(box);
       return box;
@@ -321,6 +322,13 @@
     return [u * Math.cos(a) - yp * Math.sin(a), u * Math.sin(a) + yp * Math.cos(a), z];
   }
 
+  // The standard view is the floor plan (seen from above, x to the right, y up); "3d" is the oblique view. No pan, zoom 1.
+  function resetView(box, view) {
+    orbit = view === "3d" ? { az: -30, el: 35 } : { az: 0, el: 90 };
+    fld.pan = [0, 0];
+    setZoom(1, box.querySelector(".fieldctl"));
+  }
+
   // Rotate (drag the background), pan (shift-drag, or the right / middle button), reset (double-click the background);
   // the wheel zoom is the field controls'.  The handlers sit on the box, which a redraw keeps (with the pointer capture).
   function cameraControls(box) {
@@ -345,12 +353,7 @@
     const end = () => { drag = null; };
     box.addEventListener("pointerup", end);
     box.addEventListener("pointercancel", end);
-    box.addEventListener("dblclick", (e) => {
-      if (!e.target.closest("svg") || e.wfsHandled) return;
-      orbit = { az: -30, el: 35 };
-      fld.pan = [0, 0];
-      setZoom(1, box.querySelector(".fieldctl"));
-    });
+    box.addEventListener("dblclick", (e) => { if (e.target.closest("svg") && !e.wfsHandled) resetView(box); });
   }
 
   // Draw view id again in its box (the 3D view while it is rotated), keeping the box and its controls.
@@ -625,41 +628,37 @@
     ctl.className = "fieldctl";
     const opt = (list, cur) => list.map((n, k) => `<option value="${k}"${k === cur ? " selected" : ""}>${n}</option>`).join("");
     fld.type = f.src.type; // the type is the selected source's
-    ctl.innerHTML = `<b class="srcid" title="the controls below act on this source (click a source in the map to choose)">source ${f.sel}</b>` +
-      `<select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select>` +
+    // the bar holds what is used all the time; the rest is in menus (<details>) that open below it
+    const menu = (name, tip, body) => `<details class="menu" title="${tip}"><summary>${name}</summary><div class="pop">${body}</div></details>`;
+    ctl.innerHTML = `<b class="srcid" title="the controls act on this source (click a source in the view to choose)">source ${f.sel}</b>` +
       `<label title="source on / off (off = muted, its DSP stops in Pd)"><input data-k="on" type="checkbox"${f.src.on === 0 ? "" : " checked"}> on</label>` +
       `<input data-k="f" type="range" min="0" max="1000" title="frequency" value="${Math.round(1000 * Math.log(fld.f / 50) / Math.log(100))}">` +
       `<span class="fval">${Math.round(fld.f)} Hz</span>` +
       `<select data-k="mode" title="what is shown">${opt(["pressure", "level", "error", "aliasing"], fld.mode)}</select>` +
       `<label title="animate the pressure"><input data-k="anim" type="checkbox"${fld.anim ? " checked" : ""}> anim</label>` +
-      `<select data-k="srcs" title="the field of the shown source, or of all sources that are on: incoherent = independent signals ` +
-      `(the powers add; level, error), coherent = one signal (the pressures add, with interference)">` +
-      `${opt(["selected", "all, incoherent", "all, coherent"], fld.srcs)}</select>` +
-      `<span class="brk"></span>` +
-      `<label title="height of the shown source [m] (the field lies on the floor plane at the height of ref)">z <input data-k="sz" type="number" step="0.1" ` +
-      `value="${fx(f.src.pos[2], 2)}" style="width:4.5em"></label>` +
-      `<select data-k="dir" title="radiation of the speakers (a viewer extra, not in tools/wfsmodel.py)">` +
-      `${opt(["monopole", "piston", "cardioid"], fld.dir)}</select>` +
-      `<input data-k="a" type="range" min="5" max="100" title="piston radius" value="${Math.round(fld.a * 1000)}">` +
-      `<span class="aval">r ${Math.round(fld.a * 1000)} mm</span>` +
-      `<span class="brk"></span>` +
-      `<label title="sweet-spot selection: only the speakers whose ray passes the area (roadmap item 8)">` +
-      `<input data-k="sweet" type="checkbox"${fld.sweet ? " checked" : ""}> sweet spot</label>` +
-      `<input data-k="sr" type="range" min="5" max="300" title="sweet-spot radius" value="${Math.round(fld.sr * 100)}">` +
-      `<span class="srval">r ${fx(fld.sr, 2)} m</span>` +
-      `<input data-k="sm" type="range" min="0" max="100" title="taper margin outside the radius" value="${Math.round(fld.sm * 100)}">` +
-      `<span class="smval">margin ${fx(fld.sm, 2)} m</span>` +
-      `<span class="brk"></span>` +
-      `<label title="hybrid: plain WFS below the crossover, above it only the speakers whose ray passes a small area (roadmap item 14)">` +
-      `<input data-k="hy" type="checkbox"${fld.hy ? " checked" : ""}> hybrid</label>` +
-      `<select data-k="hm" title="the high band: local WFS (the speakers whose ray passes a small area) or a VBAP pair in the source's direction">` +
-      `${opt(["window", "VBAP"], fld.hm)}</select>` +
-      `<input data-k="hf" type="range" min="0" max="1000" title="crossover frequency (default: the aliasing frequency c / 2dx)" ` +
-      `value="${Math.round(1000 * Math.log(hybridFreq(f) / 200) / Math.log(50))}"><span class="hfval">≥ ${Math.round(hybridFreq(f))} Hz</span>` +
-      `<input data-k="hr" type="range" min="5" max="300" title="radius of the high band's area" value="${Math.round(fld.hr * 100)}">` +
-      `<span class="hrval">r ${fx(fld.hr, 2)} m</span>` +
-      `<input data-k="zoom" type="range" min="-200" max="200" title="zoom (also: mouse wheel; double-click the label: 1×)" ` +
-      `value="${Math.round(100 * Math.log2(fld.zoom))}"><span class="zval" title="double-click: 1×">zoom ${zoomLabel()}</span>`;
+      menu("source ▾", "type, height and which sources sound",
+        `<div class="row">type <select data-k="type" title="source type">${opt(["auto", "point", "focused", "plane"], fld.type)}</select></div>` +
+        `<div class="row">z <input data-k="sz" type="number" step="0.1" value="${fx(f.src.pos[2], 2)}" style="width:4.5em" title="height of the shown source [m] (the field lies on the floor plane at the height of ref)"> m</div>` +
+        `<div class="row">field of <select data-k="srcs" title="the field of the shown source, or of all sources that are on: incoherent = independent signals ` +
+        `(the powers add; level, error), coherent = one signal (the pressures add, with interference)">${opt(["selected", "all, incoherent", "all, coherent"], fld.srcs)}</select></div>`) +
+      menu("speakers ▾", "radiation of the speakers (a viewer extra, not in tools/wfsmodel.py)",
+        `<div class="row"><select data-k="dir">${opt(["monopole", "piston", "cardioid"], fld.dir)}</select></div>` +
+        `<div class="row"><input data-k="a" type="range" min="5" max="100" title="piston radius" value="${Math.round(fld.a * 1000)}"><span class="aval">r ${Math.round(fld.a * 1000)} mm</span></div>`) +
+      menu("sweet spot ▾", "sweet-spot selection: only the speakers whose ray passes the area (roadmap item 8)",
+        `<div class="row"><label><input data-k="sweet" type="checkbox"${fld.sweet ? " checked" : ""}> sweet spot</label></div>` +
+        `<div class="row"><input data-k="sr" type="range" min="5" max="300" title="sweet-spot radius" value="${Math.round(fld.sr * 100)}"><span class="srval">r ${fx(fld.sr, 2)} m</span></div>` +
+        `<div class="row"><input data-k="sm" type="range" min="0" max="100" title="taper margin outside the radius" value="${Math.round(fld.sm * 100)}"><span class="smval">margin ${fx(fld.sm, 2)} m</span></div>`) +
+      menu("hybrid ▾", "hybrid: plain WFS below the crossover, above it only the speakers whose ray passes a small area (roadmap item 14)",
+        `<div class="row"><label><input data-k="hy" type="checkbox"${fld.hy ? " checked" : ""}> hybrid</label> ` +
+        `<select data-k="hm" title="the high band: local WFS (the speakers whose ray passes a small area) or a VBAP pair in the source's direction">${opt(["window", "VBAP"], fld.hm)}</select></div>` +
+        `<div class="row"><input data-k="hf" type="range" min="0" max="1000" title="crossover frequency (default: the aliasing frequency c / 2dx)" ` +
+        `value="${Math.round(1000 * Math.log(hybridFreq(f) / 200) / Math.log(50))}"><span class="hfval">≥ ${Math.round(hybridFreq(f))} Hz</span></div>` +
+        `<div class="row"><input data-k="hr" type="range" min="5" max="300" title="radius of the high band's area" value="${Math.round(fld.hr * 100)}"><span class="hrval">r ${fx(fld.hr, 2)} m</span></div>`) +
+      menu("view ▾", "zoom (also: mouse wheel)",
+        `<div class="row"><input data-k="zoom" type="range" min="-200" max="200" title="zoom (also: mouse wheel; double-click the label: 1×)" ` +
+        `value="${Math.round(100 * Math.log2(fld.zoom))}"><span class="zval" title="double-click: 1×">zoom ${zoomLabel()}</span></div>` +
+        `<div class="row"><button data-k="reset" type="button" title="floor plan: seen from above, no pan, zoom 1 (also: double-click the background)">reset (plan)</button> ` +
+          `<button data-k="oblique" type="button" title="oblique 3D view, no pan, zoom 1">3D</button></div>`);
     box.appendChild(ctl);
     ctl.addEventListener("input", (e) => {
       const k = e.target.dataset.k;
@@ -687,6 +686,8 @@
       fieldStart();
     });
     ctl.querySelector(".zval").addEventListener("dblclick", () => setZoom(1, ctl));
+    ctl.querySelector('[data-k="reset"]').addEventListener("click", () => resetView(box));
+    ctl.querySelector('[data-k="oblique"]').addEventListener("click", () => resetView(box, "3d"));
     box.addEventListener("wheel", (e) => { e.preventDefault(); setZoom(fld.zoom * Math.exp(-0.0015 * e.deltaY), ctl); }, { passive: false });
     const enable = () => {
       ctl.querySelector('[data-k="a"]').disabled = fld.dir !== WFSField.DIR_PISTON;
@@ -887,7 +888,7 @@
         "dashed = hull lines (2.5D).") +
       sec("hover:", "a speaker for details, an array row to highlight it.") +
       sec("view:", "3D: drag the background to rotate and tilt, shift-drag (or right button) to pan, wheel to zoom, " +
-        "double-click the background to reset; \"sound field\" switches the field on the floor off.");
+        "double-click the background for the floor plan (view menu: reset, 3D); \"sound field\" switches the field on the floor off.");
     if ($("field").checked)
       h += sec("sound field:", "monochromatic field of one source, synthesised by monopoles with the driving " +
         "functions of tools/wfsmodel.py (port: wfsfield.js), in the horizontal plane through ref.") +
