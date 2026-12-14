@@ -1,13 +1,14 @@
 {
   "name": "quad",
-  "comment": "Quadraphonic studio setup",
+  "comment": "Quadraphonic studio setup. The points run around the perimeter (a closed contour: diagonal normals); channels keep the order top left, top right, bottom left, bottom right.",
   "c": 343,
   "dim": "2.5D",
   "arrays": [
-    { "type": "points", "contour": true, "positions": [
-        [-1.25, 1, 0], [1.25,  1, 0],
-        [-1.25, -1, 0], [1.25,  -1, 0]
-      ]
+    { "type": "points", "contour": true, "closed": true,
+      "positions": [
+        [-1.25, 1, 0], [1.25, 1, 0], [1.25, -1, 0], [-1.25, -1, 0]
+      ],
+      "channels": [1, 2, 4, 3]
     }
   ]
 }

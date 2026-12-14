@@ -47,12 +47,17 @@ mapping).
 
 ## Docker
 
-A ready-made image (`linux/amd64`, `linux/arm64`) with Pd, the engine, ALSA/JACK audio, MIDI, OSC and the web
-control is built by the CI into the project's container registry; see [docker/README.md](docker/README.md).
+An image (`linux/amd64`, `linux/arm64`) with Pd, the engine, ALSA/JACK audio, MIDI, OSC and the web control
+can be built from this repository; see [docker/README.md](docker/README.md) for the options.
 
 ```bash
-docker run --rm --device /dev/snd -p 8080:8080 -p 9000:9000/udp registry.grrrr.org/pd_max/wfs-pd:latest
+git submodule update --init --recursive
+docker build -f docker/Dockerfile -t wfs .
+docker run --rm --device /dev/snd -p 8080:8080 -p 9000:9000/udp wfs
 ```
+
+`--device /dev/snd` needs a Linux host. On macOS and Windows a container cannot reach the sound card: start it with
+`-e WFS_AUDIO=none` to use only the viewer, the web control and OSC.
 
 The web control (viewer linked to the running system) is then at <http://localhost:8080/?link>; it is only
 reachable when the port is published with `-p`.
