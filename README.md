@@ -114,10 +114,10 @@ tests/docker/run.sh sh -c 'PY=python3 PD=/usr/local/bin/pd sh tests/run_all.sh'
 PDVER=0.57-0 tests/docker/run.sh python3 tests/scalabletest.py modules8
 ```
 
-The image builds Pd from source once (`tests/docker/build_pd.sh`): by default 0.56-5 with two patches
-from grrrr/pure-data, the fix for an uninitialised multichannel `catch~` buffer and the single-precision
-4-point interpolation (`fix/float_interpolation`), see doc/architecture.md. `PDVER` selects another
-release, `PDPATCH=fix` (`catch~` fix only) or `none` the patch set.
+The image builds Pd from source once (`tests/docker/build_pd.sh`): by default 0.56-5 with three patches
+from grrrr/pure-data, the fix for an uninitialised multichannel `catch~` buffer, `expr` names like `$0_x`
+and the single-precision 4-point interpolation (`fix/float_interpolation`), see doc/architecture.md. `PDVER`
+selects another release, `PDPATCH=fix` (without the interpolation) or `none` the patch set.
 
 CPU and memory over source and speaker counts: `tests/bench_scaling.py`, fitted by
 `tools/bench_fit.py`; results and an estimator in [doc/performance.md](doc/performance.md).

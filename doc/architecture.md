@@ -61,9 +61,10 @@ abstractions within one folder, but goes folder by folder). The external is 3–
 [performance.md](performance.md)); the tests and the CI use the fallback.
 
 The target is **Pd 0.56** (multichannel `sig~` arguments, multichannel `delread4~` and `tabread~`), with
-two patches from grrrr/pure-data: the `catch~` buffer fix below and `fix/float_interpolation`
-(single-precision 4-point interpolation, see [performance.md](performance.md)). The tests and the CI build
-0.56-5 with both (`tests/docker/build_pd.sh`). Pd 0.55 is no longer supported. Pd 0.57-0 behaves the
+three patches from grrrr/pure-data: the `catch~` buffer fix below, `expr-dollar0-names` (`expr` accepts names
+like `$0_x` and `$0_tab[$f1]`, [pure-data/pure-data#3078](https://github.com/pure-data/pure-data/pull/3078); not
+used by the patches yet) and `fix/float_interpolation` (single-precision 4-point interpolation, see
+[performance.md](performance.md)). The tests and the CI build 0.56-5 with all three (`tests/docker/build_pd.sh`). Pd 0.55 is no longer supported. Pd 0.57-0 behaves the
 same in all tests and benchmarks (±1 %); it adds objects that would simplify `lib/` (`[clone]`
 resizing at run time, `[snake~ sum/pick/split]`, `[receive]` with a variable name, `[list foreach]`,
 `[siginfo~]`), but none of them is needed.

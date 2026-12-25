@@ -3,7 +3,7 @@
 #   tests/docker/run.sh python3 tests/pdtest.py ring16
 # Pd is built from source once per variant (tests/docker/build_pd.sh):
 #   PDVER   release tag (default 0.56-5), e.g. 0.57-0
-#   PDPATCH opt (default): catch~ buffer fix + single-precision 4-point interpolation; fix; none
+#   PDPATCH opt (default): catch~ buffer fix + expr names like $0_x + single-precision 4-point interpolation; fix; none
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PDVER=${PDVER:-0.56-5}

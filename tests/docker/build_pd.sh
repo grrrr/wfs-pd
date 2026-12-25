@@ -2,17 +2,18 @@
 # Build and install Pd from source (into /usr/local), used by tests/docker/Dockerfile and .gitlab-ci.yml.
 #   tests/docker/build_pd.sh [version] [opt|fix|none]
 # version: a pure-data release tag (default 0.56-5)
-# opt (default): + catch~ buffer fix + single-precision 4-point interpolation (grrrr/pure-data);
-# fix: catch~ buffer fix only; none: the plain release.
+# opt (default): + catch~ buffer fix + expr names like $0_x or $0_tab[$f1] + single-precision 4-point
+# interpolation (grrrr/pure-data); fix: without the interpolation; none: the plain release.
 # PD_AUDIO=1: with ALSA (audio + MIDI) and JACK (needs libasound2-dev, libjack-jackd2-dev); default: no audio backends (tests).
 # Needs: curl, patch, build-essential, autoconf, automake, libtool, gettext.
 set -e
 VER=${1:-0.56-5}
 CATCH_FIX=https://github.com/grrrr/pure-data/commit/816c18b8191b17d0c9299479ac61ada840695b21.patch
+EXPR_FIX=https://github.com/grrrr/pure-data/commit/37de6ca2a9b42d96d9dc315792f887472d9587dd.patch
 FLOAT_FIX=https://github.com/grrrr/pure-data/commit/ac0d12fc7b7cb78cf8a8502aa10f3bfb24871387.patch
 case "${2:-opt}" in
-  opt)  PATCHES="$CATCH_FIX $FLOAT_FIX" ;;
-  fix)  PATCHES="$CATCH_FIX" ;;
+  opt)  PATCHES="$CATCH_FIX $EXPR_FIX $FLOAT_FIX" ;;
+  fix)  PATCHES="$CATCH_FIX $EXPR_FIX" ;;
   none) PATCHES="" ;;
   *)    echo "patch set: opt, fix or none" >&2; exit 1 ;;
 esac
