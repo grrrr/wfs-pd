@@ -116,8 +116,10 @@ PDVER=0.57-0 tests/docker/run.sh python3 tests/scalabletest.py modules8
 
 The image builds Pd from source once (`tests/docker/build_pd.sh`): by default 0.56-5 with three patches
 from grrrr/pure-data, the fix for an uninitialised multichannel `catch~` buffer, `expr` names like `$0_x`
-and the single-precision 4-point interpolation (`fix/float_interpolation`), see doc/architecture.md. `PDVER`
-selects another release, `PDPATCH=fix` (without the interpolation) or `none` the patch set.
+and the single-precision 4-point interpolation (`fix/float_interpolation`), and with a faster `[pd~]`
+(`tests/docker/pd-tilde-speed.patch`), see doc/architecture.md. `PDVER` selects another release, `PDPATCH=fix`
+(without the last two) or `none` the patch set. An image that exists is used as it is: after a change of the
+patches, remove it (`docker image rm wfs-pd-0.56-5-opt`).
 
 CPU and memory over source and speaker counts: `tests/bench_scaling.py`, fitted by
 `tools/bench_fit.py`; results and an estimator in [doc/performance.md](doc/performance.md).
@@ -137,8 +139,8 @@ matches `tools/wfsmodel.py` to about 1e-5.
   reproduce the classic criterion (`tests/aliasingtest.py`), the subwoofer model must align and sum at ref
   (`tests/subtest.py`), the hybrid must beat plain WFS above the aliasing frequency without touching the low band
   (`tests/hybridtest.py`); overlapping boxes in the patches are reported.
-* `pd-tests`: model (all source types), prefilter, subwoofers, engine rebuild (single and multi-core), JSON loader,
-  I/O mapping and moving-source tests.
+* `pd-tests`: `[pd~]` with our patch (`tests/pdtildetest.py`), model (all source types), prefilter, subwoofers,
+  engine rebuild (single and multi-core), JSON loader, I/O mapping and moving-source tests.
 
 The submodule `ext/tapmatrix` is checked out by the CI (`GIT_SUBMODULE_STRATEGY: normal`); if that project
 is private, allow this project's CI job token in its settings.

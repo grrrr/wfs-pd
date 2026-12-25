@@ -7,6 +7,7 @@ PY=${PY:-venv/bin/python}
 $PY tests/aliasingtest.py
 $PY tests/subtest.py
 $PY tests/hybridtest.py
+$PY tests/pdtildetest.py  # [pd~] with our patch: exact signals and lists
 $PY tests/pdtest.py
 $PY tests/prefiltertest.py
 $PY tests/subpdtest.py

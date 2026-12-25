@@ -64,7 +64,8 @@ The target is **Pd 0.56** (multichannel `sig~` arguments, multichannel `delread4
 three patches from grrrr/pure-data: the `catch~` buffer fix below, `expr-dollar0-names` (`expr` accepts names
 like `$0_x` and `$0_tab[$f1]`, [pure-data/pure-data#3078](https://github.com/pure-data/pure-data/pull/3078); not
 used by the patches yet) and `fix/float_interpolation` (single-precision 4-point interpolation, see
-[performance.md](performance.md)). The tests and the CI build 0.56-5 with all three (`tests/docker/build_pd.sh`). Pd 0.55 is no longer supported. Pd 0.57-0 behaves the
+[performance.md](performance.md)). The tests and the CI build 0.56-5 with all three (`tests/docker/build_pd.sh`),
+and with the faster `[pd~]` below. Pd 0.55 is no longer supported. Pd 0.57-0 behaves the
 same in all tests and benchmarks (±1 %); it adds objects that would simplify `lib/` (`[clone]`
 resizing at run time, `[snake~ sum/pick/split]`, `[receive]` with a variable name, `[list foreach]`,
 `[siginfo~]`), but none of them is needed.
@@ -84,6 +85,24 @@ Mono `catch~` is not affected.
 (`[bang~]`), when `catch~` has output and cleared its first buffer. The speaker bus is silent for these
 two blocks after a rebuild. The CI still builds Pd with the fix (`tests/docker/build_pd.sh`) and passes
 without it as well (`PDPATCH=none`).
+
+**Faster `[pd~]`** (`tests/docker/pd-tilde-speed.patch`, patch set `opt`): passing signals between the processes took a lock
+for almost every piece of a sample, and the sub-process reallocated its buffer for each number. The patch leaves out the locks (each
+stream belongs to one thread) and stores 256 numbers at a time. The format of the data is the same. Load of the parent / the sub-process
+with 16 channels to it and 64 back, in percent of one core (`tests/pdtildetest.py`):
+
+| | original | with the patch |
+| --- | --- | --- |
+| M1 Pro, macOS, Pd 0.57-0 | 17 / 18 | 2.7 / 2.2 |
+| x86_64, Linux in Docker, Pd 0.56-5 | 6.8 / 7.4 | 4.4 / 4.3 |
+
+The results for `wfs.pdsystem~` in [performance.md](performance.md) were measured without it. It is not in stock Pd, which works as well,
+only slower.
+
+**`[pd~]` with many channels both ways hangs in Linux**, with and without the patch: with 64 channels each way and `-fifo 5`, the
+pipes in both directions (64 kB each) are full, and the two processes wait for each other. A channel takes 320 bytes for each block, so
+with `-fifo 5` one of the directions should stay below about 40 channels (calculated; 16 and 64 work). In `wfs.pdsystem~` these are the
+sources, or the speakers of one process.
 
 ### Audio in and out
 

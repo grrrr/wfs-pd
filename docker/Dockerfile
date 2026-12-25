@@ -11,7 +11,7 @@ RUN apt-get update -qq \
 # Pd from source with the patches of the test image (cached while these two scripts do not change)
 ARG PD_VERSION=0.56-5
 ARG PD_PATCHES=opt
-COPY tests/docker/build_pd.sh tests/docker/build_pdlua.sh /tmp/
+COPY tests/docker/build_pd.sh tests/docker/pd-tilde-speed.patch tests/docker/build_pdlua.sh /tmp/
 RUN PD_AUDIO=1 sh /tmp/build_pd.sh $PD_VERSION $PD_PATCHES && sh /tmp/build_pdlua.sh
 # the external tapmatrix~
 COPY ext /src/ext

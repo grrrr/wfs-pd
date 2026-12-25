@@ -7,7 +7,7 @@ RUN apt-get update -qq \
  && rm -rf /var/lib/apt/lists/*
 ARG PD_VERSION=0.56-5
 ARG PD_PATCHES=opt
-COPY build_pd.sh /tmp/build_pd.sh
+COPY build_pd.sh pd-tilde-speed.patch /tmp/
 RUN sh /tmp/build_pd.sh $PD_VERSION $PD_PATCHES
 # pdlua (Lua objects): wfs.setup reads JSON setups
 COPY build_pdlua.sh /tmp/build_pdlua.sh

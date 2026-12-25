@@ -12,7 +12,7 @@ variables:
   # ext/tapmatrix (tapmatrix~) with its abstraction fallback; not recursive: its pd-lib-builder isn't needed
   GIT_SUBMODULE_STRATEGY: normal
   PD: /usr/local/bin/pd
-  # Pd release and patch set for tests/docker/build_pd.sh (opt = catch~ fix + expr names + float interpolation)
+  # Pd release and patch set for tests/docker/build_pd.sh (opt = catch~ fix + expr names + float interpolation + faster pd~)
   PD_VERSION: "0.56-5"
   PD_PATCHES: "opt"
   PY: python3
@@ -50,6 +50,7 @@ pd-tests:
   stage: test
   <<: *pd
   script:
+    - python3 tests/pdtildetest.py  # [pd~] with our patch: exact signals and lists
     - python3 tests/pdtest.py
     - python3 tests/prefiltertest.py
     - python3 tests/calctest.py 60  # [wfs.calc] / [wfs.spkcalc] against tools/wfsmodel.py
